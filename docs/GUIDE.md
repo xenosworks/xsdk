@@ -39,7 +39,7 @@ out once it returns, and at exit, as one left in place froze the console as the 
 | `xsdk_splash_show(ms)` | nothing: fades the logo in, holds it `ms` from the start, lets the GPU and the display go | itself | one, before `xsdk_gpu_open` |
 | `xsdk_gpu_open()` | the GPU taken from XAM's D3D device, its ring and xsdk's set-up | `xsdk_gpu_close`, or exit | drawing |
 | `xsdk_splash_begin()` | the logo up on a 1280x720 display, the GPU open | `xsdk_splash_end`, or `xsdk_present_open` taking the display over, the logo staying until its first frame | drawing |
-| `xsdk_present_open(mode, buffers, interval, &w, &h)` | the display at `w` by `h`, 1280x720 in `XSDK_DISPLAY_720P`, scaled to the output; 2 or 3 front buffers, 1280x960 on a 4:3 screen, the frame on rows 128 to 847 between black bars; frames paced to vblank, each shown `interval` vblanks | `xsdk_present_close`, or exit | drawing |
+| `xsdk_present_open(mode, buffers, interval, &w, &h)` | the display at `w` by `h`, 1280x720 in `XSDK_DISPLAY_720P`, scaled to the output; 2 to 4 front buffers, 1280x960 on a 4:3 screen, the frame on rows 128 to 847 between black bars; frames paced to vblank, each shown `interval` vblanks | `xsdk_present_close`, or exit | drawing |
 | `xsdk_present_begin(&address, ms)` | the GPU address to resolve the next frame into, once its buffer is off screen; 128 rows into the buffer where letterboxed | `xsdk_present_end` | drawing |
 | `xsdk_present_end()` | the frame queued, shown at a vblank once the GPU has finished it | | drawing |
 | `xsdk_present_close()` | nothing: waits for the queued frames, closes the display, frees the buffers | | drawing |
@@ -98,7 +98,10 @@ a widescreen one (docs/HARDWARE.md, "Letterboxing, milestone 54 step 5").
 - **Reading it back is slow,** as the CPU doesn't cache it; read only what's needed.
 
 Memory only the CPU uses comes from `malloc`, whose heap can grow into all the memory the title has free
-(docs/HARDWARE.md, "The heap reserves the title's free memory").
+(docs/HARDWARE.md, "The heap reserves the title's free memory"). Every block `malloc`, `calloc`, `realloc` and `new`
+return is 16-byte aligned, as VMX loads and stores need: `lvx` and `stvx` drop an address's low 4 bits, so a vector
+8 bytes off lands 8 bytes low, with no fault (tools/toolchain/newlib-xsdk.patch; tests/test_memory.c). For more,
+ask `aligned_alloc`, `posix_memalign` or `memalign`, which `free` takes back.
 
 ## Shaders and their constants
 
@@ -485,15 +488,16 @@ console").
 
 ## DLLs
 
-[tests/dll_check.c](../tests/dll_check.c), [tests/dll_target.c](../tests/dll_target.c), through `kernel.h` and
-`export.h`
+[tests/dll_check.c](../tests/dll_check.c), [tests/dll_target.c](../tests/dll_target.c),
+[tests/dll_plain.c](../tests/dll_plain.c), through `kernel.h` and `export.h`
 
-A DLL is a `.xex` of its own that a title, or another program on the console, loads and calls by ordinal or by name. Link it with
-`src/xsdk_dll.ld` at a base of its own, and give `elf2xex --dll` the same base:
+A DLL is a `.xex` of its own that a title, or another program on the console, loads and calls by ordinal or by name.
+Link it with `src/xsdk_dll.ld` at a base of its own, which `elf2xex --title-dll` reads from the ELF. A plugin, a system
+DLL that stays loaded across titles, is another kind of module, built with `elf2xex --dll` ("Plugins").
 
 ```make
 $(CC) -static -nostdlib -T src/xsdk_dll.ld -Wl,--defsym=xsdk_dll_base=0x8F000000 -o dll.elf dll.o $(LIBS)
-python3 tools/elf2xex.py --dll --base 8F000000 dll.elf dll.xex
+python3 tools/elf2xex.py --title-dll dll.elf dll.xex
 ```
 
 The base has to be free in the process that loads the DLL, which Xenia doesn't show. On a console (2.0.17559)
@@ -510,30 +514,34 @@ Silverlight app it answers the same at 0x8A000000, 0x8C000000 and 0x8E000000, an
 
 - **`DllMain(module, reason, reserved)` is the DLL's entry,** returning 1. The loader calls it as the DLL loads and
   unloads, and with `DLL_THREAD_ATTACH` and `DLL_THREAD_DETACH` as each thread starts and ends, the title's own among
-  them; dll_check passed each of these in xenia-edge, as Xenia's loader has them
+  them; dll_check passed each of these on the console and in xenia-edge, whose loader has them
   (xenia:src/xenia/kernel/kernel_state.cc:440-470, 594-633). Nothing else runs: there's no `xsdk_start`, so a DLL that
   wants the C library's heap, files or threads sets up what they need itself, and one with C++ constructors or
   destructors fails to link (`src/xsdk_dll.ld`), as does one with `__thread` variables: the toolchain makes them
   emulated TLS, which libgcc keeps through pthread keys and the heap that `xsdk_start` sets up in a title, and a DLL
   has no TLS header either.
-- **The flags repeat the image's module flags.** elf2xex makes a DLL a title module and a DLL (module flags 0x9, as
-  the retail runtime's `xcoreclr.dll`, `agcore.dll` and `.ni.dll` images are), so it's loaded with
-  `XEX_LOAD_IMAGE_TITLE | XEX_LOAD_IMAGE_DLL`. The console refused `XEX_LOAD_IMAGE_DLL` alone with
-  `STATUS_ACCESS_DENIED` (0xC0000022); Xenia ignores the flags.
+- **The flags repeat the image's module flags.** elf2xex makes a DLL a title module and a DLL (module flags 0x9), so
+  it's loaded with `XEX_LOAD_IMAGE_TITLE | XEX_LOAD_IMAGE_DLL`. The console refused `XEX_LOAD_IMAGE_DLL` alone with
+  `STATUS_ACCESS_DENIED` (0xC0000022) and loads it with both; Xenia ignores the flags.
 - **Kernel and XAM imports** work as in a title: the DLL links their stubs from `libxsdk.a`, and the loader binds them
-  as it loads the DLL.
+  as it loads the DLL. A DLL that imports nothing links no library and gets no import libraries header, as
+  dll_plain does.
 - **The base** is a multiple of 64 KB, and the whole image lies between 0x80000000 and 0x90000000, where images take
   64 KB pages, clear of the title's image (0x82000000 and up) and of every other module loaded beside it. elf2xex
-  refuses an image outside that range, and a `--base` other than the one the DLL was linked at.
+  takes it from the ELF's `xsdk_dll_base`, the symbol the link defines, and refuses an image outside that range.
 - **Ordinals** start at 1. One the DLL doesn't export has 0 in the export table, which Xenia gives back as the image's
   base rather than failing (xenia:src/xenia/cpu/xex_module.cc:123-138), so export ordinals without gaps.
-- **Names** are for a program that looks a DLL's functions up by name, as the retail runtime's `xcoreclr.dll` does
-  its JIT's `getJit`. `elf2xex --export-name NAME=SYMBOL` exports the ELF symbol `SYMBOL` as `NAME`, and
-  `--export-name NAME` one under its own name, through a PE export directory that header 0x00E10402 points to, in
-  the shape the Plex runtime's `agcore.dll` has (xenia:src/xenia/cpu/xex_module.cc:158-195). A name needs no
-  ordinal; XexGetProcedureAddress takes the name's address where the ordinal would go, any value above 0xFFFF.
-- **On the console:** not run yet. The XEX layout follows retail DLLs' (`tools/elf2xex.py`), and dll_check is the test
-  to settle it.
+- **Names** are for a program that looks a DLL's functions up by name. `elf2xex --export-name NAME=SYMBOL` exports the
+  ELF symbol `SYMBOL` as `NAME`, and `--export-name NAME` one under its own name, through a PE export directory that
+  header 0x00E10402 points to (xenia:src/xenia/cpu/xex_module.cc:158-195). A name needs no ordinal;
+  XexGetProcedureAddress takes the name's address where the ordinal would go, any value above 0xFFFF. A DLL with
+  names has its ordinals in that directory too, where the console's kernel then looks for them.
+- **Unload a DLL before the title exits.** A run that exited with its DLL still loaded ended in System Error E71 on
+  the console; the cause isn't found.
+- **On the console** dll_target loads and passes dll_check with its names; built without them, its six ordinals
+  resolved to the same addresses and every check that needs no name passed (docs/HARDWARE.md, "A DLL on the
+  console"). dll_check as it is now, which loads the three DLLs in one run, dll_plain with no import libraries
+  header among them, has run in xenia-edge only.
 
 ## Input and audio through the kernel
 
@@ -647,6 +655,33 @@ At start-up xsdk sets newlib's time zone, `TZ`, from XAM's `GetTimeZoneInformati
 `XsdkLanguage` names, and `xsdk_system_country()` its country, XAM's number for it in its list of locales, 36 for the
 US. A console set to US Eastern gives `TZ` as `<EST>5:00<EDT>4:00,M3.2.0/2:00:00,M11.1.0/2:00:00`; one with no time
 zone set gives UTC (docs/HARDWARE.md, "Drives, time zones and Xbox Home, milestone 54").
+
+## Plugins
+
+Through `plugin.h`; unverified until milestone 69 step 4 runs on the console (docs/scope/69-usb-ethernet.md)
+
+A plugin is a system DLL, which the kernel keeps loaded across titles, as DashLaunch loads its plugins from
+`launch.ini`. `xsdk_add_plugin(target BASE address)` (cmake/xsdk.cmake) links an `OBJECT` library of C into
+`<target>.xex`.
+
+| Call | Leaves set | Undone by | Threads |
+|---|---|---|---|
+| `plugin_main(module)`, the plugin's own | its code running on a system thread of its own, on hardware thread 2, once the kernel has loaded it; `module` is its handle | returning, which unloads the plugin and ends the thread | its own |
+| `xsdk_plugin_log_open(path)` | `xsdk_plugin_log`'s lines going to the end of the file at `path`, a device path in a folder that exists | | any |
+| `xsdk_plugin_log(format, ...)` | one more line, formatted by the kernel's `_vsnprintf`; the file is opened for each, so lines keep coming as titles change | | the plugin's |
+
+- **What a plugin links** is `libxsdk_plugin.a` alone: its entry, its log and the kernel's imports (`kernel.h`). The
+  rest of libxsdk and newlib, `malloc` and stdio among them, assume a title, so a call into them fails the link.
+- **No floating point or VMX:** the kernel may run a plugin's code in a DPC, which saves neither
+  (xcn:docs/INTERNALS.md:122-124). Plugins build with `-msoft-float -mno-altivec`, so floating point fails the link,
+  and `tools/check_plugin.py` fails a plugin whose code holds either kind of instruction. xsdk's GCC keeps r14-r31
+  whole (tools/toolchain/gcc-xsdk.patch:741), so the kernel calls a plugin's functions directly, with no thunks.
+- **The base:** a plugin loads only at its own, on 4 KB pages in 0x90000000-0x9FFFFFFF, clear of every other module.
+  On kernel 17559, 0x91429000-0x91680000, between `hud.xex` and `ximecore.xex`, holds no system module
+  (xcn:xbox360/build.sh:37-40).
+- **Loading one from a title:** `XexLoadImage(path, 8, 0, &module)`, ordinal 0x199 found with
+  `XexGetProcedureAddress`, with the thread's process type, byte 0x73 of its thread object, 2 for the call
+  (xcn:xbox360/loader.c:6-12).
 
 ## Porting: the C and POSIX calls
 

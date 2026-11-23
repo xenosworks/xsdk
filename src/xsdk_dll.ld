@@ -1,7 +1,7 @@
-/* Lays a DLL out for elf2xex --dll, as xsdk.ld lays out a title: read-only, code and writable data each start on their
-   own 64 KB page. Link with -Wl,--defsym=xsdk_dll_base=<address> and give elf2xex the same --base. The loader calls
-   DllMain and nothing else, so a DLL with constructors or destructors fails to link; so does one with __thread
-   variables, which nothing in a DLL would give storage. */
+/* Lays a title's DLL out for elf2xex --title-dll, as xsdk.ld lays out a title: read-only, code and writable data each
+   start on their own 64 KB page. Link with -Wl,--defsym=xsdk_dll_base=<address>; elf2xex reads the base from that
+   symbol. The loader calls DllMain and nothing else, so a DLL with constructors or destructors fails to link; so does
+   one with __thread variables, which nothing in a DLL would give storage. */
 OUTPUT_FORMAT("elf32-powerpc")
 OUTPUT_ARCH(powerpc:common)
 ENTRY(DllMain)

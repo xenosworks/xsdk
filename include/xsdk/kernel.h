@@ -1,6 +1,7 @@
 #ifndef XSDK_KERNEL_H
 #define XSDK_KERNEL_H
 
+#include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -239,6 +240,23 @@ enum {
 	STATUS_NOT_A_DIRECTORY = (int32_t)0xC0000103,
 	// A drive with nothing in it: a USB port or memory unit slot (results/2026-10-20-milestone-54/probe_drives.log).
 	STATUS_DEVICE_REMOVED = (int32_t)0xC00002B6,
+};
+
+// What a file system answers (plugins/exfat/kernel_seam.md, section 4; the values are NT's).
+enum {
+	STATUS_PENDING = 0x00000103,
+	STATUS_BUFFER_OVERFLOW = (int32_t)0x80000005,
+	STATUS_NO_SUCH_DEVICE = (int32_t)0xC000000E,
+	STATUS_INVALID_DEVICE_REQUEST = (int32_t)0xC0000010,
+	STATUS_DISK_CORRUPT_ERROR = (int32_t)0xC0000032,
+	STATUS_DELETE_PENDING = (int32_t)0xC0000056,
+	STATUS_INSUFFICIENT_RESOURCES = (int32_t)0xC000009A,
+	STATUS_CANNOT_DELETE = (int32_t)0xC0000121,
+	STATUS_FILE_DELETED = (int32_t)0xC0000123,
+	STATUS_FILE_CLOSED = (int32_t)0xC0000128,
+	STATUS_UNRECOGNIZED_VOLUME = (int32_t)0xC000014F,
+	STATUS_IO_DEVICE_ERROR = (int32_t)0xC0000185,
+	STATUS_VOLUME_DISMOUNTED = (int32_t)0xC000026E,
 };
 
 // Win32 errors that XAM returns (xenia:src/xenia/xbox.h:86-104).
@@ -513,11 +531,10 @@ NTSTATUS XexGetModuleSection(HANDLE module, const char *name, const void **data,
 // What a DLL exports under `ordinal`, or, with a name's address in its place (any value above 0xFFFF), under that
 // name: elf2xex --export-name (xenia:src/xenia/kernel/xboxkrnl/xboxkrnl_modules.cc:268-312).
 NTSTATUS XexGetProcedureAddress(HANDLE module, uint32_t ordinal, void **address);
-// XexLoadImage's flags, which repeat the image's module flags. A DLL built by elf2xex --dll is a title module and a
-// DLL (module flags 0x9, as the retail runtime's xcoreclr.dll, agcore.dll and .ni.dll images are), and
-// is loaded with both: the console refused 0x8 alone with STATUS_ACCESS_DENIED (a console run of dll_check), and 0x9
-// is what that runtime passes for its .ni.dll images; that 0x9 loads is unverified on hardware. Xenia ignores the
-// flags (xenia:src/xenia/kernel/xboxkrnl/xboxkrnl_modules.cc:86-119); the DLL flag's name is xenia-edge's
+// XexLoadImage's flags, which repeat the image's module flags. A DLL built by elf2xex --title-dll is a title module and
+// a DLL (module flags 0x9), and is loaded with both: the console refused 0x8 alone with STATUS_ACCESS_DENIED and loads
+// it with 0x9 (docs/HARDWARE.md, "A DLL on the console"). Xenia ignores the flags
+// (xenia:src/xenia/kernel/xboxkrnl/xboxkrnl_modules.cc:86-119); the DLL flag's name is xenia-edge's
 // (has207/xenia-edge:src/xenia/kernel/xboxkrnl/xboxkrnl_modules.h:34).
 enum {
 	XEX_LOAD_IMAGE_TITLE = 0x00000001,
@@ -612,6 +629,8 @@ NTSTATUS NtQueryVirtualMemory(uint32_t base_address, MEMORY_BASIC_INFORMATION *i
 // Use MmQueryAddressProtect for image pages: NtQueryVirtualMemory refuses them with STATUS_INVALID_PARAMETER.
 // Returns the pages' protection, 0 if none (xboxkrnl_memory.cc:413-423).
 uint32_t MmQueryAddressProtect(uint32_t base_address);
+// Whether the address is mapped; the kernel's BOOLEAN.
+uint8_t MmIsAddressValid(const void *address);
 void MmSetAddressProtect(void *base_address, uint32_t region_size, uint32_t protect);
 // The singly-linked list operations return a guest address: the old head, the popped entry, or the first flushed
 // (xboxkrnl_threading.cc:1320-1392). Commonly inlined, so a title may use lwarx/stwcx. instead.
@@ -622,10 +641,92 @@ uint32_t InterlockedFlushSList(SLIST_HEADER *list);
 // the check (xenia:src/xenia/kernel/xboxkrnl/xboxkrnl_ob.cc:84-116). ObDereferenceObject releases it.
 NTSTATUS ObReferenceObjectByHandle(HANDLE handle, uint32_t object_type, uint32_t *out_object);
 NTSTATUS ObDereferenceObject(uint32_t object);
+// A device object by name, "\\Device\\Mass0" for the first USB stick; object_type is IoDeviceObjectType. The
+// kernel runs the device type's parse procedure (plugins/exfat/kernel_seam.md, section 3); Xenia looks the name up
+// in its object table (xenia:src/xenia/kernel/xboxkrnl/xboxkrnl_ob.cc:118-134). ObDereferenceObject releases it.
+NTSTATUS ObReferenceObjectByName(
+	const ANSI_STRING *name, uint32_t attributes, const void *object_type, void *parse_context, uint32_t *out_object);
+// The kernel's device object type, as ObReferenceObjectByName takes it (xboxkrnl_table.inc:72, a variable).
+extern const void *const IoDeviceObjectType;
+// A device control request sent to a device object and waited for; returned_bytes may be null. Not in Xenia
+// (plugins/exfat/kernel_seam.md, section 2).
+NTSTATUS IoSynchronousDeviceIoControlRequest(uint32_t control_code, uint32_t device, const void *input,
+	uint32_t input_bytes, void *output, uint32_t output_bytes, uint32_t *returned_bytes);
+// A read (major function 2) or write (3) of bytes at offset, sent to a device object and waited for. Not in Xenia
+// (plugins/exfat/kernel_seam.md, section 2).
+NTSTATUS IoSynchronousFsdRequest(
+	uint32_t major_function, uint32_t device, void *buffer, uint32_t bytes, const uint64_t *offset);
+// Dismounts the volume the kernel has on the named device, "\\Device\\Mass0": the file system dismounts and
+// its volume device is deleted, so the next open mounts afresh (plugins/exfat/kernel_seam.md, section 5).
+NTSTATUS IoDismountVolumeByName(const ANSI_STRING *name);
 // A drive, link as "\??\name:", standing for target, a device path; Xenia strips the "\??\"
 // (xenia:src/xenia/kernel/xboxkrnl/xboxkrnl_ob.cc:151-178).
 NTSTATUS ObCreateSymbolicLink(const ANSI_STRING *link, const ANSI_STRING *target);
 NTSTATUS ObDeleteSymbolicLink(const ANSI_STRING *link);
+
+// Milestone 69: plugins (docs/scope/69-usb-ethernet.md).
+
+// What a module's handle points to, as far as load_count (xenia:src/xenia/kernel/xmodule.h:24-52).
+typedef struct {
+	uint32_t links[6];
+	uint32_t dll_base;
+	uint32_t image_base;
+	uint32_t image_size;
+	uint32_t full_dll_name[2];
+	uint32_t base_dll_name[2];
+	uint32_t flags;
+	uint32_t full_image_size;
+	uint32_t entry_point;
+	uint16_t load_count;
+	uint16_t module_index;
+} LDR_DATA_TABLE_ENTRY;
+
+// Formats as the kernel's printf does, with args 8-byte slots as xsdk's GCC passes them; returns the length it wanted,
+// writing count bytes at most and no terminator when it fills them (xenia:src/xenia/kernel/xboxkrnl/
+// xboxkrnl_strings.cc:703-720, 1001-1041). MSVC's returns -1 for that.
+int32_t _vsnprintf(char *buffer, uint32_t count, const char *format, va_list args);
+// The running title's module handle, which changes as titles do (xcn:xbox360/xa_plugin.c:90-94, 827-848).
+extern const volatile HANDLE *const XexExecutableModuleHandle;
+// Unloads a module from its own thread and ends the thread, not returning; exit_code 0, as pploader passes it
+// (pploader:pploader/Main.cpp:21-23, 358-369).
+void XexUnloadImageAndExitThread(HANDLE module, uint32_t exit_code);
+
+// Milestone 77: the I/O manager's calls a file-system module makes, as the kernel's own FAT driver makes them
+// (plugins/exfat/kernel_seam.md; plugins/exfat/kernel_io.h has the objects). Not in Xenia.
+
+// A volume device: driver is a DRIVER_OBJECT, name NULL, device_type 8, flags 0 (section 3).
+NTSTATUS IoCreateDevice(const void *driver, uint32_t extension_bytes, const ANSI_STRING *name, uint32_t device_type,
+	uint32_t flags, void **device);
+// Marks the device deleted; it goes when its last reference does, through its driver's delete routine (section 5).
+void IoDeleteDevice(void *device);
+// Calls the DismountVolume of the file system mounted on the device, then deletes its volume device (section 5).
+NTSTATUS IoDismountVolume(void *device);
+// Finishes an IRP with the status and information already in it; priority_boost is 0 (section 4).
+void IoCompleteRequest(void *irp, uint8_t priority_boost);
+// The dispatch routine for a major function a driver doesn't do: STATUS_INVALID_DEVICE_REQUEST (section 1).
+NTSTATUS IoInvalidDeviceRequest(void *device, void *irp);
+// Sends the IRP to the device's driver at the next stack location (section 2).
+NTSTATUS IoCallDriver(void *device, void *irp);
+// The share counts of a file (SHARE_ACCESS, 7 bytes): set by the first open, checked and, with update, added to by
+// the others (STATUS_SHARING_VIOLATION when refused), removed at CLEANUP. Each also writes the file object's access
+// byte from desired_access, which NtReadFile and NtWriteFile check (IoSetShareAccess 0x8006bbd0).
+void IoSetShareAccess(uint32_t desired_access, uint32_t share_access, void *file_object, void *share);
+NTSTATUS IoCheckShareAccess(
+	uint32_t desired_access, uint32_t share_access, void *file_object, void *share, uint32_t update);
+void IoRemoveShareAccess(void *file_object, void *share);
+// The I/O manager's spin lock over every device's MountedOrSelfDevice: the acquire returns what the release takes
+// (FatDismountVolume 0x800a2670).
+uint32_t IoAcquireDeviceObjectLock(void);
+void IoReleaseDeviceObjectLock(uint32_t state);
+// One more reference on a kernel object; ObDereferenceObject drops it.
+void ObReferenceObject(void *object);
+// Waits on a dispatcher object such as a device's mount lock: wait_reason 0, KERNEL_MODE, not alertable, no
+// timeout (NT's arguments; IopMountDevice 0x8006bfa8 waits so).
+NTSTATUS KeWaitForSingleObject(
+	void *object, uint32_t wait_reason, uint32_t wait_mode, uint32_t alertable, const int64_t *timeout);
+// Around a lock a file system holds while the kernel calls it, as FAT holds its own.
+void KeEnterCriticalRegion(void);
+void KeLeaveCriticalRegion(void);
 
 // XAM's sockets are Winsock's calls with the caller's type first, a title's XNCALLER_TITLE
 // (xenia:src/xenia/kernel/xam/xam_net.cc:42-47); their sockets are XAM's handles, and their errors Winsock's.

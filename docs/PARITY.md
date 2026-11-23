@@ -28,8 +28,8 @@ which implements what the games it runs need:
 |---|---|---|---|---|
 | Toolchain: GCC 15, binutils, newlib for `powerpc-xsdk-elf`; counted loops end in `bdnz` | Yes | `tools/toolchain/build.sh`, in WSL; glslang-xenon for shaders (docs/GETTING_STARTED.md, section 4) | every build; `bdnz`, `tests/probe_ctr.c` (docs/HARDWARE.md, "Counted loops end in bdnz, milestone 52") | A prebuilt toolchain |
 | A `.xex` the retail loader takes, imports by ordinal | Yes | `tools/elf2xex.py`, `src/xsdk.ld`; a title ID, name and version of its own through `--title-id`, `--title-name` and `--version`, or `xsdk_add_xex(target TITLE_ID id NAME "..." VERSION 1.2.300.4)`; pages of zeros left out of the file (docs/HARDWARE.md, milestone 63) | `tests/xex_checks.py`; the name, `make cmake_check` | LZX compression; an icon; signing, so it runs on RGH and JTAG consoles only. The loader finds the name, but the dashboard's storage view lists the title as an unknown game and XAM leaves the name out of a save's header (docs/HARDWARE.md, milestone 51) |
-| A DLL `.xex`, loaded at run time and called by ordinal | Partial | `tools/elf2xex.py --dll --base`, `src/xsdk_dll.ld`, `XSDK_EXPORT` (`export.h`); `XexLoadImage`, `XexGetProcedureAddress` and `XexUnloadImage` (`kernel.h`) (docs/GUIDE.md, "DLLs") | `tests/dll_check.c` and `tests/dll_target.c`, in xenia-edge and on the console (docs/HARDWARE.md, "A DLL on the console") | The C runtime inside a DLL, which has no `xsdk_start`; CMake's `xsdk_add_xex()` for a DLL |
-| Make and CMake builds, shaders included | Yes | `Makefile`; `cmake/xsdk.cmake`, its `xsdk_add_xex()` and `xsdk_add_shaders()`, which builds GLSL and HLSL in one call | `make cmake_check` (`tests/cmake/`), its HLSL drawn on the console | DLLs build with `elf2xex --dll` (the row above), not with CMake's `xsdk_add_xex()` |
+| A DLL `.xex`, loaded at run time and called by ordinal or by name (milestone 74) | Partial | `tools/elf2xex.py --title-dll`, `src/xsdk_dll.ld`, `XSDK_EXPORT` (`export.h`); `XexLoadImage`, `XexGetProcedureAddress` and `XexUnloadImage` (`kernel.h`) (docs/GUIDE.md, "DLLs") | `tests/dll_check.c` and `tests/dll_target.c`, in xenia-edge and on the console (docs/HARDWARE.md, "A DLL on the console") | The C runtime inside a DLL, which has no `xsdk_start`; CMake's `xsdk_add_xex()` for a DLL |
+| Make and CMake builds, shaders included | Yes | `Makefile`; `cmake/xsdk.cmake`, its `xsdk_add_xex()` and `xsdk_add_shaders()`, which builds GLSL and HLSL in one call | `make cmake_check` (`tests/cmake/`), its HLSL drawn on the console | A title's DLLs build with `elf2xex --title-dll` (the row above), not with CMake's `xsdk_add_xex()` |
 | The boot logo before the title's first frame | Yes | `xsdk_splash_show` (`splash.h`) | xsdk_test | |
 
 ## C and C++ runtime
@@ -53,6 +53,7 @@ which implements what the games it runs need:
 | Virtual region queries | Yes | `NtQueryVirtualMemory(address, information, 0)` for `NtAllocateVirtualMemory`/`mmap` regions | [Console query log](../results/2026-10-20-milestone-55/probe_query_memory.log): committed, reserved, free | Image pages return C000000D; use `MmQueryAddressProtect` for image protection |
 | Physical page protection | Yes | `MmSetAddressProtect`, `MmQueryAddressProtect` | M55 probe | |
 | Syncing and locking mappings | Yes | `msync`, `mlock`, `munlock` (`src/mman.c`): mappings are private and anonymous, so `msync` checks its flags and range and has no file to write back; committed pages stay in memory, so the locks have nothing to do | `tests/test_pages.c`, on the console (`results/2026-10-31-milestone-70`) | Shared and file mappings, as for `mmap` |
+| 16-byte-aligned `malloc` | Yes | `malloc`, `calloc`, `realloc` and `new` give 16-byte-aligned blocks, as VMX needs: newlib's `MALLOC_ALIGNMENT` is 16, and a mapped block starts 8 bytes into its pages (`tools/toolchain/newlib-xsdk.patch`) | `tests/test_memory.c`, on the console (`results/2026-11-16-malloc-16`) | |
 | Aligned allocations and the page size | Yes | `posix_memalign` (`src/memalign.c`) on newlib's `memalign`, freed with `free`; `getpagesize`, 4096, as `sysconf(_SC_PAGESIZE)` | `tests/test_memory.c`, on the console (`results/2026-10-31-milestone-70`) | |
 | Memory statistics | Partial | `MmQueryStatistics` (`kernel.h`), raw | `tests/test_memory.c` | Xenia's statistics are estimates |
 
@@ -141,7 +142,7 @@ which implements what the games it runs need:
 |---|---|---|---|---|
 | 1280x720, scaled to the output up to 1080p | Yes | `xsdk_display_open`, `xsdk_present_*` (`display.h`, `present.h`) | `tests/test_present.c`, `test_scale.c` | |
 | 1280x720 letterboxed on a 4:3 screen | Yes | `xsdk_present_*`: 1280x960 front buffers, the frame on rows 128 to 847 between black bars, the title still drawing 1280x720 | `tests/test_scale.c`, forced on a widescreen screen; a 4:3 480p capture (docs/HARDWARE.md, "Letterboxing, milestone 54 step 5") | |
-| 2 or 3 front buffers, paced to vblank, swap intervals | Yes | `xsdk_present_open` | `tests/test_pacing.c` | |
+| 2 to 4 front buffers, paced to vblank, swap intervals | Yes | `xsdk_present_open` | `tests/test_pacing.c` | |
 | Other modes: 1080p, 480p and the rest | No | `XSDK_DISPLAY_KERNEL` keeps the kernel's own | | |
 | 720p on interlaced outputs, 480i and 1080i | No | the kernel's 640x480 there | | TODO.md |
 

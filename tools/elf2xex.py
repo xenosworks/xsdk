@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Convert a title ELF linked with src/xsdk.ld, or a DLL's, into an unencrypted XEX2, its pages of zeros left out."""
+"""Convert a title ELF linked with src/xsdk.ld, with --title-dll a DLL linked with src/xsdk_dll.ld, or with --dll a
+plugin linked with src/xsdk_plugin.ld, into an unencrypted XEX2, its pages of zeros left out of the file."""
 
 import argparse
 import hashlib
@@ -16,16 +17,21 @@ SHF_ALLOC = 0x2
 SHF_EXECINSTR = 0x4
 SHT_NOBITS = 8
 
-# Titles load here; a DLL gives its own with --base, clear of the title's and the other modules'. The functions below
-# take the image's base as an argument.
+# Titles load here; a DLL's ELF names its own base and a plugin's comes with --dll. The functions below take the
+# image's base as an argument.
 TITLE_BASE = 0x82000000
 PE_HEADER_BYTES = 0x1000
 # Image pages are 64 KB unless the image asks for 4 KB (xenia:src/xenia/kernel/util/xex2_info.h:76).
 PAGE_BYTES = 0x10000
-# Images with 64 KB pages load from 0x80000000 to 0x8FFFFFFF; from 0x90000000 they take 4 KB pages, which a DLL's page
-# descriptors here don't describe (xenia:src/xenia/memory.cc:45-47, 165-168).
-LARGE_PAGE_IMAGES_START = 0x80000000
-LARGE_PAGE_IMAGES_END = 0x90000000
+# A title's DLL has the title's 64 KB pages, which load from 0x80000000 to 0x8FFFFFFF
+# (xenia:src/xenia/memory.cc:45-47, 165-166). Its ELF names its base, clear of the title's image and the other
+# modules', as this symbol (src/xsdk_dll.ld).
+TITLE_DLL_REGION = range(0x80000000, 0x90000000)
+TITLE_DLL_BASE_SYMBOL = "xsdk_dll_base"
+# A system DLL, as DashLaunch's plugins are, has 4 KB pages (xcn:xbox360/build.sh:14-16), which the kernel keeps at
+# 0x90000000-0x9FFFFFFF (xenia:src/xenia/memory.cc:45-47, 167-168).
+DLL_PAGE_BYTES = 0x1000
+DLL_REGION = range(0x90000000, 0xA0000000)
 
 # xenia:src/xenia/kernel/util/xex2_info.h:55-59
 SECTION_CODE = 1
@@ -45,9 +51,13 @@ HEADER_EXECUTION_INFO = 0x00040006
 HEADER_EXPORTS_BY_NAME = 0x00E10402
 
 MODULE_TITLE = 0x00000001
-# xenia:src/xenia/kernel/util/xex2_info.h:117. The platform's DLLs carry both flags, and no TLS or stack size headers
-# (xcoreclr.dll, agcore.dll and the .ni.dll files of the Plex 0.0.0.7 runtime).
+# xenia:src/xenia/kernel/util/xex2_info.h:117. A title's DLL carries both flags: built so, dll_target loads on the
+# console (docs/HARDWARE.md, "A DLL on the console").
 MODULE_DLL = 0x00000008
+# Exports to titles and DLL (xenia:src/xenia/kernel/util/xex2_info.h:114-121): SynthXEX's sysdll type
+# (SynthXEX 4bda05e src/main.c:261-262), with which xcn's plugin loads on the console (xcn:xbox360/build.sh:56).
+MODULE_SYSTEM_DLL = 0x0000000A
+IMAGE_PAGE_SIZE_4KB = 0x10000000
 SYSTEM_NO_FORCED_REBOOT = 0x00000001
 SYSTEM_HANDLE_GAMEPAD_DISCONNECT = 0x00000020
 REGION_ALL = 0xFFFFFFFF
@@ -100,10 +110,10 @@ RECORD_THUNK_SECOND = 0x02000000
 EXPORT_RECORD = struct.Struct(">II")
 # A DLL's export table, which the security info points to at 0x160: three magic words, a module number and a version
 # left 0, the image base's top half, the count, the first ordinal (1), then each ordinal's address less the image base,
-# 0 for an ordinal not exported (xenia:src/xenia/kernel/util/xex2_info.h:582, 607-616). The magic and the zeros are as
-# the Plex 0.0.0.7 runtime's xcoreclr.dll and agcore.dll have them; XAM's own, in xam.xex 2.0.17559, has the same
-# magic and fills the module number and version. Xenia reads the base, the count
-# and the offsets, not the rest (xenia:src/xenia/cpu/xex_module.cc:123-138).
+# 0 for an ordinal not exported (xenia:src/xenia/kernel/util/xex2_info.h:582, 607-616). Xenia reads the base, the count
+# and the offsets, not the rest (xenia:src/xenia/cpu/xex_module.cc:123-138). With this magic and these zeros the
+# console's kernel resolved all six of dll_target's ordinals from the table, in a DLL with no exports by name
+# (docs/HARDWARE.md, "A DLL on the console").
 EXPORT_MAGIC = (0x48000000, 0x00485645, 0x48000000)
 FIRST_ORDINAL = 1
 SHT_SYMTAB = 2
@@ -178,23 +188,23 @@ def section_type(section):
     return SECTION_READONLY
 
 
-def build_image(sections, base):
+def build_image(sections, base, page_bytes):
     loaded = [s for s in sections if s["flags"] & SHF_ALLOC and s["size"]]
     for section in loaded:
         if section["address"] < base + PE_HEADER_BYTES:
             fail(f"section {section['name']} overlaps the PE headers")
     end = max(s["address"] + s["size"] for s in loaded)
-    image = bytearray(align(end - base, PAGE_BYTES))
-    page_types = [SECTION_READONLY] + [None] * (len(image) // PAGE_BYTES - 1)
+    image = bytearray(align(end - base, page_bytes))
+    page_types = [SECTION_READONLY] + [None] * (len(image) // page_bytes - 1)
 
     for section in loaded:
         start = section["address"] - base
         image[start:start + len(section["data"])] = section["data"]
-        first_page = start // PAGE_BYTES
-        last_page = (start + section["size"] - 1) // PAGE_BYTES
+        first_page = start // page_bytes
+        last_page = (start + section["size"] - 1) // page_bytes
         for page in range(first_page, last_page + 1):
             if page_types[page] not in (None, section_type(section)):
-                fail(f"section {section['name']} shares a 64 KB page with a section of another type")
+                fail(f"section {section['name']} shares a page with a section of another type")
             page_types[page] = section_type(section)
 
     runs = []
@@ -205,8 +215,8 @@ def build_image(sections, base):
         else:
             runs.append({"type": kind, "first_page": page, "pages": 1})
     for run in runs:
-        start = base + run["first_page"] * PAGE_BYTES
-        end = start + run["pages"] * PAGE_BYTES
+        start = base + run["first_page"] * page_bytes
+        end = start + run["pages"] * page_bytes
         inside = [s for s in loaded if start <= s["address"] < end]
         run["start"] = min(s["address"] for s in inside) - base if inside else None
         run["end"] = max(s["address"] + s["size"] for s in inside) - base if inside else None
@@ -302,15 +312,16 @@ def read_named_exports(items, elf, image, base):
 
 
 def add_named_exports(image, offset, named, exports, module_name, base):
-    """Writes the exports by name as a little-endian PE export directory, in the shape the Plex 0.0.0.7 runtime's
-    agcore.dll and npctrl.dll have, and returns its offset and size for header 0x00E10402. AddressOfFunctions,
-    AddressOfNames, AddressOfNameOrdinals and the names' entries are relative to the directory, the functions'
-    entries and the module's name are image offsets; Xenia reads it the same way (xenia:src/xenia/cpu/
-    xex_module.cc:158-195), and XexGetProcedureAddress takes a name's address in place of an ordinal.
+    """Writes the exports by name as a little-endian PE export directory and returns its offset and size for header
+    0x00E10402. AddressOfFunctions, AddressOfNames, AddressOfNameOrdinals and the names' entries are relative to the
+    directory, the functions' entries and the module's name are image offsets, as Xenia reads it
+    (xenia:src/xenia/cpu/xex_module.cc:158-195), and XexGetProcedureAddress takes a name's address in place of an
+    ordinal. The console's kernel resolved dll_target's two names from it (docs/HARDWARE.md, "A DLL on the console").
 
     A console's kernel (2.0.17559) finds ordinals in this directory too when the module has one, as AddressOfFunctions
-    at ordinal - Base, and never reads the export table then (xboxkrnl 0x8007A790). So the functions are the ordinal
-    exports from Base on, with 0 for an ordinal not exported, then each named function that has no ordinal."""
+    at ordinal - Base: with only the named functions there, it resolved no other ordinal (the same section's second
+    run). So the functions are the ordinal exports from Base on, with 0 for an ordinal not exported, then each named
+    function that has no ordinal."""
     functions = [exports.get(ordinal, 0) for ordinal in range(FIRST_ORDINAL, max(exports, default=0) + 1)]
     names = sorted(named)
     for name in names:
@@ -431,7 +442,7 @@ def add_title_name(image, headers_end, title_id, name, base):
     return struct.pack(">I8sII", 4 + 16, f"{title_id:08X}".encode(), base + offset, len(database))
 
 
-def page_descriptors(image, runs):
+def page_descriptors(image, runs, page_bytes):
     # One descriptor per page, as a working XDK-built title has (user's console files).
     page_types = [run["type"] for run in runs for _ in range(run["pages"])]
     # Each descriptor's digest covers the next page and its descriptor; the security info's digest covers the first.
@@ -440,7 +451,7 @@ def page_descriptors(image, runs):
     for page in reversed(range(len(page_types))):
         descriptor = struct.pack(">I", 1 << 4 | page_types[page]) + next_digest
         descriptors.append(descriptor)
-        next_digest = sha1(image[page * PAGE_BYTES:(page + 1) * PAGE_BYTES], descriptor)
+        next_digest = sha1(image[page * page_bytes:(page + 1) * page_bytes], descriptor)
     descriptors.reverse()
     return b"".join(descriptors), next_digest
 
@@ -495,32 +506,35 @@ def optional_header_table(inline, blocks, data_offset, placed):
     return table, data
 
 
-def build_xex(image, runs, entry, libraries, resources, export_table, named_directory, args):
-    # A module with no imports has no import libraries header, as the platform's .ni.dll files don't.
-    imports, import_digest = import_libraries_header(libraries) if libraries else (b"", bytes(20))
-    descriptors, image_digest = page_descriptors(image, runs)
+def build_xex(image, runs, entry, libraries, resources, export_table, named_directory, args, base, page_bytes):
+    # A title's DLL with nothing to import has no import libraries header. tests/dll_plain.c is one, which loads in
+    # xenia-edge and hasn't run on a console (docs/HARDWARE.md, "A DLL on the console").
+    has_imports = bool(libraries) or not args.title_dll
+    imports, import_digest = import_libraries_header(libraries) if has_imports else (b"", bytes(20))
+    descriptors, image_digest = page_descriptors(image, runs, page_bytes)
     compression = compression_blocks(image)
     image_data = file_data(image, compression)
     assert expand(compression, image_data, len(image)) == image
 
-    inline = {
-        HEADER_ENTRY_POINT: entry,
-        HEADER_IMAGE_BASE_ADDRESS: args.base,
-        HEADER_SYSTEM_FLAGS: SYSTEM_NO_FORCED_REBOOT | SYSTEM_HANDLE_GAMEPAD_DISCONNECT,
-    }
+    inline = {HEADER_ENTRY_POINT: entry, HEADER_IMAGE_BASE_ADDRESS: base}
     blocks = {
         HEADER_FILE_FORMAT_INFO: struct.pack(">IHH", 8 + 8 * len(compression), ENCRYPTION_NONE, COMPRESSION_BASIC)
             + b"".join(struct.pack(">II", *block) for block in compression),
-        HEADER_EXECUTION_INFO: struct.pack(">IIIIBBBBI", 0, args.version, 0, args.title_id, 0, 0, 1, 1, 0),
     }
-    if not args.dll:
+    # A plugin has no stack size, system flags, TLS or execution info, as SynthXEX's system-DLL patch leaves them out
+    # (xcn-bridge:toolchain/synthxex_dll_patch.py:4-8, 41-62). A title's DLL has no stack size or TLS, as it runs on the
+    # title's threads, and loads on the console so (docs/HARDWARE.md, "A DLL on the console").
+    if args.dll is None:
+        inline[HEADER_SYSTEM_FLAGS] = SYSTEM_NO_FORCED_REBOOT | SYSTEM_HANDLE_GAMEPAD_DISCONNECT
+        blocks[HEADER_EXECUTION_INFO] = struct.pack(">IIIIBBBBI", 0, args.version, 0, args.title_id, 0, 0, 1, 1, 0)
+    if args.dll is None and not args.title_dll:
         inline[HEADER_DEFAULT_STACK_SIZE] = args.stack_size
         blocks[HEADER_TLS_INFO] = struct.pack(">IIII", TLS_SLOTS, 0, 0, 0)
     if resources:
         blocks[HEADER_RESOURCE_INFO] = resources
     if named_directory:
         blocks[HEADER_EXPORTS_BY_NAME] = struct.pack(">II", *named_directory)
-    placed = {HEADER_IMPORT_LIBRARIES: 0} if libraries else {}
+    placed = {HEADER_IMPORT_LIBRARIES: 0} if has_imports else {}
 
     header_count = len(inline) + len(blocks) + len(placed)
     security_offset = align(0x18 + 8 * header_count, 8)
@@ -535,12 +549,17 @@ def build_xex(image, runs, entry, libraries, resources, export_table, named_dire
 
     security = bytearray(SECURITY_INFO_BYTES)
     struct.pack_into(">II", security, 0, security_bytes, len(image))
-    struct.pack_into(">III20sI20s", security, 0x108, IMAGE_INFO_BYTES, 0, args.base, image_digest, len(libraries),
+    image_flags = 0 if args.dll is None else IMAGE_PAGE_SIZE_4KB
+    struct.pack_into(">III20sI20s", security, 0x108, IMAGE_INFO_BYTES, image_flags, base, image_digest, len(libraries),
         import_digest)
     struct.pack_into(">I", security, 0x160, export_table)
     struct.pack_into(">III", security, 0x178, REGION_ALL, MEDIA_ALL, len(descriptors) // PAGE_DESCRIPTOR_BYTES)
 
-    module_flags = MODULE_TITLE | MODULE_DLL if args.dll else MODULE_TITLE
+    module_flags = MODULE_TITLE
+    if args.title_dll:
+        module_flags = MODULE_TITLE | MODULE_DLL
+    elif args.dll is not None:
+        module_flags = MODULE_SYSTEM_DLL
     header = bytearray(header_size)
     struct.pack_into(">4sIIIII", header, 0, b"XEX2", module_flags, header_size, 0, security_offset, header_count)
     header[0x18:0x18 + len(table)] = table
@@ -573,37 +592,43 @@ def main():
     parser.add_argument("--stack-size", type=lambda text: int(text, 0), default=1024 * 1024)
     parser.add_argument("--title-name", help="the name the dashboard shows")
     parser.add_argument("--version", type=parse_version, default=0, help="the title's version, as 1.2.300.4")
-    parser.add_argument("--dll", action="store_true", help="a DLL, exporting what its .xsdk.exports section lists")
-    parser.add_argument("--base", type=lambda text: int(text, 16), default=TITLE_BASE, help="where the image loads")
+    parser.add_argument("--dll", type=lambda text: int(text, 0), metavar="BASE",
+        help="make a system DLL, a plugin, loaded at BASE, which no other module's image may overlap")
+    parser.add_argument("--title-dll", action="store_true",
+        help="make a DLL a title loads, at the base its link gave as xsdk_dll_base, exporting what its .xsdk.exports "
+            "section lists")
     parser.add_argument("--export-name", action="append", default=[], metavar="NAME[=SYMBOL]",
-        help="a DLL's: export the ELF symbol SYMBOL (default: NAME) by name too, as NAME")
+        help="a title's DLL's: export the ELF symbol SYMBOL (default: NAME) by name too, as NAME")
     args = parser.parse_args()
-    if args.dll and args.title_name:
+    if args.dll is not None and args.title_dll:
+        parser.error("--dll makes a plugin and --title-dll a title's DLL: give one of them")
+    if args.dll is not None and (args.title_name or args.version):
+        fail("a DLL has no name on the dashboard and no version")
+    if args.title_dll and args.title_name:
         parser.error("a DLL has no title name")
-    if args.base != TITLE_BASE and not args.dll:
-        parser.error("a title loads at 0x82000000, as src/xsdk.ld links it; --base is for a DLL")
-    if args.base % PAGE_BYTES:
-        parser.error("--base must be a multiple of 64 KB")
-    if args.export_name and not args.dll:
-        parser.error("only a DLL exports: --export-name is for a DLL")
+    if args.export_name and not args.title_dll:
+        parser.error("only a title's DLL exports: --export-name goes with --title-dll")
 
-    base = args.base
     elf = args.elf.read_bytes()
     entry, sections = read_elf(elf)
-    first = min(s["address"] for s in sections if s["flags"] & SHF_ALLOC and s["size"])
-    # The first section follows the PE headers on the first page, or starts the second when the image has no read-only
-    # data and the linker script's 64 KB alignment moves the code there.
-    if not base + PE_HEADER_BYTES <= first <= base + PAGE_BYTES:
-        linked_at = (first - PE_HEADER_BYTES) & ~(PAGE_BYTES - 1)
-        fail(f"the ELF is linked at {linked_at:#010x}, not at {base:#010x}: give elf2xex the base it was linked at")
-    image, runs = build_image(sections, base)
-    if not (LARGE_PAGE_IMAGES_START <= base and base + len(image) <= LARGE_PAGE_IMAGES_END):
-        fail(f"the image, {base:#010x} to {base + len(image):#010x}, must lie within "
-            f"{LARGE_PAGE_IMAGES_START:#010x} to {LARGE_PAGE_IMAGES_END:#010x}, where images take 64 KB pages")
+    base, page_bytes = (TITLE_BASE, PAGE_BYTES) if args.dll is None else (args.dll, DLL_PAGE_BYTES)
+    if args.title_dll:
+        symbols = read_symbols(elf)
+        if TITLE_DLL_BASE_SYMBOL not in symbols:
+            fail(f"the ELF has no symbol {TITLE_DLL_BASE_SYMBOL}: link a title's DLL with src/xsdk_dll.ld")
+        base = symbols[TITLE_DLL_BASE_SYMBOL]
+        if base % page_bytes:
+            fail(f"{TITLE_DLL_BASE_SYMBOL}, {base:#010x}, must be a multiple of 64 KB")
+    image, runs = build_image(sections, base, page_bytes)
+    end = base + len(image)
+    if args.title_dll and (base not in TITLE_DLL_REGION or end > TITLE_DLL_REGION.stop):
+        fail(f"a title's DLL's image, {base:#010x}-{end:#010x}, must lie within 0x80000000-0x8FFFFFFF")
+    if args.dll is not None and (base % page_bytes or base not in DLL_REGION or end > DLL_REGION.stop):
+        fail(f"a DLL's image, {base:#010x}-{end:#010x}, must be on 4 KB pages within 0x90000000-0x9FFFFFFF")
     libraries = read_imports(sections, image, base)
     exports = read_exports(sections, image, base)
-    if exports and not args.dll:
-        fail("only a DLL exports")
+    if exports and not args.title_dll:
+        fail("only a title's DLL exports: convert it with --title-dll")
     patch_import_records(image, libraries, base)
     headers_end = pe_headers(image, runs, entry, args.stack_size, base)
     resources = add_title_name(image, headers_end, args.title_id, args.title_name, base) if args.title_name else b""
@@ -614,7 +639,8 @@ def main():
     if args.export_name:
         named = read_named_exports(args.export_name, elf, image, base)
         named_directory = add_named_exports(image, headers_end, named, exports, args.xex.name, base)
-    args.xex.write_bytes(build_xex(image, runs, entry, libraries, resources, export_table, named_directory, args))
+    args.xex.write_bytes(build_xex(image, runs, entry, libraries, resources, export_table, named_directory, args, base,
+        page_bytes))
 
 
 if __name__ == "__main__":

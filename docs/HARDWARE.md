@@ -5383,6 +5383,23 @@ opened with libzip, and only then is the ROM deleted and the title started again
   the ROM, and the game read the new archive, 14,559,161 bytes in 419 ms, and ran at 28.3 to 30.0 fps
   (`first_run_store_update.log`, `first_run_store_update_restart.log`).
 
+## Hierarchical depth on surfaces narrower than their pitch, milestone 67 (2026-10-27)
+
+vulkan4xenon's small depth test drew a near quad at 0.25 on the left half and a far one at 0.75 on the right of 16x16
+and 8x8 sampled D24S8 targets, after a resolve that cleared depth to 1 and the hierarchical buffer from it. Each such
+target is 32 texels resolved across an eDRAM pitch of 160. Logs: `results/2026-10-27-milestone-67-hiz-pitch/`.
+- **The far quad landed in the top 4 rows alone,** on every target, 16 and 8 rows high alike, and the near quad whole:
+  the rows below kept the clear, 1.0, read back from memory and sampled (`before_round15.log`). Drawing the far quad
+  first changed nothing (`before_far_first.log`). Xenia, which models no hierarchical buffer, drew them right.
+- **That fits a clear that runs through the buffer as though the resolve were as wide as the pitch:** 32 by 16 or 32
+  by 8 texels' worth reach only part of the first 4 rows of a 160-pixel pitch, and the rows past them keep what earlier
+  draws left there, which rejected the far quad and not the near one. Milestones 30 and 49 checked only targets whose
+  width is their pitch, 640, 1280 and 1280x1024.
+- **So xsdk keeps the buffer only where the resolved width is the surface's pitch** (`xsdk_gpu_hiz_fits`), and leaves
+  it off for the rest. Then every small depth check passed, 565 of 565 in vulkan4xenon_test (`after_round18.log`);
+  with the check undone, the memory and sampled checks failed again, the far quad in its top 4 rows alone
+  (`break_hiz_kept_narrow.log`).
+
 ## FATX keeps no read-only attribute, milestone 70 (2026-10-31)
 
 xsdk_test's first console run of milestone 70's file calls failed its `chmod` and `utime` checks
@@ -5401,20 +5418,65 @@ on a file and a folder in `game:` through `NtSetInformationFile`'s basic class (
 
 dll_check, with dll_target beside it, run from `/Hdd1/Apps/xsdk_dll` on a 2.0.17559 console
 (`results/2026-11-04-dll-check/`). It took three runs; the first two found what Xenia doesn't check:
+- **`XEX_LOAD_IMAGE_DLL` alone is refused.** Before these runs, on 2026-11-03, dll_check at `a5934b9` loaded
+  dll_target with flags 0x8 on another console, and `XexLoadImage` answered 0xC0000022 (STATUS_ACCESS_DENIED) with
+  handle 0 (reported in xenosworks/xsdk pull request 4, with no log here). Every run below loads it with
+  `XEX_LOAD_IMAGE_TITLE | XEX_LOAD_IMAGE_DLL`, 0x9.
 - **0x8E000000 is taken.** `XexLoadImage` answered 0xC0000018 (STATUS_CONFLICTING_ADDRESSES) for dll_target at its
   base then (`dll_check-1-base-8E000000.log`). At 0x8F000000 it loads. A Silverlight app's process, probed the same
   way, has 0x8A000000, 0x8C000000 and 0x8E000000 taken and 0x8D000000 and 0x8F000000 free. The Makefile now builds
   dll_target at 0x8F000000.
 - **The kernel finds ordinals through the exports by name when a DLL has them.** `XexGetProcedureAddress` resolved
   ordinals 1 and 2, the second to dll_target_count's address, and answered 0xC0000263 for 3 to 6
-  (`dll_check-2-ordinals-by-name-only.log`). Its lookup (xboxkrnl 0x8007A790) reads header 0x00E10402's PE export
-  directory whenever the module has one, for an ordinal as `AddressOfFunctions[ordinal - Base]`, and never reads the
-  export table then. That directory listed only the two named functions. elf2xex now lists every ordinal export in it,
-  from Base on, the names pointing at their ordinals' entries.
+  (`dll_check-2-ordinals-by-name-only.log`). Header 0x00E10402's PE export directory listed only the two named
+  functions then, dll_target_add and dll_target_count in the names' order, which is what ordinals 1 and 2 gave: the
+  kernel took each ordinal as `AddressOfFunctions[ordinal - Base]` there and not from the export table. elf2xex now
+  lists every ordinal export in that directory, from Base on, the names pointing at their ordinals' entries.
 - **Then all 15 checks passed** (`dll_check-3-fixed.log`), the same as in xenia-edge: the six ordinals and two names,
   a call into the DLL, its data and its own kernel import, `DllMain` for the process and a thread, a second load and
   two unloads, and a DLL that isn't there.
 
+- **Without names the kernel reads the export table** (2026-11-09, another 2.0.17559 console, `e13654b` merged onto
+  main `3960a1d`; reported in xenosworks/xsdk pull request 4, with no log here). dll_target as the Makefile builds it
+  passed 15 of 15 there too. The same ELF converted without `--export-name` passed 14: all six ordinals resolved to
+  the same addresses, through the table the security info points to at 0x160, and only the check that a name gives
+  its ordinal's address failed, as it must with no names.
+
 Not settled: after the second run, which stopped early and exited with the DLL still loaded, the console showed System
-Error E71. The third run unloads the DLL before it exits, so it doesn't go that way. The network log didn't start in any
-of the runs ("no socket for the network log: errno 13"), so these logs come from `game:\`.
+Error E71. The third run unloads the DLL before it exits, so it doesn't go that way, and dll_check now unloads it
+before it gives up on a DLL too. The network log didn't start in any of the runs ("no socket for the network log:
+errno 13"), so these logs come from `game:\`. Not run on a console yet: dll_check loading its three DLLs in one run,
+each at 0x8F000000 after the one before is unloaded, and dll_plain, which imports nothing and so has no import
+libraries header.
+
+## newlib's large blocks go back to the kernel (2026-11-06)
+
+`build/xsdk_test.xex` at `16611cb` and `d650527`, newlib built with maps for blocks of 256 KB and more
+(newlib-xsdk.patch), and the same source linked with the newlib before it, `~/xsdk-gcc-pre-mmap` (logs:
+`results/2026-11-06-malloc-maps/`: `xsdk_test.log` and `run2/` with maps, `break-premmap/` and `run2-break/` without).
+With maps 683 checks passed and 2 failed, the controller checks with no pad connected (0x48F); without, 677 and 8, the
+six malloc checks and `mallopt` refusing maps on top of those two.
+- **1 MB went to a map of its own and back:** at 0x1D0F0008, outside the sbrk heap at 0x00074000, in one map of
+  1028 KB. Free pages read 118868 before it, 118610 while held and 118868 after its free (`run2/`), so
+  `NtFreeVirtualMemory`'s release with size 0 returns pages still committed.
+- **A fresh map reads zero:** calloc's 1 MB, which newlib leaves to the kernel to clear, read zero after a freed 1 MB
+  had been filled with 0xA5. `memalign(4096, 512 KB)` gave 0x1D0F1000, and its free released the map from its start.
+- **The fragmentation round trip:** 16 blocks of 256 KB to 1.2 MB, each followed by a 4 KB one, then the large ones
+  freed, grew the sbrk heap by 0 KB with maps and by 11840 KB without, all of it still held with only the small
+  blocks left.
+- **Free pages alone don't tell the two apart:** without maps the 1 MB came from the heap's top, at 0x000734F8, took
+  256 pages (118612 free while held) and gave them back as the top was trimmed (118884 after its free,
+  `run2-break/`). So xsdk_test only logs those counts.
+
+## malloc's blocks are 16-byte aligned (2026-11-16)
+
+`build/xsdk_test.xex` with newlib built at a `MALLOC_ALIGNMENT` of 16 and an 8-byte lead before each mapped chunk
+(newlib-xsdk.patch), and main's build with the 8-byte newlib before it, `~/xsdk-gcc-pre-malloc16`, run from the same
+folder on the same boot (logs: `results/2026-11-16-malloc-16/`: `xsdk_test.log` with it, `baseline/` without).
+- **1 MB went to a map at 0x1D0F0010,** a page and 16 bytes; without it, at 0x1D0F0008, 8 bytes off 16, as every
+  mapped block was since 2026-11-06. A VMX store there lands 8 bytes low, with no fault: gamecube-xenon's thp_check
+  wrote its planes so (its 781bca9).
+- **With it 663 checks passed and 22 failed; without, 662 and the same 22.** The one more is the 16-byte check of 48
+  small sizes, calloc's, mapped blocks and realloc's. Of the 22, 4 file checks failed on an exFAT drive, 16 network
+  checks on a socket refused 10013 at boot, and 2 controller checks with no pad connected (0x48F). The map, realloc,
+  memalign, calloc and fragmentation checks passed in both.

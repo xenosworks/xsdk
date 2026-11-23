@@ -8,6 +8,7 @@ CC := $(TOOLCHAIN)gcc
 CXX := $(TOOLCHAIN)g++
 AR := $(TOOLCHAIN)ar
 OBJDUMP := $(TOOLCHAIN)objdump
+SIZE := $(TOOLCHAIN)size
 PYTHON ?= python3
 HOST_CC ?= gcc
 
@@ -27,7 +28,7 @@ SDK_SOURCES := src/start.c src/log.c src/sbrk.c src/memalign.c src/thread.c src/
 	src/gpu_setup.c src/gpu_resolve.c src/gpu_draw.c src/gpu_constants.c src/gpu_tiles.c src/display.c src/shader.c \
 	src/microcode.c src/texture.c src/texture_layout.c src/tiled.c src/present.c src/splash.c src/copy.c src/socket.c \
 	src/netdb.c src/net.c src/launch.c src/libgen.c src/xam.c src/save.c src/system_ui.c src/semaphore.c src/mman.c \
-	src/jit.c src/system.c src/terminate.c src/text.c src/audio.c src/fnmatch.c
+	src/jit.c src/system.c src/terminate.c src/text.c src/audio.c src/fnmatch.c src/exfat.c src/exfat_format.c
 # xost's compiler, in the SDK for titles and built for the PC as libxsc.so for the shader tools.
 XSC_SOURCES := src/xsc_memory.c src/xsc_spirv.c src/xsc_resolve.c src/xsc_unroll.c src/xsc_encode.c src/xsc_container.c \
 	src/xsc_program.c src/xsc_optimize.c src/xsc_lower.c src/xsc_lower_block.c src/xsc_lower_matrix.c \
@@ -41,6 +42,10 @@ XSC_VERSION := $(shell cat $(XSC_SOURCES) $(XSC_HEADERS) | tr -d '\r' | sha256su
 IMPORT_NAMES := $(shell $(PYTHON) tools/gen_imports.py --list imports/imports.txt)
 IMPORT_SOURCES := $(IMPORT_NAMES:%=$(BUILD)/imports/%.S)
 SDK_OBJECTS := $(patsubst src/%,$(BUILD)/sdk/%.o,$(basename $(SDK_SOURCES))) $(IMPORT_NAMES:%=$(BUILD)/imports/%.o)
+# A plugin's runtime and the kernel's imports, all a plugin links (cmake/xsdk.cmake, xsdk_add_plugin), with no floating
+# point or VMX: the kernel may run a plugin's code in a DPC, which saves neither (xcn:docs/INTERNALS.md:122-124).
+PLUGIN_CFLAGS := $(CFLAGS) -msoft-float -mno-altivec -fno-tree-loop-distribute-patterns
+PLUGIN_OBJECTS := $(BUILD)/plugin/plugin.o $(IMPORT_NAMES:%=$(BUILD)/imports/%.o)
 
 TEST_SOURCES := tests/main.c tests/test_image.c tests/test_memory.c tests/test_threads.c tests/test_placement.c \
 	tests/test_pthread.c tests/test_clocks.c tests/test_kernel_entry.c tests/kernel_entry_check.S tests/test_files.c \
@@ -79,7 +84,7 @@ PROBES := probe_spin probe_print probe_cp probe_ring probe_interrupt probe_expor
 	probe_display probe_guide probe_resolve probe_triangle probe_vblank probe_720p probe_constants probe_mip_tail \
 	probe_draw_after_resolve probe_pixel_rate probe_unroll probe_hiz probe_net probe_texel_rate probe_draw_cost \
 	probe_gpu_draw_cost probe_fault probe_depth_export probe_queries probe_occlusion probe_objects probe_exec probe_query_memory \
-	probe_audio probe_byterev
+	probe_audio probe_byterev probe_exfat_seam probe_exfat_write probe_mass_speed probe_dump_launch probe_hdd_security probe_storage_state probe_xam_exports probe_signin probe_profile_create
 # vulkan4xenon milestone 28's tries at the sample counts, a probe_occlusion_<try>.xex each, in the order to run them
 # (results/2026-10-16-vulkan4xenon-milestone-28/builds.sh); outside all.
 OCCLUSION_TRIES := registers viz_query reset reset_copy reset_event flush resolve no_counters group_all group_clock \
@@ -96,10 +101,17 @@ UNROLL_LOOPS_OBJECTS := $(BUILD)/tests/unroll_loops_o2.o $(BUILD)/tests/unroll_l
 	instancing_probes cpu_probes xam_probes hiz_pass_probes msaa_probes skin_probe drive_probes system_probes launch_probes 	store_probes
 # Keep the ELFs and objects that pattern rules build on the way to a .xex.
 .SECONDARY:
-all: $(BUILD)/m55_check.xex $(BUILD)/xsdk_test.xex $(BUILD)/host/libxsc.so $(BUILD)/audio_check.xex $(BUILD)/pacing_test.xex \
+# Milestone 77: the titles that load and check the exFAT module (docs/scope/77-exfat.md, step 3), and the formatter
+# (step 5, and milestone 78's drive).
+EXFAT_TITLES := exfat_load exfat_check exfat_check_hdd exfat_corrupt exfat_format
+DLL_TARGETS := dll_target dll_target_ordinals dll_plain
+
+all: $(BUILD)/m55_check.xex $(BUILD)/xsdk_test.xex $(BUILD)/host/libxsc.so $(BUILD)/libxsdk_plugin.a \
+	$(BUILD)/audio_check.xex $(BUILD)/pacing_test.xex \
 	$(BUILD)/guide_check.xex $(BUILD)/save_check.xex $(BUILD)/save_check_t2.xex $(BUILD)/terminate_check.xex \
-	$(BUILD)/launch_check.xex $(BUILD)/launch_target.xex $(BUILD)/dll_check.xex $(BUILD)/dll_target.xex \
-	$(PROBES:%=$(BUILD)/%.xex)
+	$(BUILD)/launch_check.xex $(BUILD)/launch_target.xex $(BUILD)/dll_check.xex $(DLL_TARGETS:%=$(BUILD)/%.xex) \
+	$(PROBES:%=$(BUILD)/%.xex) \
+	$(BUILD)/exfat.xex $(EXFAT_TITLES:%=$(BUILD)/%.xex)
 
 # Configures CMake project $(1) in $(2) with this toolchain, afresh when $(2) was configured with another, whose
 # compiler a configure would keep.
@@ -170,17 +182,27 @@ $(BUILD)/launch_check.xex: $(BUILD)/launch_check.elf tools/elf2xex.py
 $(BUILD)/launch_target.xex: $(BUILD)/launch_target.elf tools/elf2xex.py
 	$(PYTHON) tools/elf2xex.py --title-id 0x58534453 --title-name "xsdk launch_target" $< $@
 
-# A DLL and the title that loads it from beside itself (docs/GUIDE.md, "DLLs"). The DLL's base is clear of the title's
-# image and free on a console, where 0x8E000000 is taken (docs/GUIDE.md); tests/dll_check.c checks its exports'
-# addresses against it.
-DLL_TARGET_BASE := 8F000000
+# The DLLs dll_check loads from beside itself, one after another (docs/GUIDE.md, "DLLs"; milestone 74). Their base is
+# clear of the title's image and free on a console, where 0x8E000000 is taken (docs/HARDWARE.md, "A DLL on the
+# console"); elf2xex reads it from the ELF, and tests/dll_check.c checks the exports' addresses against it.
+DLL_TARGET_BASE := 0x8F000000
 
 $(BUILD)/dll_target.elf: $(BUILD)/tests/dll_target.o $(BUILD)/libxsdk.a src/xsdk_dll.ld
-	$(CC) -static -nostdlib -T src/xsdk_dll.ld -Wl,--defsym=xsdk_dll_base=0x$(DLL_TARGET_BASE) -o $@ $< $(LIBS)
+	$(CC) -static -nostdlib -T src/xsdk_dll.ld -Wl,--defsym=xsdk_dll_base=$(DLL_TARGET_BASE) -o $@ $< $(LIBS)
 
 $(BUILD)/dll_target.xex: $(BUILD)/dll_target.elf tools/elf2xex.py
-	$(PYTHON) tools/elf2xex.py --dll --base $(DLL_TARGET_BASE) --export-name add=dll_target_add \
-		--export-name dll_target_count $< $@
+	$(PYTHON) tools/elf2xex.py --title-dll --export-name add=dll_target_add --export-name dll_target_count $< $@
+
+# The same ELF with its exports by ordinal alone, so the kernel finds them in the export table.
+$(BUILD)/dll_target_ordinals.xex: $(BUILD)/dll_target.elf tools/elf2xex.py
+	$(PYTHON) tools/elf2xex.py --title-dll $< $@
+
+# A DLL that imports nothing, so links no library and gets no import libraries header.
+$(BUILD)/dll_plain.elf: $(BUILD)/tests/dll_plain.o src/xsdk_dll.ld
+	$(CC) -static -nostdlib -T src/xsdk_dll.ld -Wl,--defsym=xsdk_dll_base=$(DLL_TARGET_BASE) -o $@ $<
+
+$(BUILD)/dll_plain.xex: $(BUILD)/dll_plain.elf tools/elf2xex.py
+	$(PYTHON) tools/elf2xex.py --title-dll $< $@
 
 $(BUILD)/dll_check.elf: $(BUILD)/tests/dll_check.o $(BUILD)/libxsdk.a src/xsdk.ld
 	$(CC) $(LDFLAGS) -o $@ $< $(LIBS)
@@ -229,6 +251,55 @@ $(TILES_BREAKS:%=$(BUILD)/tests/probe_tiles_%.o): $(BUILD)/tests/probe_tiles_%.o
 $(BUILD)/libxsdk.a: $(SDK_OBJECTS) | $(BUILD)/check/doloop_check.o
 	rm -f $@
 	$(AR) rcs $@ $^
+
+$(BUILD)/libxsdk_plugin.a: $(PLUGIN_OBJECTS)
+	rm -f $@
+	$(AR) rcs $@ $^
+
+$(BUILD)/plugin/%.o: src/%.c
+	@mkdir -p $(@D)
+	$(CC) $(PLUGIN_CFLAGS) -c $< -o $@
+
+# Milestone 77: the exFAT module, a plugin holding src/exfat.c (docs/scope/77-exfat.md, step 3), at its own base above
+# the USB Ethernet plugin's image; the link fails where the image reaches the next system module (docs/GUIDE.md,
+# "Plugins"). It links newlib's string routines and libgcc's 64-bit division, neither of which touches floating point;
+# tools/check_plugin.py checks what came in.
+EXFAT_MODULE_BASE := 0x91580000
+EXFAT_MODULE_END := 0x91680000
+EXFAT_MODULE_OBJECTS := $(BUILD)/plugin/exfat_module.o $(BUILD)/plugin/exfat.o
+
+$(BUILD)/plugin/exfat_module.o: plugins/exfat/exfat_module.c
+	@mkdir -p $(@D)
+	$(CC) $(PLUGIN_CFLAGS) -c $< -o $@
+
+$(BUILD)/exfat.elf: $(EXFAT_MODULE_OBJECTS) $(BUILD)/libxsdk_plugin.a src/xsdk_plugin.ld
+	$(CC) -static -nostdlib -T src/xsdk_plugin.ld -Wl,--defsym=xsdk_plugin_base=$(EXFAT_MODULE_BASE) \
+		-Wl,-Map,$(BUILD)/exfat.map -o $@ $(EXFAT_MODULE_OBJECTS) $(BUILD)/libxsdk_plugin.a -lc -lgcc
+	$(OBJDUMP) -d $@ | $(PYTHON) tools/check_plugin.py
+	@end=$$($(SIZE) -A -d $@ | awk '$$1 ~ /^\./ && NF == 3 && $$2 + $$3 > end { end = $$2 + $$3 } END { print end }'); \
+	if [ "$$end" -ge $$(($(EXFAT_MODULE_END))) ]; then \
+		printf 'exfat.elf ends at 0x%X, at or past %s\n' "$$end" $(EXFAT_MODULE_END) >&2; rm -f $@; exit 1; fi; \
+	printf 'exfat.elf: image %s to 0x%X, below %s\n' $(EXFAT_MODULE_BASE) "$$end" $(EXFAT_MODULE_END)
+
+$(BUILD)/exfat.xex: $(BUILD)/exfat.elf tools/elf2xex.py
+	$(PYTHON) tools/elf2xex.py --dll $(EXFAT_MODULE_BASE) $< $@
+
+# Milestone 77 step 4: the kernel patch that loads the module at boot, an xeBuild add-on for its 17559/bin
+# (tools/exfat_patch.py). It checks every patched word against the 17559 kernel image, so it needs one and stays out
+# of all: `make exfat_patch KERNEL_IMAGE=<path>`.
+KERNEL_IMAGE ?= /mnt/z/networking-xbox/xboxkrnl.17559.exe
+$(BUILD)/exfat.bin: plugins/exfat/kernel_patch.S tools/exfat_patch.py
+	$(PYTHON) tools/exfat_patch.py --toolchain $(TOOLCHAIN) --kernel $(KERNEL_IMAGE) --build $(BUILD)/patch $< $@
+.PHONY: exfat_patch
+exfat_patch: $(BUILD)/exfat.bin
+
+$(BUILD)/exfat_%.elf: $(BUILD)/tests/exfat_%.o $(BUILD)/libxsdk.a src/xsdk.ld
+	$(CC) $(LDFLAGS) -o $@ $(BUILD)/tests/exfat_$*.o $(LIBS)
+
+# Milestone 78: the same checks on the drive's content partition, hdd:, which the NAND's module mounts.
+$(BUILD)/tests/exfat_check_hdd.o: tests/exfat_check.c
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -DVOL='"hdd:"' -DDEV='"\\Device\\Harddisk0\\Partition1"' -c $< -o $@
 
 # Counted loops end in bdnz only with gcc-xsdk.patch's rs6000_preferred_doloop_mode (milestone 52).
 $(BUILD)/check/doloop_check.o: tests/doloop_check.c
@@ -486,6 +557,17 @@ $(BUILD)/host/m55_check: tests/host_m55.c src/mman.c src/semaphore.c src/sbrk.c 
 	$(HOST_CC) -std=gnu17 -O2 -g $(WARNINGS) -Iinclude -pthread \
 		-Dmmap=xsdk_test_mmap -Dmunmap=xsdk_test_munmap -Dmprotect=xsdk_test_mprotect -Dsbrk=xsdk_test_sbrk \
 		tests/host_m55.c src/mman.c src/semaphore.c src/sbrk.c -o $@
+
+# Milestone 77's exFAT core on the host: the command line tests/exfat_host/run.py drives, and the harness itself,
+# which needs mkfs.exfat, fsck.exfat, fuse-exfat and loop devices, so it runs as root in WSL.
+EXFAT_HOST_SOURCES := tests/exfat_host/exfat_host.c src/exfat.c src/exfat_format.c
+$(BUILD)/host/exfat_host: $(EXFAT_HOST_SOURCES) include/xsdk/exfat.h src/exfat_private.h src/exfat_upcase.h
+	@mkdir -p $(@D)
+	$(HOST_CC) -std=gnu17 -O2 -g $(WARNINGS) -Iinclude $(EXFAT_HOST_SOURCES) -o $@
+
+.PHONY: exfat_check
+exfat_check: $(BUILD)/host/exfat_host
+	$(PYTHON) tests/exfat_host/run.py $<
 
 # The same M55 checks without the GPU suite, for quick console and deliberate-break runs.
 M55_OBJECTS := $(addprefix $(BUILD)/tests/,m55_check.o test_pthread.o test_objects.o test_thread_control.o \
