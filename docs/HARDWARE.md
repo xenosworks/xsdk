@@ -5414,6 +5414,41 @@ on a file and a folder in `game:` through `NtSetInformationFile`'s basic class (
 - **Times keep 2-second steps, rounded up:** a write time of 1200000000.5 s reads back as 1200000002, and one set to
   now, 1793468928 and a fraction, as 1793468930. A whole even second reads back as set.
 
+## A DLL on the console (2026-11-04)
+
+dll_check, with dll_target beside it, run from `/Hdd1/Apps/xsdk_dll` on a 2.0.17559 console
+(`results/2026-11-04-dll-check/`). It took three runs; the first two found what Xenia doesn't check:
+- **`XEX_LOAD_IMAGE_DLL` alone is refused.** Before these runs, on 2026-11-03, dll_check at `a5934b9` loaded
+  dll_target with flags 0x8 on another console, and `XexLoadImage` answered 0xC0000022 (STATUS_ACCESS_DENIED) with
+  handle 0 (reported in xenosworks/xsdk pull request 4, with no log here). Every run below loads it with
+  `XEX_LOAD_IMAGE_TITLE | XEX_LOAD_IMAGE_DLL`, 0x9.
+- **0x8E000000 is taken.** `XexLoadImage` answered 0xC0000018 (STATUS_CONFLICTING_ADDRESSES) for dll_target at its
+  base then (`dll_check-1-base-8E000000.log`). At 0x8F000000 it loads. A Silverlight app's process, probed the same
+  way, has 0x8A000000, 0x8C000000 and 0x8E000000 taken and 0x8D000000 and 0x8F000000 free. The Makefile now builds
+  dll_target at 0x8F000000.
+- **The kernel finds ordinals through the exports by name when a DLL has them.** `XexGetProcedureAddress` resolved
+  ordinals 1 and 2, the second to dll_target_count's address, and answered 0xC0000263 for 3 to 6
+  (`dll_check-2-ordinals-by-name-only.log`). Header 0x00E10402's PE export directory listed only the two named
+  functions then, dll_target_add and dll_target_count in the names' order, which is what ordinals 1 and 2 gave: the
+  kernel took each ordinal as `AddressOfFunctions[ordinal - Base]` there and not from the export table. elf2xex now
+  lists every ordinal export in that directory, from Base on, the names pointing at their ordinals' entries.
+- **Then all 15 checks passed** (`dll_check-3-fixed.log`), the same as in xenia-edge: the six ordinals and two names,
+  a call into the DLL, its data and its own kernel import, `DllMain` for the process and a thread, a second load and
+  two unloads, and a DLL that isn't there.
+
+- **Without names the kernel reads the export table** (2026-11-09, another 2.0.17559 console, `e13654b` merged onto
+  main `3960a1d`; reported in xenosworks/xsdk pull request 4, with no log here). dll_target as the Makefile builds it
+  passed 15 of 15 there too. The same ELF converted without `--export-name` passed 14: all six ordinals resolved to
+  the same addresses, through the table the security info points to at 0x160, and only the check that a name gives
+  its ordinal's address failed, as it must with no names.
+
+Not settled: after the second run, which stopped early and exited with the DLL still loaded, the console showed System
+Error E71. The third run unloads the DLL before it exits, so it doesn't go that way, and dll_check now unloads it
+before it gives up on a DLL too. The network log didn't start in any of the runs ("no socket for the network log:
+errno 13"), so these logs come from `game:\`. Not run on a console yet: dll_check loading its three DLLs in one run,
+each at 0x8F000000 after the one before is unloaded, and dll_plain, which imports nothing and so has no import
+libraries header.
+
 ## newlib's large blocks go back to the kernel (2026-11-06)
 
 `build/xsdk_test.xex` at `16611cb` and `d650527`, newlib built with maps for blocks of 256 KB and more

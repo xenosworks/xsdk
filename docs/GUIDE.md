@@ -486,6 +486,63 @@ console").
   that back when it's done, as launch_target does for launch_check. A title not built with xsdk goes to the dashboard
   when it exits.
 
+## DLLs
+
+[tests/dll_check.c](../tests/dll_check.c), [tests/dll_target.c](../tests/dll_target.c),
+[tests/dll_plain.c](../tests/dll_plain.c), through `kernel.h` and `export.h`
+
+A DLL is a `.xex` of its own that a title, or another program on the console, loads and calls by ordinal or by name.
+Link it with `src/xsdk_dll.ld` at a base of its own, which `elf2xex --title-dll` reads from the ELF. A plugin, a system
+DLL that stays loaded across titles, is another kind of module, built with `elf2xex --dll` ("Plugins").
+
+```make
+$(CC) -static -nostdlib -T src/xsdk_dll.ld -Wl,--defsym=xsdk_dll_base=0x8F000000 -o dll.elf dll.o $(LIBS)
+python3 tools/elf2xex.py --title-dll dll.elf dll.xex
+```
+
+The base has to be free in the process that loads the DLL, which Xenia doesn't show. On a console (2.0.17559)
+`XexLoadImage` answers `STATUS_CONFLICTING_ADDRESSES` at 0x8E000000 in an xsdk title, and loads at 0x8F000000. In a
+Silverlight app it answers the same at 0x8A000000, 0x8C000000 and 0x8E000000, and loads at 0x8D000000 and 0x8F000000.
+
+| Call | Leaves set | Undone by | Threads |
+|---|---|---|---|
+| `XSDK_EXPORT(ordinal, function)` | in the DLL's source, `function` exported under `ordinal`, from 1 | | |
+| `XexLoadImage(path, XEX_LOAD_IMAGE_TITLE \| XEX_LOAD_IMAGE_DLL, 0, &module)` | the DLL loaded, or another reference to it if it is, and its handle in `module`; its `DllMain` called with `DLL_PROCESS_ATTACH` the first time | `XexUnloadImage` | any |
+| `XexGetProcedureAddress(module, ordinal, &address)` | the address of what the DLL exports under `ordinal` | | any |
+| `XexGetProcedureAddress(module, (uint32_t)(uintptr_t)"name", &address)` | the address of what the DLL exports under `name` (`elf2xex --export-name`) | | any |
+| `XexUnloadImage(module)` | one reference fewer; the last calls `DllMain` with `DLL_PROCESS_DETACH` and unloads it | | any |
+
+- **`DllMain(module, reason, reserved)` is the DLL's entry,** returning 1. The loader calls it as the DLL loads and
+  unloads, and with `DLL_THREAD_ATTACH` and `DLL_THREAD_DETACH` as each thread starts and ends, the title's own among
+  them; dll_check passed each of these on the console and in xenia-edge, whose loader has them
+  (xenia:src/xenia/kernel/kernel_state.cc:440-470, 594-633). Nothing else runs: there's no `xsdk_start`, so a DLL that
+  wants the C library's heap, files or threads sets up what they need itself, and one with C++ constructors or
+  destructors fails to link (`src/xsdk_dll.ld`), as does one with `__thread` variables: the toolchain makes them
+  emulated TLS, which libgcc keeps through pthread keys and the heap that `xsdk_start` sets up in a title, and a DLL
+  has no TLS header either.
+- **The flags repeat the image's module flags.** elf2xex makes a DLL a title module and a DLL (module flags 0x9), so
+  it's loaded with `XEX_LOAD_IMAGE_TITLE | XEX_LOAD_IMAGE_DLL`. The console refused `XEX_LOAD_IMAGE_DLL` alone with
+  `STATUS_ACCESS_DENIED` (0xC0000022) and loads it with both; Xenia ignores the flags.
+- **Kernel and XAM imports** work as in a title: the DLL links their stubs from `libxsdk.a`, and the loader binds them
+  as it loads the DLL. A DLL that imports nothing links no library and gets no import libraries header, as
+  dll_plain does.
+- **The base** is a multiple of 64 KB, and the whole image lies between 0x80000000 and 0x90000000, where images take
+  64 KB pages, clear of the title's image (0x82000000 and up) and of every other module loaded beside it. elf2xex
+  takes it from the ELF's `xsdk_dll_base`, the symbol the link defines, and refuses an image outside that range.
+- **Ordinals** start at 1. One the DLL doesn't export has 0 in the export table, which Xenia gives back as the image's
+  base rather than failing (xenia:src/xenia/cpu/xex_module.cc:123-138), so export ordinals without gaps.
+- **Names** are for a program that looks a DLL's functions up by name. `elf2xex --export-name NAME=SYMBOL` exports the
+  ELF symbol `SYMBOL` as `NAME`, and `--export-name NAME` one under its own name, through a PE export directory that
+  header 0x00E10402 points to (xenia:src/xenia/cpu/xex_module.cc:158-195). A name needs no ordinal;
+  XexGetProcedureAddress takes the name's address where the ordinal would go, any value above 0xFFFF. A DLL with
+  names has its ordinals in that directory too, where the console's kernel then looks for them.
+- **Unload a DLL before the title exits.** A run that exited with its DLL still loaded ended in System Error E71 on
+  the console; the cause isn't found.
+- **On the console** dll_target loads and passes dll_check with its names; built without them, its six ordinals
+  resolved to the same addresses and every check that needs no name passed (docs/HARDWARE.md, "A DLL on the
+  console"). dll_check as it is now, which loads the three DLLs in one run, dll_plain with no import libraries
+  header among them, has run in xenia-edge only.
+
 ## Input and audio through the kernel
 
 [samples/hello](../samples/hello/main.c), [tests/audio_check.c](../tests/audio_check.c), and SDL3's for both in
