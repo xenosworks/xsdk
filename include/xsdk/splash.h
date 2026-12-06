@@ -9,8 +9,14 @@
 extern "C" {
 #endif
 
-// Fades the vulkan4xenon logo in over half a second and leaves it up; the GPU must be open. STATUS_NOT_SUPPORTED
-// without a 1280x720 display. xsdk_present_open then takes the display over, and the logo stays until its first frame.
+// The title's own splash image in place of the vulkan4xenon logo: width by height pixels, row by row, each 0x00RRGGBB,
+// at most 1280x720, centred on black. It fades in as the logo does. xsdk_splash_begin reads the pixels
+// and keeps none of them: they can go once it returns. NULL goes back to the logo. Call before xsdk_splash_begin.
+void xsdk_splash_set_image(const uint32_t *pixels, uint32_t width, uint32_t height);
+// Fades the vulkan4xenon logo in over half a second (or the image xsdk_splash_set_image gave) and leaves it up;
+// the GPU must be open. STATUS_NOT_SUPPORTED without a 1280x720 display. xsdk_present_open then takes the display over,
+// and the splash stays until its first frame. With the splash up already, it does nothing: a title can put its splash
+// up first, and a library that shows the splash itself (vulkan4xenon's vkCreateDevice) keeps it.
 NTSTATUS xsdk_splash_begin(void);
 // Takes the logo down and closes the display, unless xsdk_present_open has taken it over.
 void xsdk_splash_end(void);

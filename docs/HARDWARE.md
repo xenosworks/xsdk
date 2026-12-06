@@ -5466,3 +5466,16 @@ screenshots' mean bytes: `results/2026-12-06-splash-before-gpu-open/`).
 - **XBDM's screenshot shows what's on screen.** It reports a 1280x720 tiled 8888 front buffer (format 0x98280186), and it
   showed the boot animation, then the splash, then the app, as the user saw them.
 
+## A title's own splash image (2026-12-06)
+
+`xsdk_test` on the devkit, with `tests/test_splash.c` (log: `results/2026-12-06-splash-image/xsdk_test.log`): 671
+checks passed and 3 failed, the 3 network checks with no `net_host.txt` beside the title.
+
+- **A 640x360 image faded in and stayed up.** `xsdk_splash_begin` took at least the half second of the fade, and
+  `D1GRPH_PRIMARY_SURFACE_ADDRESS` then read a new buffer; `xsdk_splash_end` put back the address from before.
+- **A second begin kept it,** the display reading the same buffer.
+- **The GPU's opens count:** a second open and its close left the GPU running, its clock going on, and
+  `xsdk_gpu_close_all` closed both, the next open's set-up restarting the clock.
+- **On the TV, a 1280x720 image faded in as the logo does.** That was dotnet-runtime-xenon's host showing an app's
+  splash with the GPU open first, then the app's frames replacing it. The user watched it.
+

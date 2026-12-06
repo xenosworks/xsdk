@@ -1,0 +1,57 @@
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <time.h>
+
+#include "tests.h"
+#include "xsdk/display.h"
+#include "xsdk/gpu.h"
+#include "xsdk/kernel.h"
+#include "xsdk/splash.h"
+
+enum {
+	IMAGE_WIDTH = 640,
+	IMAGE_HEIGHT = 360,
+	// xsdk_splash_begin fades the image in over half a second, as it does the logo.
+	FADE_MS = 500,
+};
+
+static uint32_t elapsed_ms(const struct timespec *start)
+{
+	struct timespec now;
+	(void)clock_gettime(CLOCK_MONOTONIC, &now);
+	return (uint32_t)((now.tv_sec - start->tv_sec) * 1000 + (now.tv_nsec - start->tv_nsec) / 1000000);
+}
+
+// A title's own splash image: it fades in and stays up, a second begin (a library's, as vulkan4xenon's vkCreateDevice
+// makes) keeps it, and its end gives the screen back.
+void test_splash(void)
+{
+	const NTSTATUS status = xsdk_gpu_open();
+	check("splash: GPU open", NT_SUCCESS(status));
+	if (!NT_SUCCESS(status))
+		return;
+	uint32_t *pixels = malloc(IMAGE_WIDTH * IMAGE_HEIGHT * sizeof *pixels);
+	const bool allocated = pixels != NULL;
+	for (uint32_t y = 0; allocated && y < IMAGE_HEIGHT; y++) {
+		for (uint32_t x = 0; x < IMAGE_WIDTH; x++)
+			pixels[y * IMAGE_WIDTH + x] = (x * 255 / IMAGE_WIDTH) << 16 | (y * 255 / IMAGE_HEIGHT) << 8 | 0x40;
+	}
+	const uint32_t before = xsdk_display_shown_address();
+	xsdk_splash_set_image(pixels, IMAGE_WIDTH, IMAGE_HEIGHT);
+	struct timespec start;
+	(void)clock_gettime(CLOCK_MONOTONIC, &start);
+	const NTSTATUS begun = xsdk_splash_begin();
+	const uint32_t taken_ms = elapsed_ms(&start);
+	// begin keeps none of the pixels.
+	xsdk_splash_set_image(NULL, 0, 0);
+	free(pixels);
+	const uint32_t shown = xsdk_display_shown_address();
+	check("splash: a title's image fades in over half a second and stays on screen",
+		allocated && NT_SUCCESS(begun) && taken_ms >= FADE_MS && shown != before && shown != 0);
+	check("splash: a second begin while it's up leaves it up",
+		NT_SUCCESS(xsdk_splash_begin()) && xsdk_display_shown_address() == shown);
+	xsdk_splash_end();
+	check("splash: its end gives the screen back", xsdk_display_shown_address() == before);
+	check("splash: GPU close", NT_SUCCESS(xsdk_gpu_close()));
+}

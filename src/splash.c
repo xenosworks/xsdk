@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <time.h>
 
 #include "gpu_private.h"
 #include "splash_image.h"
@@ -31,6 +32,22 @@ typedef struct {
 
 static Splash splash;
 
+// The title's image (xsdk_splash_set_image), or none for the logo.
+static struct {
+	const uint32_t *pixels;
+	uint32_t width;
+	uint32_t height;
+} image;
+
+void xsdk_splash_set_image(const uint32_t *pixels, uint32_t width, uint32_t height)
+{
+	if (pixels && (width == 0 || height == 0 || width > SPLASH_WIDTH || height > SPLASH_HEIGHT))
+		pixels = NULL;
+	image.pixels = pixels;
+	image.width = pixels ? width : 0;
+	image.height = pixels ? height : 0;
+}
+
 // A front buffer stores each pixel's bytes B, G, R, A, as resolves write them (docs/HARDWARE.md).
 static uint32_t as_stored(uint32_t rgb, uint32_t level)
 {
@@ -45,6 +62,20 @@ static void fill_black(volatile uint32_t *pixels)
 	const uint32_t black = as_stored(BLACK_RGB, 0);
 	for (uint32_t i = 0; i < xsdk_gpu_resolve_bytes(SPLASH_WIDTH, SPLASH_HEIGHT) / 4; i++)
 		pixels[i] = black;
+}
+
+// The title's image, centred, at a brightness from 0 to 255; the buffer is black around it already.
+static void draw_image(volatile uint32_t *pixels, uint32_t level)
+{
+	const uint32_t left = (SPLASH_WIDTH - image.width) / 2;
+	const uint32_t top = (SPLASH_HEIGHT - image.height) / 2;
+	for (uint32_t y = 0; y < image.height; y++) {
+		const uint32_t *row = image.pixels + y * image.width;
+		for (uint32_t x = 0; x < image.width; x++)
+			pixels[xsdk_tiled_2d(left + x, top + y, SPLASH_WIDTH, PIXEL_BYTES_LOG2) >> PIXEL_BYTES_LOG2] =
+				as_stored(row[x] & 0xFFFFFF, level);
+	}
+	__asm__ volatile("sync" ::: "memory");
 }
 
 // The logo's coloured pixels at a brightness from 0 to 255; its black ones are already black.
@@ -68,13 +99,28 @@ static void draw_logo(volatile uint32_t *pixels, uint32_t level)
 	__asm__ volatile("sync" ::: "memory");
 }
 
-// Draws each step into the buffer not on screen, ending on the logo at full brightness.
+static uint32_t elapsed_ms(const struct timespec *start)
+{
+	struct timespec now;
+	(void)clock_gettime(CLOCK_MONOTONIC, &now);
+	return (uint32_t)((now.tv_sec - start->tv_sec) * 1000 + (now.tv_nsec - start->tv_nsec) / 1000000);
+}
+
+// Draws each step into the buffer not on screen, ending on the logo, or the title's image, at full brightness. A
+// whole image takes longer to draw than the logo's coloured runs, so its steps follow the clock: fewer of them, the
+// fade as long.
 static NTSTATUS fade_in(void)
 {
+	struct timespec start;
+	(void)clock_gettime(CLOCK_MONOTONIC, &start);
 	for (uint32_t frame = 0;; frame++) {
-		const uint32_t elapsed = frame * FRAME_MS;
+		const uint32_t elapsed = image.pixels ? elapsed_ms(&start) : frame * FRAME_MS;
+		const uint32_t level = elapsed >= FADE_MS ? 255 : elapsed * 255 / FADE_MS;
 		volatile uint32_t *const buffer = splash.buffers[frame % BUFFERS];
-		draw_logo(buffer, elapsed >= FADE_MS ? 255 : elapsed * 255 / FADE_MS);
+		if (image.pixels)
+			draw_image(buffer, level);
+		else
+			draw_logo(buffer, level);
 		const NTSTATUS status = xsdk_display_show(xsdk_gpu_address(buffer), SPLASH_WIDTH);
 		if (!NT_SUCCESS(status) || elapsed >= FADE_MS)
 			return status;
@@ -93,7 +139,8 @@ static void free_buffers(void)
 
 NTSTATUS xsdk_splash_begin(void)
 {
-	assert(!splash.up);
+	if (splash.up)
+		return STATUS_SUCCESS;
 	uint32_t width = 0;
 	uint32_t height = 0;
 	NTSTATUS status = xsdk_display_open(XSDK_DISPLAY_720P, &width, &height);
