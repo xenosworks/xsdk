@@ -1,0 +1,16 @@
+log: game:\probe_sin_newlib.log
+log: named after \Device\Harddisk0\Partition1\XSDK\libm\probe_sin_newlib.xex
+log: no net_log.txt beside the .xex, so not over the network
+sin probe: fabs in a register           32.9 ns a call (sum 500000500.00000006)
+sin probe: fabs through memory          58.4 ns a call (sum 500000500.00000006)
+sin probe: pick by a branch             25.1 ns a call (last 0.16666666666666666)
+sin probe: pick by fsel                  8.3 ns a call (last 0.16666666666666666)
+sin probe: sin                         147.7 ns a call (sum 438.03432701112689)
+sin probe: newlib's sin                290.2 ns a call (sum 438.03432701112587)
+sin probe: fabs in a register           32.9 ns a call (sum 500000500.00000006)
+sin probe: fabs through memory          58.4 ns a call (sum 500000500.00000006)
+sin probe: pick by a branch             25.1 ns a call (last 0.16666666666666666)
+sin probe: pick by fsel                  8.3 ns a call (last 0.16666666666666666)
+sin probe: sin                         147.7 ns a call (sum 438.03432701112689)
+sin probe: newlib's sin                290.2 ns a call (sum 438.03432701112587)
+exit: status 0
