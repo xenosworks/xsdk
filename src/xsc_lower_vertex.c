@@ -240,6 +240,27 @@ static void read_back_interpolators(XscLower *l, const XscInterface *si, const X
 	}
 }
 
+// Where gl_Position is stored and read back before the next store, as Skia's vertex shaders do (SkSL appends
+// sk_Position = float4(sk_Position.xy * sk_RTAdjust.xz + sk_Position.ww * sk_RTAdjust.yw, 0, sk_Position.w) to main),
+// a load in the same block as a store before it reads that store's value. Across blocks it stays unresolved, as which
+// store came last would depend on the path taken.
+static void read_back_position(XscLower *l, const PerVertex *pv)
+{
+	uint32_t value = 0;
+	for (size_t n = 0; n < l->m->instr_count; n++) {
+		const XscInstr *const ins = &l->m->instrs[n];
+		if (ins->opcode == SPV_LABEL) {
+			value = 0;
+		} else if (ins->opcode == SPV_STORE && is_position_pointer(l, pv, xsdk_xsc_operand(ins, 0))) {
+			value = xsdk_xsc_operand(ins, 1);
+		} else if (ins->opcode == SPV_LOAD && value) {
+			const uint32_t pointer = xsdk_xsc_operand(ins, 0);
+			if (pointer < l->m->id_limit && !l->local_store[pointer] && is_position_pointer(l, pv, pointer))
+				l->local_store[pointer] = value;
+		}
+	}
+}
+
 // The samplers first, as a pixel shader's container has them, then the uniforms, the instance group and the literals.
 static bool add_constants(XscLower *l, const bool used[FETCH_SLOTS], int64_t group, XscConstants *constants)
 {
@@ -409,6 +430,7 @@ bool xsdk_xsc_lower_vertex(Xsc *x, const XscModule *m, const XsdkXscOptions *opt
 	bool used[FETCH_SLOTS] = { false };
 	XscConstants constants = { 0 };
 	const PerVertex pv = per_vertex(m, types, si);
+	read_back_position(&l, &pv);
 	const uint32_t position = position_value(&l, &pv, &stores);
 	return !xsc_failed(&l) && sample_all(&l, used) && lower_body(&l, si, &pv, &stores, position) &&
 		add_constants(&l, used, out->instance, &constants) &&
