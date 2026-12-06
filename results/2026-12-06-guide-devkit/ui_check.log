@@ -1,0 +1,15 @@
+log: game:\default.log
+log: named after \Device\Harddisk0\Partition1\Apps\UiCheck\default.xex
+log: no net_log.txt beside the .xex, so not over the network
+ui_check: the title opens the keyboard at frame 120 and ends itself
+display: 1280x720 scaled to the 1920x1080 output
+display: the line counter reached 720 after 269 us
+PASS: ui: GPU, scene, present and sampler
+ui: XamShowKeyboardUI 0x000003E5
+ui: over 5000 ms XAM drew 481 frames, its surface showed 357, its commands changed 51 times; hardware thread 2 in a system slice in 200 of 2500 samples
+PASS: ui: every frame queued in time
+PASS: ui: the keyboard opened
+PASS: ui: XAM's surface showed in the title's frames' place
+PASS: ui: XAM built its UI's frames
+PASS: ui: the system had its time while XAM's UI showed
+ui_check: 6 passed, 0 failed
