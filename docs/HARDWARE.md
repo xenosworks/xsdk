@@ -5459,3 +5459,6 @@ same in both passes of both runs within 1 ns (logs: `results/2026-12-06-libm/`).
 - **So src/math.c's `sin` takes 148 ns where newlib's takes 291,** on `sin(i * 0.001)` for i to a million, their sums
   agreeing to 13 digits. `xsdk_test` checked src/math.c against glibc on the same devkit:
   669 checks passed and 3 failed, the 3 network checks with no `net_host.txt` beside the title.
+- **The RGH console agrees to 0.3 ns:** the same probe there gave 147.7 ns a sin, 290.2 newlib's, 58.4 and 32.9 for
+  fabs, 25.1 and 8.3 for the chain (`rgh/`). Its `xsdk_test`, launched from Silverdash360, passed the five math
+  checks: 663 passed and 8 failed, the 3 network checks and 5 pacing checks that XAM drew over ("XAM drew 30").
