@@ -33,6 +33,7 @@ enum {
 	GLSL_F_MIX = 46,
 	GLSL_STEP = 48,
 	GLSL_SMOOTH_STEP = 49,
+	GLSL_FMA = 50,
 	GLSL_LENGTH = 66,
 	GLSL_DISTANCE = 67,
 	GLSL_CROSS = 68,
@@ -223,6 +224,15 @@ static int64_t mix(XscLower *l, const XscInstr *ins, int64_t dst, bool export_)
 	return done(xsc_emit2(l, XSC_VECTOR_ADD, xsc_plain(oy), xsc_negated(ox), tmp, false, 0xF) &&
 			xsc_emit3(l, XSC_VECTOR_MAD, xsc_temp(tmp), xsc_plain(oa), xsc_plain(ox), dst, export_, 0xF),
 		dst);
+}
+
+// a * b + c: the GPU's multiply-add, which rounds once as fma() asks.
+static int64_t fused_multiply_add(XscLower *l, const XscInstr *ins, int64_t dst, bool export_)
+{
+	XscOperand a, b, c;
+	if (!arg_operand(l, ins, 0, &a) || !arg_operand(l, ins, 1, &b) || !arg_operand(l, ins, 2, &c))
+		return XSC_NONE;
+	return done(xsc_emit3(l, XSC_VECTOR_MAD, xsc_plain(a), xsc_plain(b), xsc_plain(c), dst, export_, 0xF), dst);
 }
 
 static int64_t binary(XscLower *l, const XscInstr *ins, int64_t opcode, int64_t dst, bool export_)
@@ -673,6 +683,8 @@ int64_t xsdk_xsc_extinst(XscLower *l, const XscInstr *ins, int64_t dst, bool exp
 	switch (inst) {
 	case GLSL_F_MIX:
 		return mix(l, ins, dst, export_);
+	case GLSL_FMA:
+		return fused_multiply_add(l, ins, dst, export_);
 	case GLSL_F_MAX:
 		return binary(l, ins, XSC_VECTOR_MAX, dst, export_);
 	case GLSL_F_MIN:
