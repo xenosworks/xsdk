@@ -165,6 +165,49 @@ static bool exit_ends_other_threads(void)
 		!__atomic_load_n(&ran_past_exit, __ATOMIC_RELAXED);
 }
 
+// Destructors run newest key first: emulated TLS's key comes before libstdc++'s thread_local destructors' key, which
+// must run first (src/pthread.c, run_key_destructors).
+static pthread_key_t older_key;
+static pthread_key_t newer_key;
+static uint32_t destructor_order;
+
+static void older_destructor(void *value)
+{
+	(void)value;
+	uint32_t expected = 1;
+	(void)__atomic_compare_exchange_n(&destructor_order, &expected, 2, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
+
+static void newer_destructor(void *value)
+{
+	(void)value;
+	uint32_t expected = 0;
+	(void)__atomic_compare_exchange_n(&destructor_order, &expected, 1, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
+
+static void *set_both_keys(void *argument)
+{
+	(void)pthread_setspecific(older_key, argument);
+	(void)pthread_setspecific(newer_key, argument);
+	return NULL;
+}
+
+static bool destructors_run_newest_first(void)
+{
+	if (pthread_key_create(&older_key, older_destructor) != 0)
+		return false;
+	if (pthread_key_create(&newer_key, newer_destructor) != 0) {
+		(void)pthread_key_delete(older_key);
+		return false;
+	}
+	__atomic_store_n(&destructor_order, 0, __ATOMIC_RELAXED);
+	pthread_t thread;
+	const bool joined = pthread_create(&thread, NULL, set_both_keys, &exit_value) == 0 && pthread_join(thread, NULL) == 0;
+	(void)pthread_key_delete(newer_key);
+	(void)pthread_key_delete(older_key);
+	return joined && __atomic_load_n(&destructor_order, __ATOMIC_ACQUIRE) == 2;
+}
+
 static bool attributes_read_back(void)
 {
 	pthread_attr_t attr;
@@ -273,5 +316,6 @@ void test_pthread(void)
 	check("pthread_exit: a detached thread and one xsdk_thread_create made end there, each running its key destructor",
 		exit_ends_other_threads());
 	(void)pthread_key_delete(exit_key);
+	check("pthread: a thread's key destructors run newest key first", destructors_run_newest_first());
 	check_condition_clocks();
 }

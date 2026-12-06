@@ -1,0 +1,53 @@
+log: game:\xqbittorrent.log
+log: named after \Device\Harddisk0\Partition1\Apps\xqbittorrent\xqbittorrent.xex
+log: also over UDP to 192.168.1.125:7371
+xqbittorrent: xqbittorrent v0.1.0 starting
+display: 1280x720 scaled to the 1920x1080 output
+display: the line counter reached 720 after 23877 us
+PASS: xqbittorrent: xsdk_gpu_open
+display: 1280x720 scaled to the 1920x1080 output
+display: the line counter reached 720 after 23243 us
+PASS: xqbittorrent: xsdk_present_open
+PASS: xqbittorrent: ImGui_ImplXsdk_Init
+xqbittorrent v0.1.0 starting; data in hdd:/xqbittorrent
+open: NtCreateFile(\Device\Harddisk0\Partition1\xqbittorrent\session.state) failed: 0xC0000034
+open: NtCreateFile(\Device\Harddisk0\Partition1\xqbittorrent\categories.json) failed: 0xC0000034
+open: NtCreateFile(\Device\Harddisk0\Partition1\xqbittorrent\tags.json) failed: 0xC0000034
+open: NtCreateFile(\Device\Harddisk0\Partition1\xqbittorrent\stats.json) failed: 0xC0000034
+session: started with 0 torrents
+successfully listening on [TCP] 0.0.0.0:6881
+successfully listening on [uTP] 0.0.0.0:6881
+open: NtCreateFile(\Device\Harddisk0\Partition1\xqbittorrent\rss\feeds.json) failed: 0xC0000034
+open: NtCreateFile(\Device\Harddisk0\Partition1\xqbittorrent\rss\download_rules.json) failed: 0xC0000034
+The WebUI administrator username is: admin
+The WebUI administrator password was not set. A temporary password is provided for this session: qjwDvGekG
+WebUI: listening on port 8080
+PASS: xqbittorrent: the session starts
+xqbittorrent: up 0 s, frame 0
+PASS: xqbittorrent: the first UI frame was presented
+xqbittorrent: up 63 s, frame 3600
+xqbittorrent: up 128 s, frame 7200
+xqbittorrent: up 194 s, frame 10800
+xqbittorrent: up 259 s, frame 14400
+PASS: xqbittorrent: presented frames until autoexit
+stopping: WebUI
+stopping: RSS
+stopping: torrent creator
+stopping: session
+session: stopping: alert thread
+session: stopping: DHT state
+session: stopping: network services
+session: stopping: pause
+session: stopping: libtorrent's session
+free: NtFreeVirtualMemory(release) failed: 0xC000009F
+free: base 0x0007CFB0; region query 0x00000000: allocation base 0x00070000, region 0x0007C000 + 0x84000, state 0x1000
+free: words at base: 00000000 0000000A 00000040 00000021
+free: words at the allocation base: 00000000 00000000 00000000 00000021
+exit: called from 82A35A44 829FD99C 829FDC7C 829D2C60 828E98D8 8267D9C0 828E9148 829E4060 829E4524 829E0384 80075E5C
+session: stopped
+stopped
+xqbittorrent: stopped in 4342 ms
+PASS: xqbittorrent: the session stops and saves resume data
+xqbittorrent: teardown: ImGui
+xqbittorrent: teardown: present
+xqbittorrent: teardown: GPU
