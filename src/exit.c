@@ -43,7 +43,7 @@ void _exit(int status)
 	// The callback, the display and the GPU go back to XAM before the title ends (docs/HARDWARE.md).
 	xsdk_present_close();
 	xsdk_display_close();
-	(void)xsdk_gpu_close();
+	(void)xsdk_gpu_close_all();
 	if (launch_path[0]) {
 		xsdk_log_write("exit: status %d, launching %s", status, launch_path);
 		xsdk_log_close();

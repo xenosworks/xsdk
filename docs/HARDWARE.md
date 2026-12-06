@@ -5445,3 +5445,24 @@ folder on the same boot (logs: `results/2026-11-16-malloc-16/`: `xsdk_test.log` 
   small sizes, calloc's, mapped blocks and realloc's. Of the 22, 4 file checks failed on an exFAT drive, 16 network
   checks on a socket refused 10013 at boot, and 2 controller checks with no pad connected (0x48F). The map, realloc,
   memalign, calloc and fragmentation checks passed in both.
+
+## A splash shown before the GPU opens stays behind the boot animation (2026-12-06)
+
+dotnet-runtime-xenon's host (a .NET app's title, drawing through vulkan4xenon) showed the app's own splash image as its
+first step, before vulkan4xenon's `vkCreateDevice` opened the GPU. That broke `xsdk_splash_begin`'s rule that the GPU
+be open; this is what breaking it does. The devkit was rebooted and the title started at once, while the console's
+boot animation still played. XBDM's `screenshot` was taken every 1.4 s, and the user watched the TV (logs and the
+screenshots' mean bytes: `results/2026-12-06-splash-before-gpu-open/`).
+
+- **The boot animation stayed on screen** (run 3). The splash showed for a moment, then the boot animation's last frame
+  came back, and stayed until the app's first frame 15 s later. Every screenshot showed it, as the user did.
+- **It took the display back at once.** Read straight after the splash was shown, `D1GRPH_PRIMARY_SURFACE_ADDRESS`
+  already held another address, 0x1FC59000. It held that until `xsdk_gpu_open`.
+- **`xsdk_gpu_open` stops it** (run 4). The splash shown again once the GPU was open stayed up until the first present,
+  about 14 s later.
+- **With the GPU opened first, the splash holds** (run 5). The title opened the GPU, then showed the splash, and
+  vulkan4xenon's open became a second one (`xsdk_gpu_open` counts opens). The splash was the first screenshot and the
+  only one until the app's first frame. `D1GRPH_PRIMARY_SURFACE_ADDRESS` read the splash's buffer throughout.
+- **XBDM's screenshot shows what's on screen.** It reports a 1280x720 tiled 8888 front buffer (format 0x98280186), and it
+  showed the boot animation, then the splash, then the app, as the user saw them.
+
