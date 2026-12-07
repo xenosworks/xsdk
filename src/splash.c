@@ -238,7 +238,8 @@ NTSTATUS xsdk_splash_show(uint32_t duration_ms)
 		return status;
 	status = xsdk_splash_begin();
 	if (NT_SUCCESS(status)) {
-		for (uint32_t shown_ms = FADE_MS; shown_ms < duration_ms; shown_ms += FRAME_MS)
+		// The fade runs meanwhile, on its own thread: duration_ms counts from its start.
+		for (uint32_t shown_ms = 0; shown_ms < duration_ms; shown_ms += FRAME_MS)
 			(void)xsdk_thread_sleep(FRAME_MS);
 		xsdk_splash_end();
 	}

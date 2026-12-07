@@ -201,6 +201,9 @@ NTSTATUS xsdk_present_open(
 		if (!present.buffers[i]) {
 			for (uint32_t j = 0; j < i; j++)
 				xsdk_gpu_free(present.buffers[j]);
+			// The fade shows its steps on the open display: it ends before the display closes.
+			if (splash_held)
+				xsdk_splash_settle();
 			xsdk_display_close();
 			if (splash_held)
 				xsdk_splash_free();
@@ -321,6 +324,9 @@ void xsdk_present_close(void)
 		(void)xsdk_thread_sleep(1);
 	// So the kernel doesn't call into the title once it unloads; XAM runs again afterwards (docs/HARDWARE.md).
 	VdSetGraphicsInterruptCallback(0, 0);
+	// Closed before the first frame, the logo may still be fading in on the display.
+	if (present.splash_held)
+		xsdk_splash_settle();
 	xsdk_display_close();
 	if (present.splash_held)
 		xsdk_splash_free();
