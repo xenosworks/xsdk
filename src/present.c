@@ -237,6 +237,9 @@ static void release_splash(void)
 NTSTATUS xsdk_present_begin(uint32_t *address, uint32_t timeout_ms)
 {
 	assert(present.open);
+	// The logo may still be fading in; it has to be done showing its steps before the first frame flips.
+	if (present.splash_held && !present.flipped)
+		xsdk_splash_settle();
 	release_splash();
 	const uint32_t frame = present.queued;
 	const uint32_t needed = frame - present.buffer_count + 2;

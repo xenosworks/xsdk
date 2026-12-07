@@ -1,6 +1,7 @@
 #include "xsdk/splash.h"
 
 #include <assert.h>
+#include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <time.h>
@@ -18,6 +19,8 @@ enum {
 	FADE_MS = 500,
 	// Longer than a 60 Hz frame, so the buffer shown before the last one is off screen by the time it's rewritten.
 	FRAME_MS = 20,
+	// Where the fade runs: core 1 second thread, which a title start leaves free.
+	FADE_HARDWARE_THREAD = 3,
 	BLACK_RGB = 0x000000,
 	OPAQUE = 0xFF000000,
 	PIXEL_BYTES_LOG2 = 2,
@@ -28,6 +31,11 @@ typedef struct {
 	// The display is open for the logo, and whether xsdk_present_open has taken it over.
 	bool up;
 	bool handed_over;
+	// The fade runs on a thread of its own, so the title goes on starting meanwhile (vulkan4xenon's vkCreateDevice
+	// puts the splash up and then sets the GPU up): it's waited for before the display is handed over or closed.
+	bool fading;
+	pthread_t fader;
+	NTSTATUS faded;
 } Splash;
 
 static Splash splash;
@@ -128,6 +136,27 @@ static NTSTATUS fade_in(void)
 	}
 }
 
+static void *fade_thread(void *unused)
+{
+	(void)unused;
+	// Off the hardware thread that started it, which goes on with the title start.
+	(void)xsdk_thread_move(FADE_HARDWARE_THREAD);
+	splash.faded = fade_in();
+	return NULL;
+}
+
+// Waits for the fade to end; its status, or STATUS_SUCCESS with none running.
+static NTSTATUS wait_for_fade(void)
+{
+	if (!splash.fading)
+		return STATUS_SUCCESS;
+	(void)pthread_join(splash.fader, NULL);
+	splash.fading = false;
+	if (!NT_SUCCESS(splash.faded))
+		xsdk_log_write("splash: the fade failed: 0x%08X", (unsigned)splash.faded);
+	return splash.faded;
+}
+
 static void free_buffers(void)
 {
 	for (uint32_t i = 0; i < BUFFERS; i++) {
@@ -156,7 +185,10 @@ NTSTATUS xsdk_splash_begin(void)
 	if (NT_SUCCESS(status)) {
 		fill_black(splash.buffers[0]);
 		fill_black(splash.buffers[1]);
-		status = fade_in();
+		if (pthread_create(&splash.fader, NULL, fade_thread, NULL) == 0)
+			splash.fading = true;
+		else
+			status = fade_in();
 	}
 	if (!NT_SUCCESS(status)) {
 		xsdk_display_close();
@@ -170,6 +202,7 @@ void xsdk_splash_end(void)
 {
 	if (!splash.up || splash.handed_over)
 		return;
+	(void)wait_for_fade();
 	xsdk_display_close();
 	free_buffers();
 }
@@ -178,15 +211,23 @@ bool xsdk_splash_hand_over(uint32_t *width, uint32_t *height)
 {
 	if (!splash.up || splash.handed_over)
 		return false;
+	// The fade goes on: nothing flips until the title's first frame, which waits for it (xsdk_splash_settle).
 	splash.handed_over = true;
 	*width = SPLASH_WIDTH;
 	*height = SPLASH_HEIGHT;
 	return true;
 }
 
+void xsdk_splash_settle(void)
+{
+	if (splash.up)
+		(void)wait_for_fade();
+}
+
 void xsdk_splash_free(void)
 {
 	assert(splash.handed_over);
+	(void)wait_for_fade();
 	free_buffers();
 }
 
