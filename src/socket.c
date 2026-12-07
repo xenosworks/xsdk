@@ -12,6 +12,7 @@
 #include <sys/time.h>
 
 #include "file_private.h"
+#include "net_trace.h"
 #include "xsdk/kernel.h"
 #include "xsdk/log.h"
 #include "xsdk/net.h"
@@ -57,6 +58,8 @@ enum {
 	WSAEINVAL = 10022,
 	WSAEMFILE = 10024,
 	WSAEWOULDBLOCK = 10035,
+	// ERROR_IO_PENDING: XAM's send, recv, connect and shutdown give it while the stack is busy, as would-block.
+	WSA_IO_PENDING = 997,
 	WSAEINPROGRESS = 10036,
 	WSAEALREADY = 10037,
 	WSAENOTSOCK = 10038,
@@ -86,14 +89,23 @@ enum {
 	WSANOTINITIALISED = 10093,
 };
 
+// A slot's state is its low byte; above it, the calls using its socket now (USERS below).
 enum {
 	SLOT_FREE,
 	SLOT_CLAIMED,
+	// The title's socket.
 	SLOT_OPEN,
+	// Closed by the title while calls were using it: the last of them closes it in XAM.
 	SLOT_CLOSING,
+	SLOT_STATE_MASK = 0xff,
+	SLOT_USER = 0x100,
 };
 
 typedef struct {
+	// USERS: XAM's closesocket frees the socket at once, and a call another thread is in on it, select's above all,
+	// then uses freed memory. .NET closes sockets while its event thread waits on them in select, and on the devkit
+	// that stopped the whole console, XBDM too. So each call holds the slot, and close only marks it until the last
+	// call lets go.
 	uint32_t state;
 	int32_t handle;
 	bool non_blocking;
@@ -158,6 +170,7 @@ static int errno_from_winsock(int32_t error)
 	case WSAEMFILE:
 		return EMFILE;
 	case WSAEWOULDBLOCK:
+	case WSA_IO_PENDING:
 		return EAGAIN;
 	case WSAEINPROGRESS:
 		return EINPROGRESS;
@@ -233,6 +246,36 @@ static int fail_transfer(void)
 	return -1;
 }
 
+// CHECKED: XAM checks its arguments with asserts, which stop a devkit (a debug XAM) where a retail XAM would go on.
+// Some sit under the network stack's one spinlock, which XBDM's own sockets take too, so one firing there stops every
+// network user, the debugger included. So xsdk turns away what XAM would assert on, with POSIX's errno, before calling
+// it (docs/HARDWARE.md, "XAM's network calls assert on their arguments").
+static int refuse(int error)
+{
+	errno = error;
+	return -1;
+}
+
+// An IPv4 address XAM takes: a whole sockaddr_in, AF_INET.
+static int check_address(const struct sockaddr *address, socklen_t length)
+{
+	if (!address)
+		return refuse(EFAULT);
+	if (length < sizeof(struct sockaddr_in))
+		return refuse(EINVAL);
+	if (address->sa_family != AF_INET)
+		return refuse(EAFNOSUPPORT);
+	return 0;
+}
+
+// Copies an address XAM wrote into the caller's, as much as fits, and gives its whole length, as POSIX does.
+static void give_address(const struct sockaddr_in *got, struct sockaddr *address, socklen_t *length)
+{
+	if (address)
+		memcpy(address, got, *length < sizeof(*got) ? *length : sizeof(*got));
+	*length = sizeof(*got);
+}
+
 static SocketSlot *claim_slot(int *fd)
 {
 	for (int i = 0; i < SOCKET_SLOTS; i++) {
@@ -260,40 +303,86 @@ static void open_slot(SocketSlot *slot, int32_t handle, bool non_blocking)
 	__atomic_store_n(&slot->state, SLOT_OPEN, __ATOMIC_RELEASE);
 }
 
-static SocketSlot *open_slot_of(int fd)
+static bool is_open(const SocketSlot *slot)
+{
+	return (__atomic_load_n(&slot->state, __ATOMIC_ACQUIRE) & SLOT_STATE_MASK) == SLOT_OPEN;
+}
+
+static SocketSlot *slot_of(int fd)
 {
 	if (fd < XSDK_FIRST_SOCKET_FD || fd >= XSDK_FIRST_SOCKET_FD + SOCKET_SLOTS)
 		return NULL;
-	SocketSlot *slot = &sockets[fd - XSDK_FIRST_SOCKET_FD];
-	return __atomic_load_n(&slot->state, __ATOMIC_ACQUIRE) == SLOT_OPEN ? slot : NULL;
+	return &sockets[fd - XSDK_FIRST_SOCKET_FD];
 }
 
-static SocketSlot *begin_close_slot(int fd)
+// The open socket behind fd, held until let_go (USERS above); NULL if fd isn't one.
+static SocketSlot *hold_slot(int fd)
 {
-	if (fd < XSDK_FIRST_SOCKET_FD || fd >= XSDK_FIRST_SOCKET_FD + SOCKET_SLOTS) {
-		errno = (fd >= 0 && fd < CONSOLE_FDS) || xsdk_file_handle(fd) ? ENOTSOCK : EBADF;
+	SocketSlot *slot = slot_of(fd);
+	if (!slot)
 		return NULL;
-	}
-	SocketSlot *slot = &sockets[fd - XSDK_FIRST_SOCKET_FD];
-	uint32_t expected = SLOT_OPEN;
-	if (__atomic_compare_exchange_n(&slot->state, &expected, SLOT_CLOSING, false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
-		return slot;
-	errno = EBADF;
-	return NULL;
+	uint32_t state = __atomic_load_n(&slot->state, __ATOMIC_ACQUIRE);
+	do {
+		if ((state & SLOT_STATE_MASK) != SLOT_OPEN)
+			return NULL;
+	} while (!__atomic_compare_exchange_n(
+		&slot->state, &state, state + SLOT_USER, true, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE));
+	return slot;
 }
 
-// The socket behind fd, or NULL with errno ENOTSOCK for another open descriptor and EBADF otherwise.
+// Closes the slot's socket in XAM once no call holds it, and frees the slot.
+static int32_t close_in_xam(SocketSlot *slot)
+{
+	const int32_t closed = NetDll_closesocket(XNCALLER_TITLE, slot->handle);
+	const int32_t error = closed == 0 ? 0 : NetDll_WSAGetLastError();
+	release_slot(slot);
+	return error;
+}
+
+// Lets go of a slot hold_slot gave, closing its socket if the title closed it meanwhile.
+static void let_go(SocketSlot *slot)
+{
+	uint32_t state = __atomic_load_n(&slot->state, __ATOMIC_ACQUIRE);
+	uint32_t next;
+	do {
+		next = state - SLOT_USER;
+		// The last user of a socket the title closed: it's this call's to close.
+		if (next == SLOT_CLOSING)
+			next = SLOT_CLAIMED;
+	} while (!__atomic_compare_exchange_n(&slot->state, &state, next, true, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE));
+	if (next == SLOT_CLAIMED) {
+		const int saved = errno;
+		(void)close_in_xam(slot);
+		errno = saved;
+	}
+}
+
+// The socket behind fd, held until let_go, or NULL with errno ENOTSOCK for another open descriptor and EBADF
+// otherwise.
 static SocketSlot *find_socket(int fd)
 {
-	SocketSlot *slot = open_slot_of(fd);
+	SocketSlot *slot = hold_slot(fd);
 	if (!slot)
 		errno = (fd >= 0 && fd < CONSOLE_FDS) || xsdk_file_handle(fd) ? ENOTSOCK : EBADF;
 	return slot;
 }
 
+static void let_go_at_exit(SocketSlot *const *slot)
+{
+	if (*slot)
+		let_go(*slot);
+}
+
+// The socket behind fd as name, held until the block ends, or -1 with errno from find_socket.
+#define HOLD_SOCKET(name, fd)                                                          \
+	SocketSlot *const name __attribute__((cleanup(let_go_at_exit))) = find_socket(fd); \
+	if (!name)                                                                         \
+	return -1
+
 bool xsdk_socket_fd(int fd)
 {
-	return open_slot_of(fd) != NULL;
+	const SocketSlot *slot = slot_of(fd);
+	return slot && is_open(slot);
 }
 
 static int32_t clamp_length(size_t length_bytes)
@@ -330,16 +419,27 @@ int socket(int domain, int type, int protocol)
 	return fd;
 }
 
+// The descriptor is gone at once, as POSIX has it; the socket closes in XAM when no call holds it (USERS above).
 int xsdk_socket_close(int fd)
 {
-	SocketSlot *slot = begin_close_slot(fd);
-	if (!slot)
+	SocketSlot *slot = slot_of(fd);
+	if (!slot) {
+		errno = (fd >= 0 && fd < CONSOLE_FDS) || xsdk_file_handle(fd) ? ENOTSOCK : EBADF;
 		return -1;
-	const int32_t handle = slot->handle;
-	const int32_t closed = NetDll_closesocket(XNCALLER_TITLE, handle);
-	const int32_t error = closed == 0 ? 0 : NetDll_WSAGetLastError();
-	release_slot(slot);
-	if (closed != 0) {
+	}
+	uint32_t state = __atomic_load_n(&slot->state, __ATOMIC_ACQUIRE);
+	uint32_t next;
+	do {
+		if ((state & SLOT_STATE_MASK) != SLOT_OPEN) {
+			errno = EBADF;
+			return -1;
+		}
+		next = state == SLOT_OPEN ? SLOT_CLAIMED : (state & ~(uint32_t)SLOT_STATE_MASK) | SLOT_CLOSING;
+	} while (!__atomic_compare_exchange_n(&slot->state, &state, next, true, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE));
+	if (next != SLOT_CLAIMED)
+		return 0;
+	const int32_t error = close_in_xam(slot);
+	if (error) {
 		errno = errno_from_winsock(error);
 		return -1;
 	}
@@ -348,38 +448,40 @@ int xsdk_socket_close(int fd)
 
 int bind(int fd, const struct sockaddr *address, socklen_t length)
 {
-	const SocketSlot *slot = find_socket(fd);
-	if (!slot)
+	HOLD_SOCKET(slot, fd);
+	if (check_address(address, length) != 0)
 		return -1;
-	return NetDll_bind(XNCALLER_TITLE, slot->handle, address, (int32_t)length) == 0 ? 0 : fail_from_xam();
+	// The console binds to its own address only: XAM asserts on another (CHECKED).
+	if (((const struct sockaddr_in *)address)->sin_addr.s_addr != INADDR_ANY)
+		return refuse(EADDRNOTAVAIL);
+	return NetDll_bind(XNCALLER_TITLE, slot->handle, address, (int32_t)sizeof(struct sockaddr_in)) == 0
+		? 0
+		: fail_from_xam();
 }
 
 int connect(int fd, const struct sockaddr *address, socklen_t length)
 {
-	const SocketSlot *slot = find_socket(fd);
-	if (!slot)
+	HOLD_SOCKET(slot, fd);
+	// AF_UNSPEC's disconnect too: XAM asserts on any family but AF_INET (CHECKED).
+	if (check_address(address, length) != 0)
 		return -1;
-	if (NetDll_connect(XNCALLER_TITLE, slot->handle, address, (int32_t)length) == 0)
+	if (NetDll_connect(XNCALLER_TITLE, slot->handle, address, (int32_t)sizeof(struct sockaddr_in)) == 0)
 		return 0;
 	const int32_t error = NetDll_WSAGetLastError();
 	// Winsock says a non-blocking connect would block, where POSIX says it's in progress.
-	errno = error == WSAEWOULDBLOCK ? EINPROGRESS : errno_from_winsock(error);
+	errno = error == WSAEWOULDBLOCK || error == WSA_IO_PENDING ? EINPROGRESS : errno_from_winsock(error);
 	return -1;
 }
 
 int listen(int fd, int backlog)
 {
-	const SocketSlot *slot = find_socket(fd);
-	if (!slot)
-		return -1;
+	HOLD_SOCKET(slot, fd);
 	return NetDll_listen(XNCALLER_TITLE, slot->handle, backlog) == 0 ? 0 : fail_from_xam();
 }
 
 int accept(int fd, struct sockaddr *address, socklen_t *length)
 {
-	const SocketSlot *slot = find_socket(fd);
-	if (!slot)
-		return -1;
+	HOLD_SOCKET(slot, fd);
 	int accepted_fd;
 	SocketSlot *accepted = claim_slot(&accepted_fd);
 	if (!accepted)
@@ -403,10 +505,10 @@ int accept(int fd, struct sockaddr *address, socklen_t *length)
 
 ssize_t send(int fd, const void *buffer, size_t length_bytes, int flags)
 {
-	const SocketSlot *slot = find_socket(fd);
-	if (!slot)
-		return -1;
+	HOLD_SOCKET(slot, fd);
 	(void)flags; // The console's send takes none (PEEKED above).
+	if (!buffer && length_bytes)
+		return refuse(EFAULT);
 	const int32_t sent = NetDll_send(XNCALLER_TITLE, slot->handle, buffer, clamp_length(length_bytes), 0);
 	return sent >= 0 ? sent : fail_transfer();
 }
@@ -414,9 +516,9 @@ ssize_t send(int fd, const void *buffer, size_t length_bytes, int flags)
 // Flags other than MSG_PEEK aren't passed on: the console's recv takes none (PEEKED above).
 ssize_t recv(int fd, void *buffer, size_t length_bytes, int flags)
 {
-	SocketSlot *slot = find_socket(fd);
-	if (!slot)
-		return -1;
+	HOLD_SOCKET(slot, fd);
+	if (!buffer && length_bytes)
+		return refuse(EFAULT);
 	if (slot->peeked_bytes) {
 		const size_t given = length_bytes < slot->peeked_bytes ? length_bytes : slot->peeked_bytes;
 		memcpy(buffer, slot->peeked, given);
@@ -444,28 +546,34 @@ ssize_t recv(int fd, void *buffer, size_t length_bytes, int flags)
 ssize_t sendto(
 	int fd, const void *buffer, size_t length_bytes, int flags, const struct sockaddr *to, socklen_t to_length)
 {
-	const SocketSlot *slot = find_socket(fd);
-	if (!slot)
-		return -1;
+	HOLD_SOCKET(slot, fd);
 	(void)flags; // The console's sendto takes none (PEEKED above).
-	const int32_t sent =
-		NetDll_sendto(XNCALLER_TITLE, slot->handle, buffer, clamp_length(length_bytes), 0, to, (int32_t)to_length);
+	if (!buffer && length_bytes)
+		return refuse(EFAULT);
+	if (to && check_address(to, to_length) != 0)
+		return -1;
+	const int32_t sent = NetDll_sendto(XNCALLER_TITLE, slot->handle, buffer, clamp_length(length_bytes), 0, to,
+		to ? (int32_t)sizeof(struct sockaddr_in) : 0);
 	return sent >= 0 ? sent : fail_transfer();
 }
 
 ssize_t recvfrom(int fd, void *buffer, size_t length_bytes, int flags, struct sockaddr *from, socklen_t *from_length)
 {
-	const SocketSlot *slot = find_socket(fd);
-	if (!slot)
-		return -1;
+	HOLD_SOCKET(slot, fd);
 	(void)flags; // The console's recvfrom takes none (PEEKED above).
-	int32_t length = from_length ? (int32_t)*from_length : 0;
+	if (!buffer && length_bytes)
+		return refuse(EFAULT);
+	if (from && !from_length)
+		return refuse(EFAULT);
+	// XAM writes a whole sockaddr_in, and asserts on less room (CHECKED).
+	struct sockaddr_in got = { 0 };
+	int32_t got_length = sizeof(got);
 	const int32_t received = NetDll_recvfrom(
-		XNCALLER_TITLE, slot->handle, buffer, clamp_length(length_bytes), 0, from, from_length ? &length : NULL);
+		XNCALLER_TITLE, slot->handle, buffer, clamp_length(length_bytes), 0, (struct sockaddr *)&got, &got_length);
 	if (received < 0)
 		return fail_transfer();
 	if (from_length)
-		*from_length = (socklen_t)length;
+		give_address(&got, from, from_length);
 	return received;
 }
 
@@ -481,9 +589,9 @@ ssize_t xsdk_socket_write(int fd, const void *buffer, size_t length_bytes)
 
 int shutdown(int fd, int how)
 {
-	const SocketSlot *slot = find_socket(fd);
-	if (!slot)
-		return -1;
+	HOLD_SOCKET(slot, fd);
+	if (how != SHUT_RD && how != SHUT_WR && how != SHUT_RDWR)
+		return refuse(EINVAL);
 	return NetDll_shutdown(XNCALLER_TITLE, slot->handle, how) == 0 ? 0 : fail_from_xam();
 }
 
@@ -567,13 +675,17 @@ static int get_linger(const SocketSlot *slot, void *value, socklen_t *length)
 
 int setsockopt(int fd, int level, int name, const void *value, socklen_t length)
 {
-	const SocketSlot *slot = find_socket(fd);
-	if (!slot)
-		return -1;
+	HOLD_SOCKET(slot, fd);
+	if (!value)
+		return refuse(EFAULT);
 	if (level == SOL_SOCKET && (name == SO_RCVTIMEO || name == SO_SNDTIMEO))
 		return set_timeout(slot, name, value, length);
 	if (level == SOL_SOCKET && name == SO_LINGER)
 		return set_linger(slot, value, length);
+	// XAM reads options of 1 to 3 bytes as one, and asserts on short ones, some under its spinlock (CHECKED): every
+	// option it has is an int.
+	if (length < sizeof(int32_t))
+		return refuse(EINVAL);
 	return set_option(slot, level, name, value, length);
 }
 
@@ -597,9 +709,11 @@ static int connection_error(const SocketSlot *slot, void *value, socklen_t *leng
 
 int getsockopt(int fd, int level, int name, void *value, socklen_t *length)
 {
-	const SocketSlot *slot = find_socket(fd);
-	if (!slot)
-		return -1;
+	HOLD_SOCKET(slot, fd);
+	if (!value || !length)
+		return refuse(EFAULT);
+	if (*length < 1)
+		return refuse(EINVAL);
 	if (level == SOL_SOCKET && name == SO_ERROR)
 		return connection_error(slot, value, length);
 	if (level == SOL_SOCKET && (name == SO_RCVTIMEO || name == SO_SNDTIMEO))
@@ -615,32 +729,36 @@ int getsockopt(int fd, int level, int name, void *value, socklen_t *length)
 
 int getsockname(int fd, struct sockaddr *address, socklen_t *length)
 {
-	const SocketSlot *slot = find_socket(fd);
-	if (!slot)
-		return -1;
-	int32_t got_length = (int32_t)*length;
-	if (NetDll_getsockname(XNCALLER_TITLE, slot->handle, address, &got_length) != 0)
+	HOLD_SOCKET(slot, fd);
+	if (!length || (!address && *length))
+		return refuse(EFAULT);
+	// XAM writes a whole sockaddr_in, and asserts on less room (CHECKED).
+	struct sockaddr_in got = { 0 };
+	int32_t got_length = sizeof(got);
+	if (NetDll_getsockname(XNCALLER_TITLE, slot->handle, (struct sockaddr *)&got, &got_length) != 0)
 		return fail_from_xam();
-	*length = (socklen_t)got_length;
+	give_address(&got, address, length);
 	return 0;
 }
 
 int getpeername(int fd, struct sockaddr *address, socklen_t *length)
 {
-	const SocketSlot *slot = find_socket(fd);
-	if (!slot)
-		return -1;
-	int32_t got_length = (int32_t)*length;
-	if (NetDll_getpeername(XNCALLER_TITLE, slot->handle, address, &got_length) != 0)
+	HOLD_SOCKET(slot, fd);
+	if (!length || (!address && *length))
+		return refuse(EFAULT);
+	// XAM writes a whole sockaddr_in, and asserts on less room (CHECKED).
+	struct sockaddr_in got = { 0 };
+	int32_t got_length = sizeof(got);
+	if (NetDll_getpeername(XNCALLER_TITLE, slot->handle, (struct sockaddr *)&got, &got_length) != 0)
 		return fail_from_xam();
-	*length = (socklen_t)got_length;
+	give_address(&got, address, length);
 	return 0;
 }
 
 // Sockets only so far; for files it fails with ENOSYS.
 int fcntl(int fd, int command, ...)
 {
-	SocketSlot *slot = open_slot_of(fd);
+	SocketSlot *const slot __attribute__((cleanup(let_go_at_exit))) = hold_slot(fd);
 	if (!slot) {
 		errno = (fd >= 0 && fd < CONSOLE_FDS) || xsdk_file_handle(fd) ? ENOSYS : EBADF;
 		return -1;
@@ -703,18 +821,45 @@ static WSA_TIMEVAL wait_time(int32_t timeout_ms)
 		.microseconds = timeout_ms % MILLISECONDS_PER_SECOND * MICROSECONDS_PER_MILLISECOND };
 }
 
-int poll(struct pollfd *fds, nfds_t count, int timeout_ms)
+// The slots a poll or select holds while XAM waits on their sockets (USERS above), each once, by slot.
+typedef struct {
+	SocketSlot *slots[SOCKET_SLOTS];
+} HeldSlots;
+
+// fd's slot, held by held from now if it wasn't; NULL if fd isn't an open socket.
+static SocketSlot *hold_in(HeldSlots *held, int fd)
+{
+	const SocketSlot *const slot = slot_of(fd);
+	if (!slot)
+		return NULL;
+	SocketSlot **const entry = &held->slots[slot - sockets];
+	if (!*entry)
+		*entry = hold_slot(fd);
+	return *entry;
+}
+
+static void let_go_all(HeldSlots *held)
+{
+	for (int i = 0; i < SOCKET_SLOTS; i++) {
+		if (held->slots[i])
+			let_go(held->slots[i]);
+	}
+}
+
+static int poll_held(HeldSlots *held, struct pollfd *fds, nfds_t count, int timeout_ms)
 {
 	WSA_FD_SET readable = { 0 };
 	WSA_FD_SET writable = { 0 };
 	WSA_FD_SET failed = { 0 };
 	int invalid = 0;
 	bool any = false;
+	// A descriptor already marked invalid counts as ready, so the wait mustn't block. So is a socket with bytes peeked.
+	bool buffered = false;
 	for (nfds_t i = 0; i < count; i++) {
 		fds[i].revents = 0;
 		if (fds[i].fd < 0)
 			continue;
-		const SocketSlot *slot = open_slot_of(fds[i].fd);
+		const SocketSlot *slot = hold_in(held, fds[i].fd);
 		if (!slot) {
 			fds[i].revents = POLLNVAL;
 			invalid++;
@@ -726,24 +871,18 @@ int poll(struct pollfd *fds, nfds_t count, int timeout_ms)
 			errno = EINVAL;
 			return -1;
 		}
+		buffered |= slot->peeked_bytes && (fds[i].events & POLLIN);
 		any = true;
 	}
 	if (!any)
 		return invalid ? invalid : wait_without_sockets(timeout_ms);
-	// A descriptor already marked invalid counts as ready, so the wait mustn't block.
-	// So is a socket with bytes peeked.
-	bool buffered = false;
-	for (nfds_t i = 0; i < count; i++) {
-		const SocketSlot *slot = fds[i].fd >= 0 ? open_slot_of(fds[i].fd) : NULL;
-		buffered |= slot && slot->peeked_bytes && (fds[i].events & POLLIN);
-	}
 	const WSA_TIMEVAL timeout = wait_time(invalid || buffered ? 0 : timeout_ms);
 	if (NetDll_select(XNCALLER_TITLE, 0, &readable, &writable, &failed,
 			timeout_ms < 0 && !invalid && !buffered ? NULL : &timeout) < 0)
 		return fail_from_xam();
 	int ready = invalid;
 	for (nfds_t i = 0; i < count; i++) {
-		const SocketSlot *slot = fds[i].fd >= 0 ? open_slot_of(fds[i].fd) : NULL;
+		const SocketSlot *slot = fds[i].fd >= 0 && !fds[i].revents ? hold_in(held, fds[i].fd) : NULL;
 		if (!slot)
 			continue;
 		// Winsock's read set is data to read; its except set, a connection that failed, is POLLERR. POLLPRI's urgent
@@ -759,23 +898,34 @@ int poll(struct pollfd *fds, nfds_t count, int timeout_ms)
 	return ready;
 }
 
-int select(int count, fd_set *read, fd_set *write, fd_set *error, struct timeval *timeout)
+int poll(struct pollfd *fds, nfds_t count, int timeout_ms)
+{
+	HeldSlots held = { 0 };
+	const int ready = poll_held(&held, fds, count, timeout_ms);
+	let_go_all(&held);
+	return ready;
+}
+
+static int select_held(HeldSlots *held, int count, fd_set *read, fd_set *write, fd_set *error, struct timeval *timeout)
 {
 	fd_set *const sets[] = { read, write, error };
 	WSA_FD_SET wanted[3] = { 0 };
 	int32_t handles[FD_SETSIZE];
 	bool any = false;
+	// A socket with bytes peeked is readable now.
+	bool buffered = false;
 	for (int fd = 0; fd < count && fd < FD_SETSIZE; fd++) {
-		const SocketSlot *slot = NULL;
 		for (int s = 0; s < 3; s++) {
 			if (!sets[s] || !FD_ISSET(fd, sets[s]))
 				continue;
-			if (!slot && !(slot = open_slot_of(fd))) {
+			const SocketSlot *slot = hold_in(held, fd);
+			if (!slot) {
 				errno = EBADF;
 				return -1;
 			}
 			handles[fd] = slot->handle;
 			(void)add_to_set(&wanted[s], slot->handle);
+			buffered |= s == 0 && slot->peeked_bytes;
 			any = true;
 		}
 	}
@@ -784,12 +934,6 @@ int select(int count, fd_set *read, fd_set *write, fd_set *error, struct timeval
 		: -1;
 	if (!any)
 		return wait_without_sockets(timeout_ms);
-	// A socket with bytes peeked is readable now.
-	bool buffered = false;
-	for (int fd = 0; read && fd < count && fd < FD_SETSIZE; fd++) {
-		const SocketSlot *slot = FD_ISSET(fd, read) ? open_slot_of(fd) : NULL;
-		buffered |= slot && slot->peeked_bytes;
-	}
 	WSA_TIMEVAL wait = wait_time(buffered ? 0 : timeout_ms);
 	if (NetDll_select(XNCALLER_TITLE, 0, &wanted[0], &wanted[1], &wanted[2], timeout || buffered ? &wait : NULL) < 0)
 		return fail_from_xam();
@@ -798,12 +942,20 @@ int select(int count, fd_set *read, fd_set *write, fd_set *error, struct timeval
 		for (int s = 0; s < 3; s++) {
 			if (!sets[s] || !FD_ISSET(fd, sets[s]))
 				continue;
-			const SocketSlot *slot = s == 0 ? open_slot_of(fd) : NULL;
+			const SocketSlot *slot = s == 0 ? hold_in(held, fd) : NULL;
 			if (in_set(&wanted[s], handles[fd]) || (slot && slot->peeked_bytes))
 				ready++;
 			else
 				FD_CLR(fd, sets[s]);
 		}
 	}
+	return ready;
+}
+
+int select(int count, fd_set *read, fd_set *write, fd_set *error, struct timeval *timeout)
+{
+	HeldSlots held = { 0 };
+	const int ready = select_held(&held, count, read, write, error, timeout);
+	let_go_all(&held);
 	return ready;
 }

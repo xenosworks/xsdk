@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "net_trace.h"
 #include "socket_private.h"
 #include "xsdk/kernel.h"
 #include "xsdk/log.h"

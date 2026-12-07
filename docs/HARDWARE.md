@@ -5461,3 +5461,46 @@ pass the console no flags at all.
 Before `send` passed 0, a run of the same build hung the whole devkit, XBDM included, a few seconds into its
 downloads. With every flag left off, the same build fetched example.com over HTTPS (status 200) and set its clock over
 SNTP. Which call hung the devkit isn't known.
+
+## XAM's network calls assert on their arguments (2026-12-07)
+
+The devkit runs a debug XAM, whose network calls check their arguments with asserts where a retail console's go on or
+fail. Some of those checks sit under the network stack's one spinlock, which XBDM's own sockets take too, so a trap
+there stops every network user, the debugger included, and the devkit needs a power cycle. Reading the debug XAM's
+network calls against their symbols found these checks, so xsdk now turns the same arguments away with POSIX's errno
+before calling XAM (marked CHECKED in `src/socket.c`):
+
+- **Addresses:** `bind`, `connect` and `sendto` need a whole `sockaddr_in` of family `AF_INET`. A NULL address is
+  `EFAULT`, a shorter length `EINVAL` and another family `EAFNOSUPPORT`; XAM is always passed a length of 16. `bind`
+  to an address other than `INADDR_ANY` is `EADDRNOTAVAIL`, as the console binds to its own address only.
+- **Addresses XAM writes:** `recvfrom`, `getsockname` and `getpeername` give XAM a whole `sockaddr_in` of their own and
+  copy as much as fits back, as POSIX does.
+- **Buffers:** a NULL buffer with a length other than 0 is `EFAULT` in `send`, `recv`, `sendto` and `recvfrom`.
+- **`shutdown`:** `how` must be `SHUT_RD`, `SHUT_WR` or `SHUT_RDWR`.
+- **Options:** XAM reads options of 1 to 3 bytes as one and asserts on short ones. `setsockopt` with a NULL value is
+  `EFAULT` and with fewer than 4 bytes `EINVAL`; `getsockopt` with a NULL value or length is `EFAULT`, and with no room
+  `EINVAL`.
+- **Busy:** XAM gives `ERROR_IO_PENDING` (997) from `send`, `recv`, `connect` and `shutdown` while the stack is busy.
+  xsdk takes it as would-block: `EAGAIN`, or `EINPROGRESS` from `connect`.
+
+With these checks Silverdash360 still hung the devkit as its downloads began: the hang wasn't an argument (next section).
+
+## Closing a socket another call is using (2026-12-07)
+
+XAM's `closesocket` frees the socket at once. A call another thread is in on the same socket then works on freed memory.
+.NET does exactly that: its socket engine keeps one thread in `select` over every open socket, while the threads that
+own them close them, as when a request is cancelled. Silverdash360 hung the whole devkit, XBDM included, a second into
+its first downloads, in three of its runs that day.
+
+The trace in `src/net_trace.h` found it: with `make -B SDK_CFLAGS=-DXSDK_NET_TRACE=1`, every NetDll call goes to
+DbgPrint before and after, with its thread. XBDM's stream reaches the PC right up to a hang, so the last call started and
+not finished is the one that stopped the console.
+
+xsdk now counts the calls using each socket slot (`USERS` in `src/socket.c`). `poll` and `select` hold every socket they
+wait on until XAM's `select` returns. `close` frees the descriptor at once, as POSIX does, but if a call holds the
+socket, the last call to let go is the one that closes it in XAM. A close that has to wait always reports success.
+
+With the change, four clients fetching over HTTPS at once through Silverdash360's debug server, half of the fetches
+cancelled after a second against a server that answers slowly, all finished with the devkit up. 7 of the 26 closes came
+from a `select` thread just after its wait ended: before the change, those would have freed sockets XAM was still
+waiting on.

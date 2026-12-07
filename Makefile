@@ -16,6 +16,8 @@ BUILD := build
 
 WARNINGS := -Wall -Wextra -Werror
 CFLAGS := -mcpu=cell -fno-pic -std=gnu17 -O2 -g $(WARNINGS) -Iinclude -MMD -MP
+# Flags added to the console build, as make SDK_CFLAGS=-DXSDK_NET_TRACE=1 (src/net_trace.h).
+CFLAGS += $(SDK_CFLAGS)
 CXXFLAGS := -mcpu=cell -fno-pic -std=c++23 -O2 -g $(WARNINGS) -Iinclude -MMD -MP
 HOST_CFLAGS := -std=gnu17 -O2 -g $(WARNINGS) -fPIC -Iinclude -MMD -MP
 ASFLAGS := -mcpu=cell -Wa,-mregnames -Iinclude -MMD -MP
