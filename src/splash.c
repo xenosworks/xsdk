@@ -284,18 +284,17 @@ void xsdk_splash_end(void)
 	free_buffers();
 }
 
-bool xsdk_splash_hand_over(uint32_t *width, uint32_t *height)
+bool xsdk_splash_hand_over(XsdkDisplayMode mode, uint32_t *width, uint32_t *height)
 {
 	if (!splash.up || splash.handed_over)
 		return false;
 	// The fade goes on: nothing flips until the title's first frame, which waits for it (xsdk_splash_settle); so do the
 	// splash's frames, but for a letterboxed display, which xsdk_present_open describes to XAM as 1280x960 and the
-	// splash's frames aren't.
+	// splash's frames aren't, and for a 1920x1080 one, described as that.
 	splash.handed_over = true;
-	if (xsdk_display_letterboxed())
+	xsdk_display_mode_size(mode, width, height);
+	if (xsdk_display_letterboxed() || *width != SPLASH_WIDTH || *height != SPLASH_HEIGHT)
 		splash.stop = true;
-	*width = SPLASH_WIDTH;
-	*height = SPLASH_HEIGHT;
 	return true;
 }
 

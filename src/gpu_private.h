@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include "xsdk/gpu.h"
+#include "xsdk/display.h"
 
 // Register indices (xenia:src/xenia/gpu/register_table.inc), else Xenia's style for ones it doesn't name.
 enum {
@@ -321,6 +322,9 @@ bool xsdk_display_plan(uint32_t width, uint32_t height, uint32_t pitch, DisplayS
 bool xsdk_display_output(uint32_t *width, uint32_t *height);
 // Whether the 720p mode's frames are to be letterboxed: the screen is 4:3, or the title forced it.
 bool xsdk_display_letterboxed(void);
+// The front buffer's size a mode gives on the open display's output: for xsdk_present_open, which takes over a display
+// the splash opened in the 720p mode.
+void xsdk_display_mode_size(XsdkDisplayMode mode, uint32_t *width, uint32_t *height);
 // Tells XAM the title's front buffer is width by height (VdCallGraphicsNotificationRoutines' event 1), which it draws
 // the frame under its own UI by (docs/HARDWARE.md, "The Guide shows through VdSwap").
 void xsdk_display_describe(uint32_t width, uint32_t height);
@@ -349,8 +353,9 @@ void xsdk_gpu_share(bool on);
 // false, swapping nothing, if it hasn't. shown gets XAM's surface while that's to show instead (width 0 otherwise).
 bool xsdk_gpu_shared_swap(
 	volatile const uint32_t *front_buffer, uint32_t width, uint32_t height, GpuSurface *shown, uint32_t *fence);
-// For xsdk_present_open: whether the splash's display can be taken over, leaving the logo up, and its size.
-bool xsdk_splash_hand_over(uint32_t *width, uint32_t *height);
+// For xsdk_present_open: whether the splash's display can be taken over in this mode, leaving the logo up, and the
+// size of the mode's front buffer.
+bool xsdk_splash_hand_over(XsdkDisplayMode mode, uint32_t *width, uint32_t *height);
 // Waits for a handed-over splash to end its fade, which goes on after the hand-over; call before the first flip.
 void xsdk_splash_settle(void);
 // Frees a handed-over splash's buffers, once nothing shows them.

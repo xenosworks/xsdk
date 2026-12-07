@@ -5509,3 +5509,25 @@ title's thread forgets xsdk's caches of what's set (shaders, target, hierarchica
 title's fence, frames again after a release): passed on the devkit, `results/2026-12-07-splash-notifications/xsdk_test.log`
 (the other failures there are the network checks, run without the PC's echo server and the insecure sockets flag, and
 the controller's, with no controller on).
+
+## A 1920x1080 front buffer shown 1:1 (2026-12-07)
+
+On a 1080p TV the console's output is 1920x1080, and a 1280x720 front buffer goes through the 2-tap scaler to get
+there: text drawn at 720p comes out soft beside the dashboard's, which draws at 1080p. `XSDK_DISPLAY_1080P` asks
+`xsdk_display_open` for a 1920x1080 front buffer where `VdQueryVideoMode` reports a 1920x1080, progressive, widescreen
+output and the letterbox isn't forced. The scaler is then left off, as for any front buffer the size of the output
+(`plan_values`), and the buffer is scanned out pixel for pixel. Anywhere else the open falls back to the 720p mode and
+says so through the size it returns.
+
+The splash runs at 1280x720 whatever the mode. `xsdk_present` opened at 1920x1080 changes the display's size with its
+first flip, as a flip of XAM's surface does, so the splash's own frames stop there (`xsdk_splash_hand_over`).
+
+On the devkit, at a 1080p output, Silverdash360 drew at 1920x1080 through vulkan4xenon's second display mode:
+
+- The first frame came at the same time as at 720p (18.9 s from the kernel's start, against 19.1 s before).
+- Scrolling the hub's first row, Skia's render took 14.3 and 9.0 ms a frame right and left, against 10.8 and 7.0 ms
+  at 720p; the median frame 28 and 17 ms, against 20 and 17 ms. A 1920x1080 front buffer is 2.25 times the pixels,
+  and a pass over it with a depth buffer no longer fits in eDRAM at once (vulkan4xenon tiles it).
+- Three 1920x1080 front buffers take 24.9 MB, against 11.1 MB at 1280x720.
+- Read back from the GPU, its text matched the dashboard's own at 1080p for sharpness; the 720p frame, scaled by the
+  console, was visibly softer.

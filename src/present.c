@@ -29,6 +29,8 @@ enum {
 	// the middle's 120.
 	LETTERBOX_HEIGHT = 960,
 	LETTERBOX_TOP = 128,
+	// The width of the splash's frames (splash_image.h), which a 1080p mode's front buffer isn't.
+	SPLASH_FRAME_WIDTH = 1280,
 	MICROSECONDS_PER_SECOND = 1000000,
 };
 
@@ -134,7 +136,7 @@ NTSTATUS xsdk_present_open(
 {
 	assert(!present.open && buffer_count >= 2 && buffer_count <= XSDK_PRESENT_MAX_BUFFERS);
 	assert(swap_interval >= 1 && swap_interval <= 2);
-	const bool splash_held = mode == XSDK_DISPLAY_720P && xsdk_splash_hand_over(width, height);
+	const bool splash_held = mode != XSDK_DISPLAY_KERNEL && xsdk_splash_hand_over(mode, width, height);
 	const NTSTATUS status = splash_held ? STATUS_SUCCESS : xsdk_display_open(mode, width, height);
 	if (!NT_SUCCESS(status))
 		return status;
@@ -146,7 +148,7 @@ NTSTATUS xsdk_present_open(
 		.frame_offset_bytes = letterbox ? *width * LETTERBOX_TOP * 4 : 0,
 		.splash_held = splash_held,
 		// The splash's logo shows at 1280x720, so the first flip changes the scale, as after XAM's surface.
-		.showed_system = splash_held && letterbox };
+		.showed_system = splash_held && (letterbox || *width != SPLASH_FRAME_WIDTH) };
 	// XAM is told of the whole front buffer, bars and all, as VdSwap hands it over.
 	present.sized = xsdk_display_plan(present.width, present.height, present.width, &present.own_size);
 	xsdk_display_describe(present.width, present.height);

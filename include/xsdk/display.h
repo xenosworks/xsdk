@@ -18,6 +18,9 @@ typedef enum {
 	XSDK_DISPLAY_720P,
 	// The kernel's own front buffer and scaling, 640x480 on the console tested.
 	XSDK_DISPLAY_KERNEL,
+	// 1920x1080 shown 1:1 where the output is 1920x1080, progressive and widescreen (and the letterbox isn't forced),
+	// so nothing is scaled; elsewhere the 720p mode. The size comes back from the open, as with the others.
+	XSDK_DISPLAY_1080P,
 } XsdkDisplayMode;
 
 // Takes the display and returns the front buffer's size; STATUS_NOT_SUPPORTED where there is none, as in Xenia.

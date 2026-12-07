@@ -51,6 +51,8 @@ enum {
 	LUT_ALL_CHANNELS = 7,
 	WIDTH_720P = 1280,
 	HEIGHT_720P = 720,
+	WIDTH_1080P = 1920,
+	HEIGHT_1080P = 1080,
 	SCALE_ONE_LOG2 = 24,
 	// 2 taps each way through the built-in filter, the only setting that scaled whole (docs/HARDWARE.md).
 	TWO_TAPS = 0x101,
@@ -92,6 +94,7 @@ static const uint32_t scaler_registers[SCALER_REGISTERS] = { AVIVO_D1SCL_SCALER_
 	UNKNOWN_1972 };
 
 static bool is_open;
+static uint32_t mode_width;
 static uint32_t mode_height;
 static Surface old_surface;
 // Set while the title's front buffer is 1280x720 on the SDK's scaling rather than the kernel's.
@@ -154,8 +157,24 @@ static void plan_values(uint32_t width, uint32_t height, uint32_t *values)
 	values[VERTICAL_PHASE] = phase(vertical);
 }
 
-// Plans 1280x720 filling the output.
-static bool plan_scaler(void)
+// The front buffer a scaling mode gives on the output planned: 1920x1080 for the 1080p mode on a 1920x1080 widescreen
+// output, not letterboxed; 1280x720 otherwise.
+static void size_for(XsdkDisplayMode mode, uint32_t *width, uint32_t *height)
+{
+	const bool full = mode == XSDK_DISPLAY_1080P && !letterboxed && output_width == WIDTH_1080P &&
+		output_height == HEIGHT_1080P;
+	*width = full ? WIDTH_1080P : WIDTH_720P;
+	*height = full ? HEIGHT_1080P : HEIGHT_720P;
+}
+
+void xsdk_display_mode_size(XsdkDisplayMode mode, uint32_t *width, uint32_t *height)
+{
+	assert(is_open && scaling);
+	size_for(mode, width, height);
+}
+
+// Plans the mode's front buffer filling the output.
+static bool plan_scaler(XsdkDisplayMode mode)
 {
 	VIDEO_MODE video;
 	VdQueryVideoMode(&video);
@@ -169,9 +188,11 @@ static bool plan_scaler(void)
 	output_width = video.display_width;
 	output_height = video.display_height;
 	letterboxed = !video.is_widescreen || letterbox_forced;
-	plan_values(WIDTH_720P, HEIGHT_720P, new_scaler);
-	xsdk_log_write("display: 1280x720 %s to the %ux%u output", new_scaler[SCALER_ENABLE] ? "scaled" : "shown 1:1",
-		(unsigned)video.display_width, (unsigned)video.display_height);
+	size_for(mode, &mode_width, &mode_height);
+	plan_values(mode_width, mode_height, new_scaler);
+	xsdk_log_write("display: %ux%u %s to the %ux%u output", (unsigned)mode_width, (unsigned)mode_height,
+		new_scaler[SCALER_ENABLE] ? "scaled" : "shown 1:1", (unsigned)video.display_width,
+		(unsigned)video.display_height);
 	if (letterboxed)
 		xsdk_log_write("display: xsdk_present letterboxes its frames, as %s",
 			video.is_widescreen ? "the title asks" : "the screen is 4:3");
@@ -274,11 +295,14 @@ NTSTATUS xsdk_display_open(XsdkDisplayMode mode, uint32_t *width, uint32_t *heig
 		.x_end = gpu_registers[D1GRPH_X_END],
 		.y_end = gpu_registers[D1GRPH_Y_END],
 	};
-	scaling = mode == XSDK_DISPLAY_720P && plan_scaler();
+	scaling = mode != XSDK_DISPLAY_KERNEL && plan_scaler(mode);
 	scaler_applied = false;
-	*width = scaling ? WIDTH_720P : viewport >> 16;
-	*height = scaling ? HEIGHT_720P : viewport & 0xFFFF;
-	mode_height = *height;
+	if (!scaling) {
+		mode_width = viewport >> 16;
+		mode_height = viewport & 0xFFFF;
+	}
+	*width = mode_width;
+	*height = mode_height;
 	is_open = true;
 	return STATUS_SUCCESS;
 }
@@ -348,7 +372,7 @@ NTSTATUS xsdk_display_show(uint32_t address, uint32_t pitch_pixels)
 	const Surface surface = { .address = address, .pitch = pitch_pixels, .x_end = pitch_pixels, .y_end = mode_height };
 	if (!scaling)
 		return apply(&surface);
-	DisplaySize size = { .pitch = pitch_pixels, .width = WIDTH_720P, .height = mode_height };
+	DisplaySize size = { .pitch = pitch_pixels, .width = mode_width, .height = mode_height };
 	memcpy(size.scaler, new_scaler, sizeof size.scaler);
 	return xsdk_display_show_sized(address, &size);
 }
