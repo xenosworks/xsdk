@@ -4,6 +4,8 @@
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
 #include <time.h>
 
 #include "gpu_private.h"
@@ -36,6 +38,12 @@ typedef struct {
 	bool fading;
 	pthread_t fader;
 	NTSTATUS faded;
+	// The image the fade draws: the title's (xsdk_splash_set_image) as begin found it, or none for the logo. The title
+	// may free its pixels once begin returns, while the fade goes on, so a fade on its thread draws from a copy.
+	const uint32_t *pixels;
+	uint32_t width;
+	uint32_t height;
+	uint32_t *copy;
 } Splash;
 
 static Splash splash;
@@ -75,11 +83,11 @@ static void fill_black(volatile uint32_t *pixels)
 // The title's image, centred, at a brightness from 0 to 255; the buffer is black around it already.
 static void draw_image(volatile uint32_t *pixels, uint32_t level)
 {
-	const uint32_t left = (SPLASH_WIDTH - image.width) / 2;
-	const uint32_t top = (SPLASH_HEIGHT - image.height) / 2;
-	for (uint32_t y = 0; y < image.height; y++) {
-		const uint32_t *row = image.pixels + y * image.width;
-		for (uint32_t x = 0; x < image.width; x++)
+	const uint32_t left = (SPLASH_WIDTH - splash.width) / 2;
+	const uint32_t top = (SPLASH_HEIGHT - splash.height) / 2;
+	for (uint32_t y = 0; y < splash.height; y++) {
+		const uint32_t *row = splash.pixels + y * splash.width;
+		for (uint32_t x = 0; x < splash.width; x++)
 			pixels[xsdk_tiled_2d(left + x, top + y, SPLASH_WIDTH, PIXEL_BYTES_LOG2) >> PIXEL_BYTES_LOG2] =
 				as_stored(row[x] & 0xFFFFFF, level);
 	}
@@ -122,10 +130,10 @@ static NTSTATUS fade_in(void)
 	struct timespec start;
 	(void)clock_gettime(CLOCK_MONOTONIC, &start);
 	for (uint32_t frame = 0;; frame++) {
-		const uint32_t elapsed = image.pixels ? elapsed_ms(&start) : frame * FRAME_MS;
+		const uint32_t elapsed = splash.pixels ? elapsed_ms(&start) : frame * FRAME_MS;
 		const uint32_t level = elapsed >= FADE_MS ? 255 : elapsed * 255 / FADE_MS;
 		volatile uint32_t *const buffer = splash.buffers[frame % BUFFERS];
-		if (image.pixels)
+		if (splash.pixels)
 			draw_image(buffer, level);
 		else
 			draw_logo(buffer, level);
@@ -152,6 +160,9 @@ static NTSTATUS wait_for_fade(void)
 		return STATUS_SUCCESS;
 	(void)pthread_join(splash.fader, NULL);
 	splash.fading = false;
+	free(splash.copy);
+	splash.copy = NULL;
+	splash.pixels = NULL;
 	if (!NT_SUCCESS(splash.faded))
 		xsdk_log_write("splash: the fade failed: 0x%08X", (unsigned)splash.faded);
 	return splash.faded;
@@ -185,10 +196,23 @@ NTSTATUS xsdk_splash_begin(void)
 	if (NT_SUCCESS(status)) {
 		fill_black(splash.buffers[0]);
 		fill_black(splash.buffers[1]);
-		if (pthread_create(&splash.fader, NULL, fade_thread, NULL) == 0)
+		const size_t image_bytes = (size_t)image.width * image.height * sizeof *image.pixels;
+		splash.width = image.width;
+		splash.height = image.height;
+		splash.copy = image.pixels ? malloc(image_bytes) : NULL;
+		if (splash.copy)
+			memcpy(splash.copy, image.pixels, image_bytes);
+		splash.pixels = splash.copy;
+		// Without a copy of the title's image (or a thread), the fade runs here, from the title's pixels.
+		if ((splash.copy || !image.pixels) && pthread_create(&splash.fader, NULL, fade_thread, NULL) == 0) {
 			splash.fading = true;
-		else
+		} else {
+			free(splash.copy);
+			splash.copy = NULL;
+			splash.pixels = image.pixels;
 			status = fade_in();
+			splash.pixels = NULL;
+		}
 	}
 	if (!NT_SUCCESS(status)) {
 		xsdk_display_close();

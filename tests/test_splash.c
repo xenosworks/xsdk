@@ -8,11 +8,12 @@
 #include "xsdk/gpu.h"
 #include "xsdk/kernel.h"
 #include "xsdk/splash.h"
+#include "xsdk/thread.h"
 
 enum {
 	IMAGE_WIDTH = 640,
 	IMAGE_HEIGHT = 360,
-	// xsdk_splash_begin fades the image in over half a second, as it does the logo.
+	// xsdk_splash_begin fades the image in over half a second, as it does the logo, on a thread of its own.
 	FADE_MS = 500,
 };
 
@@ -23,7 +24,8 @@ static uint32_t elapsed_ms(const struct timespec *start)
 	return (uint32_t)((now.tv_sec - start->tv_sec) * 1000 + (now.tv_nsec - start->tv_nsec) / 1000000);
 }
 
-// A title's own splash image: it fades in and stays up, a second begin (a library's, as vulkan4xenon's vkCreateDevice
+// A title's own splash image: begin returns while it fades in, the title's pixels can go at once, it stays up once
+// the fade is over, a second begin (a library's, as vulkan4xenon's vkCreateDevice
 // makes) keeps it, and its end gives the screen back.
 void test_splash(void)
 {
@@ -43,12 +45,13 @@ void test_splash(void)
 	(void)clock_gettime(CLOCK_MONOTONIC, &start);
 	const NTSTATUS begun = xsdk_splash_begin();
 	const uint32_t taken_ms = elapsed_ms(&start);
-	// begin keeps none of the pixels.
+	// begin keeps none of the pixels: they go while the fade runs, as the host's do.
 	xsdk_splash_set_image(NULL, 0, 0);
 	free(pixels);
+	check("splash: begin returns while the image fades in", allocated && NT_SUCCESS(begun) && taken_ms < FADE_MS);
+	(void)xsdk_thread_sleep(FADE_MS + 100);
 	const uint32_t shown = xsdk_display_shown_address();
-	check("splash: a title's image fades in over half a second and stays on screen",
-		allocated && NT_SUCCESS(begun) && taken_ms >= FADE_MS && shown != before && shown != 0);
+	check("splash: once the fade is over the image stays on screen", shown != before && shown != 0);
 	check("splash: a second begin while it's up leaves it up",
 		NT_SUCCESS(xsdk_splash_begin()) && xsdk_display_shown_address() == shown);
 	xsdk_splash_end();
