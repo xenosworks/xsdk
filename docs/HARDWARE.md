@@ -2631,6 +2631,10 @@ With it, a .NET title's listening socket on the devkit took connections from the
 the internet. A devkit title has an address of its own, not XBDM's: XBDM's `altaddr` gives it (192.168.11.236 here,
 XBDM on 192.168.11.237).
 
+xsdk_test from this commit on the devkit (2026-12-07), against `tools/net_echo.py` on the PC: 682 passed, 2 failed,
+the controller's checks with no controller on; every network check passed. Without the flag the same devkit failed
+the socket checks with 10013. Log and the PC's side: `results/2026-12-07-insecure-sockets/`.
+
 ## Sockets in xsdk (2026-10-14)
 
 xsdk's POSIX sockets (`5de3f6e`, src/socket.c, src/netdb.c) run on XAM's exports, each socket marked with option 0x5801
