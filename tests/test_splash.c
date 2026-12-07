@@ -15,6 +15,8 @@ enum {
 	IMAGE_HEIGHT = 360,
 	// xsdk_splash_begin fades the image in over half a second, as it does the logo, on a thread of its own.
 	FADE_MS = 500,
+	// Long enough for several of the splash's frames, 20 ms apart.
+	FRAMES_MS = 200,
 };
 
 static uint32_t elapsed_ms(const struct timespec *start)
@@ -52,6 +54,24 @@ void test_splash(void)
 	(void)xsdk_thread_sleep(FADE_MS + 100);
 	const uint32_t shown = xsdk_display_shown_address();
 	check("splash: once the fade is over the image stays on screen", shown != before && shown != 0);
+	// Released by begin, the splash's frames go through VdSwap (for XAM's notifications); the title's next GPU call
+	// stops them, and a release lets them go on.
+	XsdkGpuStats first;
+	XsdkGpuStats then;
+	xsdk_gpu_stats(&first);
+	(void)xsdk_thread_sleep(FRAMES_MS);
+	xsdk_gpu_stats(&then);
+	check("splash: released, its frames go through VdSwap", then.swaps > first.swaps);
+	(void)xsdk_gpu_wait(xsdk_gpu_fence(), FRAMES_MS);
+	xsdk_gpu_stats(&first);
+	(void)xsdk_thread_sleep(FRAMES_MS);
+	xsdk_gpu_stats(&then);
+	check("splash: the title's GPU call stops them", then.swaps == first.swaps);
+	xsdk_gpu_release();
+	xsdk_gpu_stats(&first);
+	(void)xsdk_thread_sleep(FRAMES_MS);
+	xsdk_gpu_stats(&then);
+	check("splash: released again, they go on", then.swaps > first.swaps);
 	check("splash: a second begin while it's up leaves it up",
 		NT_SUCCESS(xsdk_splash_begin()) && xsdk_display_shown_address() == shown);
 	xsdk_splash_end();

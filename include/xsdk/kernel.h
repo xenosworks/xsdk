@@ -891,6 +891,10 @@ uint32_t XGetLanguage(void);
 // Takes the listener's next notification, or its next match_id one if that's nonzero; nonzero if there was one
 // (xenia:src/xenia/kernel/xam/xam_notify.cc:53-91).
 uint32_t XNotifyGetNext(HANDLE listener, uint32_t match_id, uint32_t *id, uint32_t *param);
+// Queues a notification of XAM's, text UTF-16, for user_index (0xFF: any), shown in the title's next frames through
+// VdSwap (xenia:src/xenia/kernel/xam/xam_ui.cc:587-615; type 14 is the star of XNOTIFYUI_TYPE_PREFERRED_REVIEW,
+// priority 2 high). docs/HARDWARE.md, "XAM's notifications over the splash", has it on the console.
+void XNotifyQueueUI(uint32_t type, uint32_t user_index, uint64_t priority, const uint16_t *text, void *context);
 
 #ifdef __cplusplus
 }

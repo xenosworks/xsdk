@@ -43,6 +43,12 @@ NTSTATUS xsdk_gpu_open(void);
 NTSTATUS xsdk_gpu_close(void);
 // Closes it however many opens are left; the title's exit calls it.
 NTSTATUS xsdk_gpu_close_all(void);
+// Says the title's GPU work is at a boundary: nothing it set on the GPU is to carry into what it queues next. Until
+// then, while the splash is up (xsdk_splash_begin, until the first frame), the splash presents frames of its own
+// through VdSwap, so XAM's notifications show over it, and XAM's drawing may change any of the GPU's state. The title's
+// next GPU call takes the GPU back, waiting out a frame under way. Without the splash it does nothing; a title that
+// never calls it keeps the splash still, XAM's notifications waiting for its first frame.
+void xsdk_gpu_release(void);
 // Returns room for dword_count dwords; write them all, with volatile stores, before the next call.
 volatile uint32_t *xsdk_gpu_reserve(uint32_t dword_count);
 // Submits everything written so far, then a fence; returns the fence's number.

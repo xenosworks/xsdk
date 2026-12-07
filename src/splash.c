@@ -23,6 +23,9 @@ enum {
 	FRAME_MS = 20,
 	// Where the fade runs: core 1 second thread, which a title start leaves free.
 	FADE_HARDWARE_THREAD = 3,
+	// The longest a frame's swap is waited for: XAM's first drawing of its UI held a frame 2.7 s (docs/HARDWARE.md,
+	// "The Guide shows through VdSwap").
+	FRAME_FENCE_TIMEOUT_MS = 5000,
 	BLACK_RGB = 0x000000,
 	OPAQUE = 0xFF000000,
 	PIXEL_BYTES_LOG2 = 2,
@@ -38,6 +41,10 @@ typedef struct {
 	bool fading;
 	pthread_t fader;
 	NTSTATUS faded;
+	// After the fade the thread swaps frames of the splash while the title lets it (run_frames), until told to stop.
+	volatile bool stop;
+	// The buffer the fade ended on.
+	uint32_t shown;
 	// The image the fade draws: the title's (xsdk_splash_set_image) as begin found it, or none for the logo. The title
 	// may free its pixels once begin returns, while the fade goes on, so a fade on its thread draws from a copy.
 	const uint32_t *pixels;
@@ -138,10 +145,45 @@ static NTSTATUS fade_in(void)
 		else
 			draw_logo(buffer, level);
 		const NTSTATUS status = xsdk_display_show(xsdk_gpu_address(buffer), SPLASH_WIDTH);
+		splash.shown = frame % BUFFERS;
 		if (!NT_SUCCESS(status) || elapsed >= FADE_MS)
 			return status;
 		(void)xsdk_thread_sleep(FRAME_MS);
 	}
+}
+
+// XAM shows its notifications ("Player1 signed in") only in a frame the title hands VdSwap: it draws the frame and the
+// notification into a surface of its own, which is to show instead (docs/HARDWARE.md, "The Guide shows through
+// VdSwap"). So after the fade, while the title has released the GPU (xsdk_gpu_release), the splash's buffer goes
+// through VdSwap each frame, and XAM's surface shows while VdSwap gives one back. Once the title takes the GPU again,
+// its own buffer is back on screen.
+static void run_frames(void)
+{
+	volatile uint32_t *const buffer = splash.buffers[splash.shown];
+	const uint32_t address = xsdk_gpu_address(buffer);
+	DisplaySize own;
+	const bool sized = xsdk_display_plan(SPLASH_WIDTH, SPLASH_HEIGHT, SPLASH_WIDTH, &own);
+	bool showing_system = false;
+	while (!splash.stop) {
+		(void)xsdk_thread_sleep(FRAME_MS);
+		GpuSurface system;
+		uint32_t fence = 0;
+		const bool swapped = xsdk_gpu_shared_swap(buffer, SPLASH_WIDTH, SPLASH_HEIGHT, &system, &fence);
+		// Shown once the GPU is done with it: outside the lock, which the title would otherwise wait on.
+		if (swapped)
+			(void)xsdk_gpu_wait(fence, FRAME_FENCE_TIMEOUT_MS);
+		DisplaySize size;
+		if (swapped && system.width && sized && xsdk_display_plan(system.width, system.height, system.pitch, &size)) {
+			(void)xsdk_display_show_sized(system.address, &size);
+			showing_system = true;
+		} else if (showing_system) {
+			(void)xsdk_display_show_sized(address, &own);
+			showing_system = false;
+		}
+	}
+	// The first frame flips only the address where the display isn't letterboxed: the splash's scale is to be up.
+	if (showing_system)
+		(void)xsdk_display_show_sized(address, &own);
 }
 
 static void *fade_thread(void *unused)
@@ -150,15 +192,20 @@ static void *fade_thread(void *unused)
 	// Off the hardware thread that started it, which goes on with the title start.
 	(void)xsdk_thread_move(FADE_HARDWARE_THREAD);
 	splash.faded = fade_in();
+	if (NT_SUCCESS(splash.faded))
+		run_frames();
 	return NULL;
 }
 
-// Waits for the fade to end; its status, or STATUS_SUCCESS with none running.
+// Ends the fade and the frames after it, and gives the GPU back to the title; the fade's status, or STATUS_SUCCESS
+// with none running.
 static NTSTATUS wait_for_fade(void)
 {
 	if (!splash.fading)
 		return STATUS_SUCCESS;
+	splash.stop = true;
 	(void)pthread_join(splash.fader, NULL);
+	xsdk_gpu_share(false);
 	splash.fading = false;
 	free(splash.copy);
 	splash.copy = NULL;
@@ -203,10 +250,16 @@ NTSTATUS xsdk_splash_begin(void)
 		if (splash.copy)
 			memcpy(splash.copy, image.pixels, image_bytes);
 		splash.pixels = splash.copy;
+		// XAM draws its notifications over the splash's frames by what it's told of the display.
+		xsdk_display_describe(SPLASH_WIDTH, SPLASH_HEIGHT);
+		xsdk_gpu_share(true);
 		// Without a copy of the title's image (or a thread), the fade runs here, from the title's pixels.
 		if ((splash.copy || !image.pixels) && pthread_create(&splash.fader, NULL, fade_thread, NULL) == 0) {
 			splash.fading = true;
+			// The caller is between GPU calls; its next takes the GPU back.
+			xsdk_gpu_release();
 		} else {
+			xsdk_gpu_share(false);
 			free(splash.copy);
 			splash.copy = NULL;
 			splash.pixels = image.pixels;
@@ -235,8 +288,12 @@ bool xsdk_splash_hand_over(uint32_t *width, uint32_t *height)
 {
 	if (!splash.up || splash.handed_over)
 		return false;
-	// The fade goes on: nothing flips until the title's first frame, which waits for it (xsdk_splash_settle).
+	// The fade goes on: nothing flips until the title's first frame, which waits for it (xsdk_splash_settle); so do the
+	// splash's frames, but for a letterboxed display, which xsdk_present_open describes to XAM as 1280x960 and the
+	// splash's frames aren't.
 	splash.handed_over = true;
+	if (xsdk_display_letterboxed())
+		splash.stop = true;
 	*width = SPLASH_WIDTH;
 	*height = SPLASH_HEIGHT;
 	return true;

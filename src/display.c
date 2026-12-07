@@ -209,6 +209,51 @@ bool xsdk_display_plan(uint32_t width, uint32_t height, uint32_t pitch, DisplayS
 	return true;
 }
 
+// What D3D tells XAM about the title's display, 64 bytes, which XAM draws the frame under the Guide by: the front
+// buffer's size and the output's, then the scaler between them, the front buffer's corners, the output's size and the
+// filters, 0 for the defaults (docs/HARDWARE.md, "The Guide shows through VdSwap").
+typedef struct {
+	uint16_t front_width;
+	uint16_t front_height;
+	uint16_t output_width;
+	uint16_t output_height;
+	uint32_t left;
+	uint32_t top;
+	uint32_t right;
+	uint32_t bottom;
+	uint32_t scaled_width;
+	uint32_t scaled_height;
+	uint32_t filters[8];
+} DisplayDescription;
+
+_Static_assert(sizeof(DisplayDescription) == 64, "XAM copies 64 bytes");
+
+enum {
+	// VdCallGraphicsNotificationRoutines's event for a DisplayDescription.
+	EVENT_DISPLAY = 1,
+};
+
+// Without it XAM keeps whatever display it was told of before, and draws that much of the frame: 640x480 of 1280x720
+// on the console.
+void xsdk_display_describe(uint32_t width, uint32_t height)
+{
+	uint32_t output_width = 0;
+	uint32_t output_height = 0;
+	if (!xsdk_display_output(&output_width, &output_height))
+		return;
+	const DisplayDescription description = {
+		.front_width = (uint16_t)width,
+		.front_height = (uint16_t)height,
+		.output_width = (uint16_t)output_width,
+		.output_height = (uint16_t)output_height,
+		.right = width,
+		.bottom = height,
+		.scaled_width = output_width,
+		.scaled_height = output_height,
+	};
+	VdCallGraphicsNotificationRoutines(EVENT_DISPLAY, &description);
+}
+
 NTSTATUS xsdk_display_open(XsdkDisplayMode mode, uint32_t *width, uint32_t *height)
 {
 	assert(!is_open);

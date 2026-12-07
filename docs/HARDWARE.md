@@ -5479,3 +5479,33 @@ checks passed and 3 failed, the 3 network checks with no `net_host.txt` beside t
 - **On the TV, a 1280x720 image faded in as the logo does.** That was dotnet-runtime-xenon's host showing an app's
   splash with the GPU open first, then the app's frames replacing it. The user watched it.
 
+## XAM's notifications over the splash (2026-12-07)
+
+A notification queued while the splash was up ("Player1 signed in", or `XNotifyQueueUI`) didn't show until the
+title's first frame: XAM draws its notifications only in a frame the title hands `VdSwap`, and the splash showed its
+buffer on the display without one. The splash's thread now goes on after the fade, handing the splash's buffer to
+`VdSwap` every 20 ms while the title has released the GPU (`xsdk_gpu_release`). The GPU's ring and xsdk's state are
+the title's thread's, so the lending works by the inline window: released, it stays closed, the title's next packet
+goes through `xsdk_gpu_reserve`, and that takes the GPU back, waiting for a frame the splash's thread is swapping
+under a lock. `xsdk_gpu_execute`, `record_begin`, `rectangle` and the last close take it back too. XAM's commands may
+change any of the GPU's state, so a release says nothing the title set is to carry over, and once XAM has drawn, the
+title's thread forgets xsdk's caches of what's set (shaders, target, hierarchical depth, clip control).
+
+`tests/splash_check.c` on the devkit (RGLoader, kernel 17559; logs in `results/2026-12-07-splash-notifications/`):
+7 of 7 passed.
+
+- **Released, the splash swapped about 200 frames in 6 s, XAM's commands in every one,** after an
+  `XNotifyQueueUI` (xam ordinal 0x290, type 14, any user, priority 2): `VdGetSystemCommandBuffer` gave 411 to 4,215
+  dwords of commands a frame from its three buffers in turn. The user saw the notification over the splash on the TV.
+- **XAM drew none of it into a surface the title shows.** Unlike the Guide, `VdSwap` gave back the title's own buffer:
+  word 2 of the system command buffer was 0 in every frame. XBDM's `screenshot` of the front buffer showed the logo
+  alone throughout, its mean bytes the same in all 15, while the TV showed the notification over it: XAM shows it
+  apart from the front buffer (the display's overlay is the likely place; not read).
+- **Held by the title, nothing went through:** after the title's own fence, 0 swaps in 6 s, and a notification queued
+  then waited.
+- **Released again, it showed:** 198 swaps, XAM drawing in each.
+
+`xsdk_test`'s `test_splash` checks the same lending without a notification (frames while released, none after the
+title's fence, frames again after a release): passed on the devkit, `results/2026-12-07-splash-notifications/xsdk_test.log`
+(the other failures there are the network checks, run without the PC's echo server and the insecure sockets flag, and
+the controller's, with no controller on).
