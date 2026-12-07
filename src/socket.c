@@ -23,6 +23,8 @@
 
 enum {
 	SOCKET_SLOTS = XSDK_SOCKET_SLOTS,
+	// The most a MSG_PEEK receive reads ahead (PEEKED below).
+	PEEK_BYTES = 256,
 	CONSOLE_FDS = 3,
 	INVALID_SOCKET = -1,
 	// Xenia takes it as disabling a socket's encryption (xenia:src/xenia/kernel/xsocket.cc:78-82).
@@ -95,6 +97,10 @@ typedef struct {
 	uint32_t state;
 	int32_t handle;
 	bool non_blocking;
+	// PEEKED: the console's recv takes no flags (a debug kernel asserts on any), so MSG_PEEK is a receive into this
+	// buffer, which the next receives hand out before they take more from the socket. .NET's sockets peek.
+	uint16_t peeked_bytes;
+	uint8_t peeked[PEEK_BYTES];
 } SocketSlot;
 
 // Winsock's linger: two 16-bit fields, on/off first, which XAM keeps (docs/HARDWARE.md, "XAM's sockets and loader,
@@ -250,6 +256,7 @@ static void open_slot(SocketSlot *slot, int32_t handle, bool non_blocking)
 {
 	slot->handle = handle;
 	slot->non_blocking = non_blocking;
+	slot->peeked_bytes = 0;
 	__atomic_store_n(&slot->state, SLOT_OPEN, __ATOMIC_RELEASE);
 }
 
@@ -399,16 +406,38 @@ ssize_t send(int fd, const void *buffer, size_t length_bytes, int flags)
 	const SocketSlot *slot = find_socket(fd);
 	if (!slot)
 		return -1;
-	const int32_t sent = NetDll_send(XNCALLER_TITLE, slot->handle, buffer, clamp_length(length_bytes), flags);
+	(void)flags; // The console's send takes none (PEEKED above).
+	const int32_t sent = NetDll_send(XNCALLER_TITLE, slot->handle, buffer, clamp_length(length_bytes), 0);
 	return sent >= 0 ? sent : fail_transfer();
 }
 
+// Flags other than MSG_PEEK aren't passed on: the console's recv takes none (PEEKED above).
 ssize_t recv(int fd, void *buffer, size_t length_bytes, int flags)
 {
-	const SocketSlot *slot = find_socket(fd);
+	SocketSlot *slot = find_socket(fd);
 	if (!slot)
 		return -1;
-	const int32_t received = NetDll_recv(XNCALLER_TITLE, slot->handle, buffer, clamp_length(length_bytes), flags);
+	if (slot->peeked_bytes) {
+		const size_t given = length_bytes < slot->peeked_bytes ? length_bytes : slot->peeked_bytes;
+		memcpy(buffer, slot->peeked, given);
+		if (!(flags & MSG_PEEK)) {
+			slot->peeked_bytes -= (uint16_t)given;
+			memmove(slot->peeked, slot->peeked + given, slot->peeked_bytes);
+		}
+		return (ssize_t)given;
+	}
+	if (flags & MSG_PEEK) {
+		// At least a byte, so that a zero-byte peek waits for data as POSIX's does.
+		const size_t wanted = length_bytes == 0 ? 1 : length_bytes < PEEK_BYTES ? length_bytes : PEEK_BYTES;
+		const int32_t received = NetDll_recv(XNCALLER_TITLE, slot->handle, slot->peeked, (int32_t)wanted, 0);
+		if (received < 0)
+			return fail_transfer();
+		slot->peeked_bytes = (uint16_t)received;
+		const size_t given = length_bytes < (size_t)received ? length_bytes : (size_t)received;
+		memcpy(buffer, slot->peeked, given);
+		return (ssize_t)given;
+	}
+	const int32_t received = NetDll_recv(XNCALLER_TITLE, slot->handle, buffer, clamp_length(length_bytes), 0);
 	return received >= 0 ? received : fail_transfer();
 }
 
@@ -418,8 +447,9 @@ ssize_t sendto(
 	const SocketSlot *slot = find_socket(fd);
 	if (!slot)
 		return -1;
+	(void)flags; // The console's sendto takes none (PEEKED above).
 	const int32_t sent =
-		NetDll_sendto(XNCALLER_TITLE, slot->handle, buffer, clamp_length(length_bytes), flags, to, (int32_t)to_length);
+		NetDll_sendto(XNCALLER_TITLE, slot->handle, buffer, clamp_length(length_bytes), 0, to, (int32_t)to_length);
 	return sent >= 0 ? sent : fail_transfer();
 }
 
@@ -428,9 +458,10 @@ ssize_t recvfrom(int fd, void *buffer, size_t length_bytes, int flags, struct so
 	const SocketSlot *slot = find_socket(fd);
 	if (!slot)
 		return -1;
+	(void)flags; // The console's recvfrom takes none (PEEKED above).
 	int32_t length = from_length ? (int32_t)*from_length : 0;
 	const int32_t received = NetDll_recvfrom(
-		XNCALLER_TITLE, slot->handle, buffer, clamp_length(length_bytes), flags, from, from_length ? &length : NULL);
+		XNCALLER_TITLE, slot->handle, buffer, clamp_length(length_bytes), 0, from, from_length ? &length : NULL);
 	if (received < 0)
 		return fail_transfer();
 	if (from_length)
@@ -700,9 +731,15 @@ int poll(struct pollfd *fds, nfds_t count, int timeout_ms)
 	if (!any)
 		return invalid ? invalid : wait_without_sockets(timeout_ms);
 	// A descriptor already marked invalid counts as ready, so the wait mustn't block.
-	const WSA_TIMEVAL timeout = wait_time(invalid ? 0 : timeout_ms);
-	if (NetDll_select(XNCALLER_TITLE, 0, &readable, &writable, &failed, timeout_ms < 0 && !invalid ? NULL : &timeout) <
-		0)
+	// So is a socket with bytes peeked.
+	bool buffered = false;
+	for (nfds_t i = 0; i < count; i++) {
+		const SocketSlot *slot = fds[i].fd >= 0 ? open_slot_of(fds[i].fd) : NULL;
+		buffered |= slot && slot->peeked_bytes && (fds[i].events & POLLIN);
+	}
+	const WSA_TIMEVAL timeout = wait_time(invalid || buffered ? 0 : timeout_ms);
+	if (NetDll_select(XNCALLER_TITLE, 0, &readable, &writable, &failed,
+			timeout_ms < 0 && !invalid && !buffered ? NULL : &timeout) < 0)
 		return fail_from_xam();
 	int ready = invalid;
 	for (nfds_t i = 0; i < count; i++) {
@@ -711,7 +748,7 @@ int poll(struct pollfd *fds, nfds_t count, int timeout_ms)
 			continue;
 		// Winsock's read set is data to read; its except set, a connection that failed, is POLLERR. POLLPRI's urgent
 		// data is never reported.
-		if (in_set(&readable, slot->handle))
+		if (in_set(&readable, slot->handle) || slot->peeked_bytes)
 			fds[i].revents |= (short)(fds[i].events & POLLIN);
 		if (in_set(&writable, slot->handle))
 			fds[i].revents |= POLLOUT;
@@ -747,15 +784,22 @@ int select(int count, fd_set *read, fd_set *write, fd_set *error, struct timeval
 		: -1;
 	if (!any)
 		return wait_without_sockets(timeout_ms);
-	WSA_TIMEVAL wait = wait_time(timeout_ms);
-	if (NetDll_select(XNCALLER_TITLE, 0, &wanted[0], &wanted[1], &wanted[2], timeout ? &wait : NULL) < 0)
+	// A socket with bytes peeked is readable now.
+	bool buffered = false;
+	for (int fd = 0; read && fd < count && fd < FD_SETSIZE; fd++) {
+		const SocketSlot *slot = FD_ISSET(fd, read) ? open_slot_of(fd) : NULL;
+		buffered |= slot && slot->peeked_bytes;
+	}
+	WSA_TIMEVAL wait = wait_time(buffered ? 0 : timeout_ms);
+	if (NetDll_select(XNCALLER_TITLE, 0, &wanted[0], &wanted[1], &wanted[2], timeout || buffered ? &wait : NULL) < 0)
 		return fail_from_xam();
 	int ready = 0;
 	for (int fd = 0; fd < count && fd < FD_SETSIZE; fd++) {
 		for (int s = 0; s < 3; s++) {
 			if (!sets[s] || !FD_ISSET(fd, sets[s]))
 				continue;
-			if (in_set(&wanted[s], handles[fd]))
+			const SocketSlot *slot = s == 0 ? open_slot_of(fd) : NULL;
+			if (in_set(&wanted[s], handles[fd]) || (slot && slot->peeked_bytes))
 				ready++;
 			else
 				FD_CLR(fd, sets[s]);

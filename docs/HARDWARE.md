@@ -5445,3 +5445,19 @@ folder on the same boot (logs: `results/2026-11-16-malloc-16/`: `xsdk_test.log` 
   small sizes, calloc's, mapped blocks and realloc's. Of the 22, 4 file checks failed on an exFAT drive, 16 network
   checks on a socket refused 10013 at boot, and 2 controller checks with no pad connected (0x48F). The map, realloc,
   memalign, calloc and fragmentation checks passed in both.
+
+## The console's recv takes no flags (2026-12-07)
+
+On the devkit's debug kernel, `NetDll_recv` with `MSG_PEEK` (flags 2) stops on an assert: the code compares the flags
+argument with 0 (`cmpwi cr6,r25,0`, at 0x81862370 in kernel 17559) and traps when it isn't. .NET's sockets peek, and a
+Silverdash360 build that fetched HTTPS through .NET's HttpClient stopped there as its first download began. Curl
+never peeks, so Https360 never met it.
+
+`recv` now keeps `MSG_PEEK` itself. A peek receives up to 256 bytes into the socket's own buffer and hands out a copy.
+The receives after it take the buffered bytes first. A zero-byte peek reads a byte, so it waits for data as POSIX's
+does. `poll` and `select` report a socket with buffered bytes as readable at once. `send`, `sendto` and `recvfrom`
+pass the console no flags at all.
+
+Before `send` passed 0, a run of the same build hung the whole devkit, XBDM included, a few seconds into its
+downloads. With every flag left off, the same build fetched example.com over HTTPS (status 200) and set its clock over
+SNTP. Which call hung the devkit isn't known.
