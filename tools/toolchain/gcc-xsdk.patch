@@ -1004,6 +1004,33 @@
      }
 --- a/gcc/config/rs6000/rs6000.md
 +++ b/gcc/config/rs6000/rs6000.md
+@@ -990,7 +990,7 @@
+ 	(compare:CC (zero_extend:EXTSI (match_operand:SI 1 "gpc_reg_operand" "r,r"))
+ 		    (const_int 0)))
+    (clobber (match_scratch:EXTSI 0 "=r,r"))]
+-  ""
++  "TARGET_64BIT"
+   "@
+    rldicl. %0,%1,0,32
+    #"
+@@ -1011,7 +1011,7 @@
+ 		    (const_int 0)))
+    (set (match_operand:EXTSI 0 "gpc_reg_operand" "=r,r")
+ 	(zero_extend:EXTSI (match_dup 1)))]
+-  ""
++  "TARGET_64BIT"
+   "@
+    rldicl. %0,%1,0,32
+    #"
+@@ -3904,7 +3904,7 @@
+   (clobber (match_scratch:DI 0 "=r,r"))
+   (clobber (reg:CC CR0_REGNO))]
+   "rs6000_is_valid_rotate_dot_mask (operands[2], DImode)
+-  && TARGET_POWERPC64"
++  && TARGET_64BIT"
+   "#"
+   "&& reload_completed"
+   [(pc)]
 @@ -5237,7 +5237,7 @@
  
  (define_insn_and_split "*extendsfdf2_fpr"
@@ -1032,7 +1059,43 @@
      {
        dest = rs6000_force_indexed_or_indirect_mem (dest);
        emit_insn (gen_stfiwx (dest, tmp));
-@@ -8247,11 +8248,11 @@
+@@ -8036,12 +8037,14 @@
+   DONE;
+ })
+ 
++;; Xbox 360 SDK: titles run with MSR[SF] clear, where a record form sets CR0 from
++;; the low 32 bits alone, so a DImode value is tested with cmpdi, never mr..
+ (define_insn "*mov<mode>_internal2"
+   [(set (match_operand:CC 2 "cc_reg_operand" "=y,x,?y")
+ 	(compare:CC (match_operand:WORD 1 "gpc_reg_operand" "0,r,r")
+ 		    (const_int 0)))
+    (set (match_operand:WORD 0 "gpc_reg_operand" "=r,r,r") (match_dup 1))]
+-  ""
++  "<MODE>mode == Pmode"
+   "@
+    cmp<wd>i %2,%0,0
+    mr. %0,%1
+@@ -8056,7 +8059,8 @@
+ 		    (const_int 0)))
+    (set (match_operand:WORD 0 "int_reg_operand")
+ 	(match_dup 1))]
+-  "!cc_reg_not_cr0_operand (operands[2], CCmode)"
++  "!cc_reg_not_cr0_operand (operands[2], CCmode)
++   && GET_MODE (operands[0]) == Pmode"
+   [(parallel [(set (match_operand:CC 2 "cc_reg_operand" "=x")
+ 		   (compare:CC (match_operand:WORD 1 "int_reg_operand" "r")
+ 		   (const_int 0)))
+@@ -8071,7 +8075,8 @@
+    (set (match_operand:CC 2 "cc_reg_operand")
+ 	(compare:CC (match_dup 1)
+ 		    (const_int 0)))]
+-  "!cc_reg_not_cr0_operand (operands[2], CCmode)"
++  "!cc_reg_not_cr0_operand (operands[2], CCmode)
++   && GET_MODE (operands[0]) == Pmode"
+   [(parallel [(set (match_operand:CC 2 "cc_reg_operand" "=x")
+ 		   (compare:CC (match_operand:GPR 1 "int_reg_operand" "r")
+ 		   (const_int 0)))
+@@ -8247,11 +8252,11 @@
  
  (define_insn "movsf_hardfloat"
    [(set (match_operand:SF 0 "nonimmediate_operand"
@@ -1046,7 +1109,7 @@
  	  wa,        r,         j,          j,         f,         wa,
  	  r,         r,         *h,         0,         eP"))]
    "(register_operand (operands[0], SFmode)
-@@ -8565,11 +8566,11 @@
+@@ -8565,11 +8570,11 @@
  
  (define_insn "*mov<mode>_hardfloat32"
    [(set (match_operand:FMOVE64 0 "nonimmediate_operand"
@@ -1060,7 +1123,7 @@
                Z,          <f64_av>,   <f64_vsx>,  <zero_fp>,  <zero_fp>,
                r,          Y,          r,          eP"))]
    "! TARGET_POWERPC64 && TARGET_HARD_FLOAT
-@@ -8637,12 +8638,12 @@
+@@ -8637,12 +8642,12 @@
  
  (define_insn "*mov<mode>_hardfloat64"
    [(set (match_operand:FMOVE64 0 "nonimmediate_operand"
@@ -1075,7 +1138,7 @@
               Z,           <f64_av>,   <f64_vsx>,  <zero_fp>,  <zero_fp>,
               r,           YZ,         r,          r,          *h,
               0,           <f64_dm>,   r,          eP"))]
-@@ -9783,12 +9784,12 @@
+@@ -9783,12 +9788,12 @@
  
  (define_insn "*movdi_internal32"
    [(set (match_operand:DI 0 "nonimmediate_operand"
@@ -1090,7 +1153,7 @@
            IJKnF,     ^v,        $v,        wY,        Z,         ^wa,
            Oj,        wM,        OjwM,      Oj,        wM,        wS,
            wB"))]
-@@ -9874,7 +9875,7 @@
+@@ -9874,7 +9879,7 @@
    [(set (match_operand:DI 0 "nonimmediate_operand"
  	  "=YZ,        r,          r,
  	   r,          r,          r,          r,
@@ -1099,7 +1162,7 @@
  	   wY,         Z,          $v,         $v,         ^wa,
  	   wa,         wa,         v,          wa,         wa,
  	   v,          v,
-@@ -9883,7 +9884,7 @@
+@@ -9883,7 +9888,7 @@
  	(match_operand:DI 1 "input_operand"
  	  "r,          YZ,         r,
  	   I,          L,          eI,         nF,
@@ -1108,7 +1171,7 @@
  	   ^v,         $v,         wY,         Z,          ^wa,
  	   Oj,         wM,         OjwM,       Oj,         wM,
  	   wS,         wB,
-@@ -10468,7 +10469,7 @@
+@@ -10468,7 +10473,7 @@
  			  (match_operand:P 2 "reg_or_short_operand" "r,I"))))
     (set (match_operand:P 0 "gpc_reg_operand" "=b,b")
  	(plus:P (match_dup 1) (match_dup 2)))]
@@ -1117,7 +1180,7 @@
     && (!avoiding_indexed_address_p (<SFDF:MODE>mode)
         || !gpc_reg_operand (operands[2], Pmode))"
    "@
-@@ -10485,7 +10486,7 @@
+@@ -10485,7 +10490,7 @@
  	(match_operand:SFDF 3 "gpc_reg_operand" "d,d"))
     (set (match_operand:P 0 "gpc_reg_operand" "=b,b")
  	(plus:P (match_dup 1) (match_dup 2)))]
