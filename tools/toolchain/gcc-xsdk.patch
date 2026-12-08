@@ -439,7 +439,25 @@
  
  /* This file should be included last.  */
  #include "target-def.h"
-@@ -1698,8 +1699,13 @@
+@@ -770,9 +771,14 @@
+ /* COSTS_N_INSNS (1) ~ one add.  */
+ static const
+ struct processor_costs ppccell_cost = {
+-  COSTS_N_INSNS (9/2)+2,    /* mulsi */
+-  COSTS_N_INSNS (6/2),    /* mulsi_const */
+-  COSTS_N_INSNS (6/2),    /* mulsi_const9 */
++  /* Xbox 360 SDK: as measured on the Xbox 360's processor, whose cores are
++     the Cell's: mullw takes 11 cycles and holds the next multiply until it
++     is done, mulli 7, where an add or a shift takes one.  At the old costs
++     (4 and 3 instructions) a multiply by a constant such as 58 stayed a
++     mulli rather than becoming shifts and adds.  */
++  COSTS_N_INSNS (11),     /* mulsi */
++  COSTS_N_INSNS (7),      /* mulsi_const */
++  COSTS_N_INSNS (7),      /* mulsi_const9 */
+   COSTS_N_INSNS (15/2)+2,   /* muldi */
+   COSTS_N_INSNS (38/2),   /* divsi */
+   COSTS_N_INSNS (70/2),   /* divdi */
+@@ -1698,8 +1704,13 @@
  #define TARGET_LIBGCC_CMP_RETURN_MODE rs6000_abi_word_mode
  #undef TARGET_LIBGCC_SHIFT_COUNT_MODE
  #define TARGET_LIBGCC_SHIFT_COUNT_MODE rs6000_abi_word_mode
@@ -454,7 +472,7 @@
  
  #undef TARGET_OFFLOAD_OPTIONS
  #define TARGET_OFFLOAD_OPTIONS rs6000_offload_options
-@@ -1946,6 +1952,11 @@
+@@ -1946,6 +1957,11 @@
      return (VECTOR_MEM_ALTIVEC_OR_VSX_P (mode)
  	    || mode == V1TImode);
  
@@ -466,7 +484,7 @@
    /* We cannot put non-VSX TImode or PTImode anywhere except general register
       and it must be able to fit within the register set.  */
  
-@@ -2014,6 +2025,7 @@
+@@ -2014,6 +2030,7 @@
  {
    if (TARGET_32BIT
        && TARGET_POWERPC64
@@ -474,7 +492,20 @@
        && GET_MODE_SIZE (mode) > 4
        && INT_REGNO_P (regno))
      return true;
-@@ -6784,6 +6796,131 @@
+@@ -4788,6 +4805,12 @@
+ 
+   rs6000_override_options_after_change ();
+ 
++  /* Xbox 360 SDK: the Cell's cores, the Xbox 360's among them, run lha,
++     lhax, lhau and lhaux as microcode, some 20 cycles where lhz takes two,
++     so a signed halfword is loaded with lhz and extsh there.  */
++  if (TARGET_LHA == -1)
++    TARGET_LHA = rs6000_tune != PROCESSOR_CELL;
++
+   /* If not explicitly specified via option, decide whether to generate indexed
+      load/store instructions.  A value of -1 indicates that the
+      initial value of this variable has not been overwritten. During
+@@ -6784,6 +6807,131 @@
    gcc_unreachable ();
  }
  
@@ -606,7 +637,7 @@
  /* Initialize vector TARGET to VALS.  */
  
  void
-@@ -7025,6 +7162,15 @@
+@@ -7025,6 +7173,15 @@
  	}
      }
  
@@ -622,7 +653,7 @@
    /* Store value to stack temp.  Load vector element.  Splat.  However, splat
       of 64-bit items is not supported on Altivec.  */
    if (all_same && GET_MODE_SIZE (inner_mode) <= 4)
-@@ -7515,14 +7661,27 @@
+@@ -7515,14 +7672,27 @@
      }
  
    /* Load single variable value.  */
@@ -658,7 +689,7 @@
  
    /* Linear sequence.  */
    mask = gen_rtx_PARALLEL (V16QImode, rtvec_alloc (16));
-@@ -7576,6 +7735,29 @@
+@@ -7576,6 +7746,29 @@
    machine_mode inner_mode = GET_MODE_INNER (mode);
    rtx mem;
  
@@ -688,7 +719,7 @@
    if (VECTOR_MEM_VSX_P (mode) && CONST_INT_P (elt))
      {
        switch (mode)
-@@ -9468,6 +9650,78 @@
+@@ -9468,6 +9661,78 @@
    return false;
  }
  
@@ -767,7 +798,7 @@
  /* Implement the TARGET_LEGITIMATE_COMBINED_INSN hook.  */
  
  static bool
-@@ -9508,6 +9762,20 @@
+@@ -9508,6 +9773,20 @@
  	  || icode == CODE_FOR_bdnztf_di))
      return false;
  
@@ -788,7 +819,7 @@
    return true;
  }
  
-@@ -10225,7 +10493,10 @@
+@@ -10225,7 +10504,10 @@
  
    if (TARGET_ALTIVEC_ABI)
      {
@@ -800,7 +831,7 @@
  	call_used_regs[i] = 1;
  
        /* AIX reserves VR20:31 in non-extended ABI mode.  */
-@@ -17044,22 +17315,25 @@
+@@ -17044,22 +17326,25 @@
        emit_unlikely_jump (x, label1);
      }
  
@@ -835,7 +866,7 @@
  }
  
  /* Expand an atomic exchange operation.  */
-@@ -17276,6 +17550,31 @@
+@@ -17276,6 +17561,31 @@
    return TARGET_32BIT ? SImode : DImode;
  }
  
@@ -867,7 +898,7 @@
  /* Implement the TARGET_OFFLOAD_OPTIONS hook.  */
  static char *
  rs6000_offload_options (void)
-@@ -21419,7 +21718,12 @@
+@@ -21419,7 +21729,12 @@
        if (rs6000_passes_vector)
  	fprintf (asm_out_file, "\t.gnu_attribute 8, %d\n",
  		 (TARGET_ALTIVEC_ABI ? 2 : 1));
@@ -881,7 +912,7 @@
  	fprintf (asm_out_file, "\t.gnu_attribute 12, %d\n",
  		 aix_struct_return ? 2 : 1);
      }
-@@ -22312,6 +22616,17 @@
+@@ -22312,6 +22627,17 @@
        *total = 0;
        return true;
  
@@ -899,7 +930,7 @@
      case PLUS:
      case MINUS:
        if (FLOAT_MODE_P (mode))
-@@ -23428,6 +23743,55 @@
+@@ -23428,6 +23754,55 @@
    emit_move_insn (target, unspec);
  }
  
@@ -955,7 +986,7 @@
  /* Expand an Altivec constant permutation.  Return true if we match
     an efficient implementation; false to fall back to VPERM.
  
-@@ -23684,7 +24048,23 @@
+@@ -23684,7 +24059,23 @@
        return true;
      }
  
@@ -980,7 +1011,7 @@
  }
  
  /* Expand a VSX Permute Doubleword constant permutation.
-@@ -23969,8 +24349,9 @@
+@@ -23969,8 +24360,9 @@
        return rs6000_parallel_return (mode, n_elts, elt_mode, first_reg, n_regs);
      }
  
@@ -992,7 +1023,7 @@
      switch (mode)
        {
        default:
-@@ -23983,9 +24364,11 @@
+@@ -23983,9 +24375,11 @@
  	return rs6000_parallel_return (mode, count, SImode, GP_ARG_RETURN, 1);
        }
  
@@ -1007,7 +1038,7 @@
      mode = TARGET_32BIT ? SImode : DImode;
  
    if (DECIMAL_FLOAT_MODE_P (mode) && TARGET_HARD_FLOAT)
-@@ -24018,7 +24401,7 @@
+@@ -24018,7 +24412,7 @@
    unsigned int regno;
  
    /* Long long return value need be split in -mpowerpc64, 32bit ABI.  */
@@ -1016,7 +1047,7 @@
      return rs6000_parallel_return (mode, 2, SImode, GP_ARG_RETURN, 1);
  
    if (DECIMAL_FLOAT_MODE_P (mode) && TARGET_HARD_FLOAT)
-@@ -28730,7 +29113,11 @@
+@@ -28730,7 +29124,11 @@
  static machine_mode
  rs6000_preferred_doloop_mode (machine_mode)
  {
@@ -1354,7 +1385,48 @@
    "@
     rldicl. %0,%1,0,32
     #"
-@@ -3904,7 +3903,7 @@
+@@ -1089,14 +1088,33 @@
+   [(set (match_operand:EXTHI 0 "gpc_reg_operand" "=r,r,?*v,?*v")
+ 	(sign_extend:EXTHI (match_operand:HI 1 "reg_or_mem_operand" "m,r,Z,v")))]
+   ""
+-  "@
+-   lha%U1%X1 %0,%1
+-   extsh %0,%1
+-   #
+-   vextsh2d %0,%1"
++{
++  switch (which_alternative)
++    {
++    case 0:
++      /* Xbox 360 SDK: -mno-lha (rs6000.opt).  */
++      return TARGET_LHA ? "lha%U1%X1 %0,%1" : "lhz%U1%X1 %0,%1\n\textsh %0,%0";
++    case 1:
++      return "extsh %0,%1";
++    case 2:
++      return "#";
++    default:
++      return "vextsh2d %0,%1";
++    }
++}
+   [(set_attr "type" "load,exts,fpload,vecperm")
+-   (set_attr "sign_extend" "yes")
+-   (set_attr "length" "*,*,8,*")
++   (set (attr "sign_extend")
++	(if_then_else (and (eq_attr "alternative" "0")
++			   (match_test "!TARGET_LHA"))
++		      (const_string "no")
++		      (const_string "yes")))
++   (set (attr "length")
++	(cond [(eq_attr "alternative" "2")
++		 (const_int 8)
++	       (and (eq_attr "alternative" "0")
++		    (match_test "!TARGET_LHA"))
++		 (const_int 8)]
++	      (const_int 4)))
+    (set_attr "isa" "*,*,p9v,p9v")])
+ 
+ (define_split
+@@ -3904,7 +3922,7 @@
    (clobber (match_scratch:DI 0 "=r,r"))
    (clobber (reg:CC CR0_REGNO))]
    "rs6000_is_valid_rotate_dot_mask (operands[2], DImode)
@@ -1363,7 +1435,7 @@
    "#"
    "&& reload_completed"
    [(pc)]
-@@ -5237,7 +5236,7 @@
+@@ -5237,7 +5255,7 @@
  
  (define_insn_and_split "*extendsfdf2_fpr"
    [(set (match_operand:DF 0 "gpc_reg_operand" "=d,?d,d,wa,?wa,wa,v")
@@ -1372,7 +1444,7 @@
    "TARGET_HARD_FLOAT && !HONOR_SNANS (SFmode)"
    "@
     #
-@@ -6337,7 +6336,8 @@
+@@ -6337,7 +6355,8 @@
      tmp = gen_reg_rtx (DImode);
  
    emit_insn (gen_fctiwz_<mode> (tmp, src));
@@ -1382,7 +1454,7 @@
      {
        dest = rs6000_force_indexed_or_indirect_mem (dest);
        emit_insn (gen_stfiwx (dest, tmp));
-@@ -6479,7 +6479,7 @@
+@@ -6479,7 +6498,7 @@
      tmp = gen_reg_rtx (DImode);
  
    emit_insn (gen_fctiwuz_<mode> (tmp, src));
@@ -1391,7 +1463,7 @@
      {
        dest = rs6000_force_indexed_or_indirect_mem (dest);
        emit_insn (gen_stfiwx (dest, tmp));
-@@ -8036,11 +8036,14 @@
+@@ -8036,11 +8055,14 @@
    DONE;
  })
  
@@ -1408,7 +1480,7 @@
    ""
    "@
     cmp<wd>i %2,%0,0
-@@ -8052,39 +8055,39 @@
+@@ -8052,39 +8074,39 @@
  
  (define_peephole2
    [(set (match_operand:CC 2 "cc_reg_operand")
@@ -1458,7 +1530,7 @@
    "reload_completed"
    [(set (match_dup 0) (match_dup 1))
     (set (match_dup 2)
-@@ -8247,11 +8250,11 @@
+@@ -8247,11 +8269,11 @@
  
  (define_insn "movsf_hardfloat"
    [(set (match_operand:SF 0 "nonimmediate_operand"
@@ -1472,7 +1544,7 @@
  	  wa,        r,         j,          j,         f,         wa,
  	  r,         r,         *h,         0,         eP"))]
    "(register_operand (operands[0], SFmode)
-@@ -8565,11 +8568,11 @@
+@@ -8565,11 +8587,11 @@
  
  (define_insn "*mov<mode>_hardfloat32"
    [(set (match_operand:FMOVE64 0 "nonimmediate_operand"
@@ -1486,7 +1558,7 @@
                Z,          <f64_av>,   <f64_vsx>,  <zero_fp>,  <zero_fp>,
                r,          Y,          r,          eP"))]
    "! TARGET_POWERPC64 && TARGET_HARD_FLOAT
-@@ -8637,12 +8640,12 @@
+@@ -8637,12 +8659,12 @@
  
  (define_insn "*mov<mode>_hardfloat64"
    [(set (match_operand:FMOVE64 0 "nonimmediate_operand"
@@ -1501,7 +1573,7 @@
               Z,           <f64_av>,   <f64_vsx>,  <zero_fp>,  <zero_fp>,
               r,           YZ,         r,          r,          *h,
               0,           <f64_dm>,   r,          eP"))]
-@@ -9783,12 +9786,12 @@
+@@ -9783,12 +9805,12 @@
  
  (define_insn "*movdi_internal32"
    [(set (match_operand:DI 0 "nonimmediate_operand"
@@ -1516,7 +1588,7 @@
            IJKnF,     ^v,        $v,        wY,        Z,         ^wa,
            Oj,        wM,        OjwM,      Oj,        wM,        wS,
            wB"))]
-@@ -9874,7 +9877,7 @@
+@@ -9874,7 +9896,7 @@
    [(set (match_operand:DI 0 "nonimmediate_operand"
  	  "=YZ,        r,          r,
  	   r,          r,          r,          r,
@@ -1525,7 +1597,7 @@
  	   wY,         Z,          $v,         $v,         ^wa,
  	   wa,         wa,         v,          wa,         wa,
  	   v,          v,
-@@ -9883,7 +9886,7 @@
+@@ -9883,7 +9905,7 @@
  	(match_operand:DI 1 "input_operand"
  	  "r,          YZ,         r,
  	   I,          L,          eI,         nF,
@@ -1534,7 +1606,34 @@
  	   ^v,         $v,         wY,         Z,          ^wa,
  	   Oj,         wM,         OjwM,       Oj,         wM,
  	   wS,         wB,
-@@ -10468,7 +10471,7 @@
+@@ -10389,11 +10411,22 @@
+   "TARGET_UPDATE
+    && !(avoiding_indexed_address_p (HImode)
+ 	&& gpc_reg_operand (operands[2], Pmode))"
+-  "@
+-   lhaux %3,%0,%2
+-   lhau %3,%2(%0)"
++{
++  /* Xbox 360 SDK: -mno-lha (rs6000.opt).  */
++  if (TARGET_LHA)
++    return which_alternative ? "lhau %3,%2(%0)" : "lhaux %3,%0,%2";
++  return which_alternative ? "lhzu %3,%2(%0)\n\textsh %3,%3"
++			   : "lhzux %3,%0,%2\n\textsh %3,%3";
++}
+   [(set_attr "type" "load")
+-   (set_attr "sign_extend" "yes")
++   (set (attr "sign_extend")
++	(if_then_else (match_test "TARGET_LHA")
++		      (const_string "yes")
++		      (const_string "no")))
++   (set (attr "length")
++	(if_then_else (match_test "TARGET_LHA")
++		      (const_int 4)
++		      (const_int 8)))
+    (set_attr "update" "yes")
+    (set_attr "indexed" "yes,no")])
+ 
+@@ -10468,7 +10501,7 @@
  			  (match_operand:P 2 "reg_or_short_operand" "r,I"))))
     (set (match_operand:P 0 "gpc_reg_operand" "=b,b")
  	(plus:P (match_dup 1) (match_dup 2)))]
@@ -1543,7 +1642,7 @@
     && (!avoiding_indexed_address_p (<SFDF:MODE>mode)
         || !gpc_reg_operand (operands[2], Pmode))"
    "@
-@@ -10485,7 +10488,7 @@
+@@ -10485,7 +10518,7 @@
  	(match_operand:SFDF 3 "gpc_reg_operand" "d,d"))
     (set (match_operand:P 0 "gpc_reg_operand" "=b,b")
  	(plus:P (match_dup 1) (match_dup 2)))]
@@ -1576,6 +1675,19 @@
  ;; Current processor
  TargetVariable
  enum processor_type rs6000_cpu = PROCESSOR_PPC603
+@@ -238,6 +253,12 @@
+ Target Var(TARGET_AVOID_XFORM) Init(-1) Save
+ Avoid generation of indexed load/store instructions when possible.
+ 
++;; Xbox 360 SDK: off by default when tuning for the Cell, which runs lha as
++;; microcode (rs6000.cc).
++mlha
++Target Var(TARGET_LHA) Init(-1) Save
++Load a signed halfword with lha rather than with lhz and extsh.
++
+ msched-epilog
+ Target Undocumented Var(TARGET_SCHED_PROLOG) Init(1) Save
+ 
 --- a/gcc/config/rs6000/rs6000-protos.h
 +++ b/gcc/config/rs6000/rs6000-protos.h
 @@ -59,8 +59,12 @@
