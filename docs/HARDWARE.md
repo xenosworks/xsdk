@@ -5445,3 +5445,19 @@ folder on the same boot (logs: `results/2026-11-16-malloc-16/`: `xsdk_test.log` 
   small sizes, calloc's, mapped blocks and realloc's. Of the 22, 4 file checks failed on an exFAT drive, 16 network
   checks on a socket refused 10013 at boot, and 2 controller checks with no pad connected (0x48F). The map, realloc,
   memalign, calloc and fragmentation checks passed in both.
+## No lha, and multiplies at their cost (2026-12-08)
+
+The console's `lha` (load a halfword, sign-extended) is microcoded: about 21 cycles against `lhz`'s 2.4, and `mullw`
+takes 11.2 cycles, not pipelined, `mulli` 7.2, where an add or shift takes about 1.6 (FFmpeg-xenon's
+`xsdk/tests/hevcbench/micro.c`, on the devkit). GCC's cell costs gave `mullw` and `mulli` far less, so it turned shift
+and add sequences back into multiplies, and it loaded every signed `short` with `lha`. gcc-xsdk.patch (f448464):
+- **`-mlha`, off by default when tuning for the cell** (xsdk's spec): a signed halfword loads as `lhz` and `extsh`
+  (`*extendhi<mode>2`, and the update forms `lhzu`/`lhzux` in `*movhi_update3`). `-mlha` brings `lha` back.
+- **`mullw` costs 11 and `mulli` 7** in `ppccell_cost`, so a multiply by a constant becomes shifts and adds where
+  that's cheaper.
+- **What it changed:** FFmpeg-xenon's libavcodec went from 10,169 `lha` to none and from 14,790 `mulli` to 4,873;
+  `mullw`, mostly by variables, from 14,840 to 14,430 (libswscale: 1,151 `lha` to none, 305 `mulli` to 26). HEVC with
+  5 threads decoded 8-9% more frames a second on the devkit (480p 72.8 from 67.1, 720p 36.3 from 33.3, 1080p 17.1 from
+  15.7; FFmpeg-xenon `xsdk/results/2026-12-08-devkit/hevcbench-mc*.log`), one thread 5-6% more.
+- **Not done yet:** the toolchain built with it is `~/xsdk-gcc-new`, beside the one in use; xsdk_test,
+  vulkan4xenon_test and vkbench haven't run with it, nor has libxsdk been rebuilt with it.
