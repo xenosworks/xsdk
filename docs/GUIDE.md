@@ -658,3 +658,8 @@ and 2026-10-31:
 A port supplies what it needs of the last list itself, on the calls above, or leaves it out; one that supplied a call
 xsdk has since gained drops its own, or the link finds the name twice. Shared libraries don't exist: everything links
 into the one `.xex` (cmake/xsdk.cmake builds static libraries).
+
+The compiler avoids two slow instructions of the console's. A signed `short` loads with `lhz` (about 2.4 cycles) and
+`extsh`, not with `lha`, which is microcoded and takes about 21; `-mlha` brings `lha` back. A multiply by a constant
+becomes shifts and adds wherever they cost less than `mulli`, 7 cycles, or `mullw`, 11 and not pipelined
+(docs/HARDWARE.md, "No lha, and multiplies at their cost"). Assembly and objects built with another compiler keep theirs.

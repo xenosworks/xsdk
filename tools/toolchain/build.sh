@@ -125,4 +125,18 @@ grep -q "calling convention" mixed.log
 step "check: no float register load at memory not known to be aligned"
 printf '#include <string.h>\nfloat read_float(const unsigned char *p) { float f; memcpy(&f, p, 4); return f; }\n' >float.c
 "$TARGET-gcc" -O2 -mcheck-fpr-alignment -c float.c -o float.o
+# The console's lha is microcoded and its mullw and mulli slow (docs/HARDWARE.md, "No lha, and multiplies at their
+# cost"): a signed halfword loads as lhz and extsh unless -mlha asks for lha, and a multiply by 10 is shifts and adds.
+step "check: no lha, and no mulli for a multiply by 10"
+printf 'int load_short(const short *p) { return p[1]; }
+int times_ten(int x) { return x * 10; }
+' >half.c
+"$TARGET-gcc" -O2 -c half.c -o half.o
+"$TARGET-objdump" -d half.o >half.txt
+if grep -qwE 'lha|mulli' half.txt; then
+	echo "a signed halfword loaded with lha, or a multiply by 10 left as mulli" >&2
+	exit 1
+fi
+"$TARGET-gcc" -O2 -mlha -c half.c -o half_lha.o
+"$TARGET-objdump" -d half_lha.o | grep -qw lha
 step "done: $PREFIX/bin/$TARGET-gcc"

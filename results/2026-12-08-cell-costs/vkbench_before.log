@@ -1,0 +1,101 @@
+log: game:\default.log
+log: named after \Device\Harddisk0\Partition1\XSDK\vkbold\default.xex
+log: no net_log.txt beside the .xex, so not over the network
+vkbench: 11 scenes, each 60 warm-up and 600 measured frames, through xsdk then vulkan4xenon
+vkbench: a 1 ms sleep took 1993 us on average, from 1330 to 2037, over 100
+vkbench: writing 1 MB, fastest of 8: write-combined, 32-bit stores 298 us (3518 MB/s), memcpy 318 us (3297 MB/s); cached, 32-bit stores 694 us then dcbst 75 us (1363 MB/s)
+vkbench: copying 1024 KB from memory into write-combined memory, fastest of 8, memcpy: 701 us (1495 MB/s)
+vkbench: copying 256 KB from the cache into write-combined memory, fastest of 8, memcpy: 47 us (5577 MB/s)
+vkbench: copying 1024 KB from memory into write-combined memory, fastest of 8, VMX stores and dcbt 8 lines ahead: 709 us (1478 MB/s)
+vkbench: copying 1024 KB from memory into write-combined memory, fastest of 8, VMX stores and dcbt 16 lines ahead: 689 us (1521 MB/s)
+vkbench: copying 1024 KB from memory into write-combined memory, fastest of 8, VMX stores and dcbt 32 lines ahead: 790 us (1327 MB/s)
+vkbench: copying 1024 KB from memory into cached memory, fastest of 8, memcpy: 580 us (1807 MB/s)
+vkbench: copying 1024 KB from memory into cached memory, fastest of 8, VMX stores, dcbt and dcbz: 459 us (2284 MB/s)
+display: 1280x720 scaled to the 1920x1080 output
+display: the line counter reached 722 after 1629 us
+PASS: vkbench: xsdk: opened
+vkbench: xsdk draws_250: draw+submit 79 us (mean 79, p99 83): draw 74, submit 5; gpu 585 (p99 630); present 15355; frame 16000 (59.9 fps)
+vkbench: xsdk draws_250: a frame: 11547 dwords, 46.2 for each of 250; 6.4 kicks; 0.0 waits, 0 us waiting
+vkbench: xsdk draws_1000: draw+submit 291 us (mean 291, p99 295): draw 286, submit 5; gpu 660 (p99 703); present 15178; frame 16001 (60.0 fps)
+vkbench: xsdk draws_1000: a frame: 45326 dwords, 45.3 for each of 1000; 10.0 kicks; 0.0 waits, 0 us waiting
+vkbench: xsdk draws_4000: draw+submit 1140 us (mean 1140, p99 1149): draw 1135, submit 5; gpu 800 (p99 944); present 15010; frame 16999 (59.9 fps)
+vkbench: xsdk draws_4000: a frame: 180425 dwords, 45.1 for each of 4000; 27.0 kicks; 0.0 waits, 0 us waiting
+vkbench: xsdk states_250: draw+submit 124 us (mean 124, p99 126): draw 119, submit 5; gpu 555 (p99 635); present 15349; frame 16000 (59.9 fps)
+vkbench: xsdk states_250: a frame: 18188 dwords, 72.8 for each of 250; 7.0 kicks; 0.0 waits, 0 us waiting
+vkbench: xsdk states_1000: draw+submit 473 us (mean 473, p99 477): draw 468, submit 5; gpu 1038 (p99 1070); present 15461; frame 17000 (59.9 fps)
+vkbench: xsdk states_1000: a frame: 72046 dwords, 72.0 for each of 1000; 13.1 kicks; 0.0 waits, 0 us waiting
+vkbench: xsdk uniforms_1000: draw+submit 292 us (mean 292, p99 295): draw 287, submit 5; gpu 660 (p99 701); present 15178; frame 16001 (59.9 fps)
+vkbench: xsdk uniforms_1000: a frame: 45326 dwords, 45.3 for each of 1000; 10.0 kicks; 0.0 waits, 0 us waiting
+vkbench: xsdk stream_1000: draw+submit 32 us (mean 32, p99 34): draw 27, submit 5; gpu 760 (p99 761); present 15111; frame 16000 (59.9 fps)
+vkbench: xsdk stream_1000: a frame: 301 dwords, 0.3 for each of 1000; 3.0 kicks; 0.0 waits, 0 us waiting
+vkbench: xsdk stream_8000: draw+submit 534 us (mean 557, p99 664): draw 520, submit 14; gpu 4102 (p99 4111); present 9938; frame 16000 (60.0 fps)
+vkbench: xsdk stream_8000: a frame: 301 dwords, 0.0 for each of 8000; 3.0 kicks; 0.0 waits, 0 us waiting
+vkbench: xsdk fill_4: draw+submit 8 us (mean 8, p99 9): draw 3, submit 5; gpu 1350 (p99 1351); present 15642; frame 17000 (59.9 fps)
+vkbench: xsdk fill_4: a frame: 305 dwords, 76.4 for each of 4; 3.0 kicks; 0.0 waits, 0 us waiting
+vkbench: xsdk fill_16: draw+submit 9 us (mean 9, p99 10): draw 4, submit 5; gpu 4555 (p99 4560); present 11436; frame 16000 (59.9 fps)
+vkbench: xsdk fill_16: a frame: 365 dwords, 22.9 for each of 16; 3.0 kicks; 0.0 waits, 0 us waiting
+vkbench: xsdk instances_4000: draw+submit 86 us (mean 85, p99 91): draw 81, submit 5; gpu 945 (p99 987); present 15870; frame 17000 (59.9 fps)
+vkbench: xsdk instances_4000: a frame: 1869 dwords, 0.5 for each of 4000; 4.0 kicks; 0.0 waits, 0 us waiting
+PASS: vkbench: xsdk: every scene ran its 660 frames with no call failing
+display: 1280x720 scaled to the 1920x1080 output
+display: the line counter reached 722 after 12951 us
+vkbench: vulkan4xenon recording, fastest of 8 rounds of 4000: a draws_4000 draw: two pushes and an indexed draw, 211 ns each
+vkbench: vulkan4xenon recording, fastest of 8 rounds of 4000: vkCmdPushConstants of 64 bytes, 126 ns each
+vkbench: vulkan4xenon recording, fastest of 8 rounds of 4000: vkCmdPushConstants of 16 bytes, 84 ns each
+vkbench: vulkan4xenon recording, fastest of 8 rounds of 4000: vkCmdDrawIndexed, 15 ns each
+vkbench: vulkan4xenon recording, fastest of 8 rounds of 4000: vkCmdBindDescriptorSets with 2 dynamic offsets, 71 ns each
+vkbench: vulkan4xenon recording, fastest of 8 rounds of 4000: vkCmdBindPipeline, two pipelines in turn, 13 ns each
+PASS: vkbench: vulkan4xenon: opened
+vkbench: vulkan4xenon draws_250: draw+submit 216 us (mean 216, p99 224): draw 57, submit 159; gpu 542 (p99 586); present 15901; frame 16667 (59.9 fps)
+vkbench: vulkan4xenon draws_250: a frame: 6570 dwords, 26.3 for each of 250; 5.0 kicks; 0.0 waits, 0 us waiting
+vkbench: vulkan4xenon draws_1000: draw+submit 806 us (mean 807, p99 820): draw 221, submit 585; gpu 543 (p99 575); present 15291; frame 16667 (59.9 fps)
+vkbench: vulkan4xenon draws_1000: a frame: 25334 dwords, 25.3 for each of 1000; 8.0 kicks; 0.0 waits, 0 us waiting
+vkbench: vulkan4xenon draws_4000: draw+submit 3499 us (mean 3505, p99 3591): draw 1033, submit 2463; gpu 390 (p99 415); present 12504; frame 16667 (59.9 fps)
+vkbench: vulkan4xenon draws_4000: a frame: 100371 dwords, 25.1 for each of 4000; 17.0 kicks; 0.0 waits, 0 us waiting
+vkbench: vulkan4xenon states_250: draw+submit 317 us (mean 317, p99 325): draw 71, submit 246; gpu 495 (p99 563); present 15846; frame 16667 (59.9 fps)
+vkbench: vulkan4xenon states_250: a frame: 11132 dwords, 44.5 for each of 250; 6.0 kicks; 0.0 waits, 0 us waiting
+vkbench: vulkan4xenon states_1000: draw+submit 1218 us (mean 1219, p99 1248): draw 288, submit 930; gpu 761 (p99 780); present 14658; frame 16667 (59.9 fps)
+vkbench: vulkan4xenon states_1000: a frame: 43567 dwords, 43.6 for each of 1000; 10.0 kicks; 0.0 waits, 0 us waiting
+vkbench: vulkan4xenon uniforms_1000: draw+submit 640 us (mean 641, p99 654): draw 238, submit 402; gpu 623 (p99 659); present 15377; frame 16667 (59.9 fps)
+vkbench: vulkan4xenon uniforms_1000: a frame: 13301 dwords, 13.3 for each of 1000; 6.0 kicks; 0.0 waits, 0 us waiting
+vkbench: vulkan4xenon stream_1000: draw+submit 42 us (mean 42, p99 48): draw 27, submit 15; gpu 775 (p99 778); present 15746; frame 16667 (59.9 fps)
+vkbench: vulkan4xenon stream_1000: a frame: 301 dwords, 0.3 for each of 1000; 3.0 kicks; 0.0 waits, 0 us waiting
+vkbench: vulkan4xenon stream_8000: draw+submit 588 us (mean 604, p99 686): draw 520, submit 67; gpu 4119 (p99 4125); present 10543; frame 16667 (59.9 fps)
+vkbench: vulkan4xenon stream_8000: a frame: 301 dwords, 0.0 for each of 8000; 3.0 kicks; 0.0 waits, 0 us waiting
+vkbench: vulkan4xenon fill_4: draw+submit 17 us (mean 17, p99 19): draw 2, submit 15; gpu 1367 (p99 1369); present 15282; frame 16667 (59.9 fps)
+vkbench: vulkan4xenon fill_4: a frame: 316 dwords, 79.1 for each of 4; 3.0 kicks; 0.0 waits, 0 us waiting
+vkbench: vulkan4xenon fill_16: draw+submit 19 us (mean 19, p99 21): draw 2, submit 17; gpu 4575 (p99 4577); present 12072; frame 16667 (59.9 fps)
+vkbench: vulkan4xenon fill_16: a frame: 376 dwords, 23.5 for each of 16; 3.0 kicks; 0.0 waits, 0 us waiting
+vkbench: vulkan4xenon instances_4000: draw+submit 157 us (mean 157, p99 171): draw 66, submit 91; gpu 961 (p99 1005); present 15445; frame 16667 (59.9 fps)
+vkbench: vulkan4xenon instances_4000: a frame: 1879 dwords, 0.5 for each of 4000; 4.0 kicks; 0.0 waits, 0 us waiting
+PASS: vkbench: vulkan4xenon: every scene ran its 660 frames with no call failing
+vkbench: vulkan4xenon against xsdk, medians
+vkbench: draws_250: draw+submit 216 us against 79, 2.73x; gpu 542 us against 585, 0.93x; 0 of 2304 points differ
+PASS: vkbench: draws_250: both backends drew the same picture
+vkbench: draws_1000: draw+submit 806 us against 291, 2.77x; gpu 543 us against 660, 0.82x; 0 of 2304 points differ
+PASS: vkbench: draws_1000: both backends drew the same picture
+vkbench: draws_4000: draw+submit 3499 us against 1140, 3.07x; gpu 390 us against 800, 0.49x; 0 of 2304 points differ
+PASS: vkbench: draws_4000: both backends drew the same picture
+vkbench: states_250: draw+submit 317 us against 124, 2.56x; gpu 495 us against 555, 0.89x; 0 of 2304 points differ
+PASS: vkbench: states_250: both backends drew the same picture
+vkbench: states_1000: draw+submit 1218 us against 473, 2.58x; gpu 761 us against 1038, 0.73x; 0 of 2304 points differ
+PASS: vkbench: states_1000: both backends drew the same picture
+vkbench: uniforms_1000: draw+submit 640 us against 292, 2.19x; gpu 623 us against 660, 0.94x; 0 of 2304 points differ
+PASS: vkbench: uniforms_1000: both backends drew the same picture
+vkbench: stream_1000: draw+submit 42 us against 32, 1.31x; gpu 775 us against 760, 1.02x; 0 of 2304 points differ
+PASS: vkbench: stream_1000: both backends drew the same picture
+vkbench: stream_8000: draw+submit 588 us against 534, 1.10x; gpu 4119 us against 4102, 1.00x; 0 of 2304 points differ
+PASS: vkbench: stream_8000: both backends drew the same picture
+vkbench: fill_4: draw+submit 17 us against 8, 2.13x; gpu 1367 us against 1350, 1.01x; 0 of 2304 points differ
+PASS: vkbench: fill_4: both backends drew the same picture
+vkbench: fill_16: draw+submit 19 us against 9, 2.11x; gpu 4575 us against 4555, 1.00x; 0 of 2304 points differ
+PASS: vkbench: fill_16: both backends drew the same picture
+vkbench: instances_4000: draw+submit 157 us against 86, 1.83x; gpu 961 us against 945, 1.02x; 0 of 2304 points differ
+PASS: vkbench: instances_4000: both backends drew the same picture
+vkbench: scenes against the scene whose picture they draw, through each backend, medians
+vkbench: xsdk: instances_4000 against draws_4000: draw+submit 86 us against 1140, 0.08x; gpu 945 us against 800, 1.18x; 0 of 2304 points differ
+PASS: vkbench: xsdk: instances_4000 drew draws_4000's picture
+vkbench: vulkan4xenon: instances_4000 against draws_4000: draw+submit 157 us against 3499, 0.04x; gpu 961 us against 390, 2.46x; 0 of 2304 points differ
+PASS: vkbench: vulkan4xenon: instances_4000 drew draws_4000's picture
+tests: 17 passed, 0 failed
+exit: status 0
