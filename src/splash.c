@@ -289,11 +289,12 @@ bool xsdk_splash_hand_over(XsdkDisplayMode mode, uint32_t *width, uint32_t *heig
 	if (!splash.up || splash.handed_over)
 		return false;
 	// The fade goes on: nothing flips until the title's first frame, which waits for it (xsdk_splash_settle); so do the
-	// splash's frames, but for a letterboxed display, which xsdk_present_open describes to XAM as 1280x960 and the
-	// splash's frames aren't, and for a 1920x1080 one, described as that.
+	// splash's frames, so XAM's notifications go on showing while the title starts, at 1920x1080 too:
+	// xsdk_present_open tells XAM of the title's front buffers only once the frames stop. Not for a letterboxed
+	// display, which XAM is told of as 1280x960 with the bars, as the splash's frames aren't.
 	splash.handed_over = true;
 	xsdk_display_mode_size(mode, width, height);
-	if (xsdk_display_letterboxed() || *width != SPLASH_WIDTH || *height != SPLASH_HEIGHT)
+	if (xsdk_display_letterboxed())
 		splash.stop = true;
 	return true;
 }

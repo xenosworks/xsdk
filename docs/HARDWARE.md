@@ -5520,7 +5520,12 @@ output and the letterbox isn't forced. The scaler is then left off, as for any f
 says so through the size it returns.
 
 The splash runs at 1280x720 whatever the mode. `xsdk_present` opened at 1920x1080 changes the display's size with its
-first flip, as a flip of XAM's surface does, so the splash's own frames stop there (`xsdk_splash_hand_over`).
+first flip, as a flip of XAM's surface does. Until then the splash's own frames go on, so XAM's notifications ("Player1
+signed in") come and go over the splash while the title starts: XAM draws them by the display it was last told of, so
+`xsdk_present_open` tells it of the 1920x1080 front buffers only when the first frame begins, after the splash's frames
+have stopped. Told at the open, XAM drew into 1920x1080 surfaces the splash's frames couldn't show, and they were
+stopped at the open instead: a notification shown then stayed on screen until the title's first frame, more than ten
+seconds in a .NET app started with its JIT.
 
 On the devkit, at a 1080p output, Silverdash360 drew at 1920x1080 through vulkan4xenon's second display mode:
 

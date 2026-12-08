@@ -62,6 +62,8 @@ typedef struct {
 	bool open;
 	// The splash's logo shows until the first flip, and its buffers wait for one more vblank after that.
 	bool splash_held;
+	// Whether XAM has been told of the front buffers: not while the splash's frames go on, which it draws over.
+	bool described;
 	// Written by the title.
 	volatile uint32_t queued;
 	volatile uint32_t fences[QUEUE_SLOTS];
@@ -131,6 +133,12 @@ static uint32_t elapsed_us(const struct timespec *start)
 	return (uint32_t)((now.tv_sec - start->tv_sec) * MICROSECONDS_PER_SECOND + (now.tv_nsec - start->tv_nsec) / 1000);
 }
 
+static void describe_front(void)
+{
+	xsdk_display_describe(present.width, present.height);
+	present.described = true;
+}
+
 NTSTATUS xsdk_present_open(
 	XsdkDisplayMode mode, uint32_t buffer_count, uint32_t swap_interval, uint32_t *width, uint32_t *height)
 {
@@ -149,9 +157,11 @@ NTSTATUS xsdk_present_open(
 		.splash_held = splash_held,
 		// The splash's logo shows at 1280x720, so the first flip changes the scale, as after XAM's surface.
 		.showed_system = splash_held && (letterbox || *width != SPLASH_FRAME_WIDTH) };
-	// XAM is told of the whole front buffer, bars and all, as VdSwap hands it over.
 	present.sized = xsdk_display_plan(present.width, present.height, present.width, &present.own_size);
-	xsdk_display_describe(present.width, present.height);
+	// XAM is told of the whole front buffer, bars and all, as VdSwap hands it over; with the splash held, once its
+	// frames stop (xsdk_present_begin), as XAM draws its notifications over them by what it was told last.
+	if (!splash_held)
+		describe_front();
 	const uint32_t pixels = xsdk_gpu_resolve_bytes(present.width, present.height) / 4;
 	for (uint32_t i = 0; i < buffer_count; i++) {
 		present.buffers[i] = xsdk_gpu_alloc(pixels * 4);
@@ -200,6 +210,8 @@ NTSTATUS xsdk_present_begin(uint32_t *address, uint32_t timeout_ms)
 	// The logo may still be fading in; it has to be done showing its steps before the first frame flips.
 	if (present.splash_held && !present.flipped)
 		xsdk_splash_settle();
+	if (!present.described)
+		describe_front();
 	release_splash();
 	const uint32_t frame = present.queued;
 	const uint32_t needed = frame - present.buffer_count + 2;
