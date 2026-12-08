@@ -5459,5 +5459,6 @@ and add sequences back into multiplies, and it loaded every signed `short` with 
   `mullw`, mostly by variables, from 14,840 to 14,430 (libswscale: 1,151 `lha` to none, 305 `mulli` to 26). HEVC with
   5 threads decoded 8-9% more frames a second on the devkit (480p 72.8 from 67.1, 720p 36.3 from 33.3, 1080p 17.1 from
   15.7; FFmpeg-xenon `xsdk/results/2026-12-08-devkit/hevcbench-mc*.log`), one thread 5-6% more.
+- **Correct:** FFmpeg-xenon built with it passes its 52 HEVC decode checks bit-exact in Xenia (not yet on the console).
 - **Not done yet:** the toolchain built with it is `~/xsdk-gcc-new`, beside the one in use; xsdk_test,
   vulkan4xenon_test and vkbench haven't run with it, nor has libxsdk been rebuilt with it.
