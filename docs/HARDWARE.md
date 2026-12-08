@@ -5445,6 +5445,7 @@ folder on the same boot (logs: `results/2026-11-16-malloc-16/`: `xsdk_test.log` 
   small sizes, calloc's, mapped blocks and realloc's. Of the 22, 4 file checks failed on an exFAT drive, 16 network
   checks on a socket refused 10013 at boot, and 2 controller checks with no pad connected (0x48F). The map, realloc,
   memalign, calloc and fragmentation checks passed in both.
+
 ## No lha, and multiplies at their cost (2026-12-08)
 
 The console's `lha` (load a halfword, sign-extended) is microcoded: about 21 cycles against `lhz`'s 2.4, and `mullw`
@@ -5459,6 +5460,16 @@ and add sequences back into multiplies, and it loaded every signed `short` with 
   `mullw`, mostly by variables, from 14,840 to 14,430 (libswscale: 1,151 `lha` to none, 305 `mulli` to 26). HEVC with
   5 threads decoded 8-9% more frames a second on the devkit (480p 72.8 from 67.1, 720p 36.3 from 33.3, 1080p 17.1 from
   15.7; FFmpeg-xenon `xsdk/results/2026-12-08-devkit/hevcbench-mc*.log`), one thread 5-6% more.
-- **Correct:** FFmpeg-xenon built with it passes its 52 HEVC decode checks bit-exact in Xenia (not yet on the console).
-- **Not done yet:** the toolchain built with it is `~/xsdk-gcc-new`, beside the one in use; xsdk_test,
-  vulkan4xenon_test and vkbench haven't run with it, nor has libxsdk been rebuilt with it.
+- **Correct, on the console too:** on the devkit (2026-12-08), with libxsdk rebuilt on it, xsdk_test passed 702 of
+  702, its network checks against `tools/net_echo.py` among them; vulkan4xenon_test 570 of 570 and vkbench 17 of 17;
+  FFmpeg-xenon's 52 HEVC checks bit-exact, as in Xenia. Logs: `results/2026-12-08-cell-costs/`.
+  - vulkan4xenon ran at `cdaf2c1`: at `f7b55ad` its test harness and vkbench ask for one display mode, and on a 1080p
+    output, which now lists two, get `VK_INCOMPLETE`; the test then stops in `vkCmdBeginRenderPass` on a null
+    framebuffer with either toolchain (`vulkan4xenon_test_f7b55ad.log`).
+  - xsdk_test's link went from 67 `lha` to none and from 1,022 `mulli` to 50, vulkan4xenon_test's from 28 and 680 to
+    none and 1. vkbench's CPU time a frame, against the same sources built with the toolchain before it
+    (`vkbench_before.log`), stayed within 1% in 20 of its 22 scenes and took 1 and 2 us more in two of its shortest,
+    of 42 and 85 us: its paths hold few of either.
+- **The toolchain in use:** `~/xsdk-gcc` is now this one, built from gcc-xsdk.patch at `f448464`, with the one before
+  kept at `~/xsdk-gcc-cmpdi`. tools/toolchain/build.sh checks that a signed halfword doesn't load with `lha`, that a
+  multiply by 10 isn't a `mulli`, and that `-mlha` brings `lha` back.
