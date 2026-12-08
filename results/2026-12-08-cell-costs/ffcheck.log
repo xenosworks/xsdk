@@ -1,0 +1,64 @@
+log: game:\default.log
+log: named after \Device\Harddisk0\Partition1\XSDK\ffchecknewgcc\default.xex
+log: no net_log.txt beside the .xex, so not over the network
+ffcheck: FFmpeg n9.1-20-geef6e6a07a, CPU flags 0x1, 6 CPUs; verify 4, bench 0, repeat 1
+memory at start: 461 MB free
+PASS: hevc_480.mkv demuxes (0.01 s)
+PASS: hevc_480.mkv has the PC's decode of its 2 streams
+PASS: hevc_480.mkv video hevc 854x480 C/1t: 60 frames as the PC decodes them (threads: 1, none)
+PASS: hevc_480.mkv swscale yuv420p to bgra (C) as on the PC
+PASS: hevc_480.mkv video hevc 854x480 AV/1t: 60 frames as the PC decodes them (threads: 1, none)
+PASS: hevc_480.mkv swscale yuv420p to bgra (AltiVec) as on the PC
+PASS: hevc_480.mkv video hevc 854x480 C/6t: 60 frames as the PC decodes them (threads: 6, frame)
+PASS: hevc_480.mkv swscale yuv420p to bgra (C) as on the PC
+PASS: hevc_480.mkv video hevc 854x480 AV/6t: 60 frames as the PC decodes them (threads: 6, frame)
+PASS: hevc_480.mkv swscale yuv420p to bgra (AltiVec) as on the PC
+PASS: hevc_480.mkv audio ac3_fixed 48000 Hz 2 ch (C): bit-exact with the PC
+PASS: hevc_480.mkv audio ac3_fixed 48000 Hz 2 ch (AltiVec): bit-exact with the PC
+memory hevc_480.mkv: malloc peak 15.7 MB; kernel: peak 22 MB in use above the start, 1 MB now, 459 MB free
+PASS: hevc_720.mkv demuxes (0.01 s)
+PASS: hevc_720.mkv has the PC's decode of its 1 streams
+PASS: hevc_720.mkv video hevc 1280x720 C/1t: 60 frames as the PC decodes them (threads: 1, none)
+PASS: hevc_720.mkv swscale yuv420p to bgra (C) as on the PC
+PASS: hevc_720.mkv video hevc 1280x720 AV/1t: 60 frames as the PC decodes them (threads: 1, none)
+PASS: hevc_720.mkv swscale yuv420p to bgra (AltiVec) as on the PC
+PASS: hevc_720.mkv video hevc 1280x720 C/6t: 60 frames as the PC decodes them (threads: 6, frame)
+PASS: hevc_720.mkv swscale yuv420p to bgra (C) as on the PC
+PASS: hevc_720.mkv video hevc 1280x720 AV/6t: 60 frames as the PC decodes them (threads: 6, frame)
+PASS: hevc_720.mkv swscale yuv420p to bgra (AltiVec) as on the PC
+memory hevc_720.mkv: malloc peak 34.4 MB; kernel: peak 41 MB in use above the start, 1 MB now, 459 MB free
+PASS: hevc_1080.mkv demuxes (0.03 s)
+PASS: hevc_1080.mkv has the PC's decode of its 1 streams
+PASS: hevc_1080.mkv video hevc 1920x1080 C/1t: 60 frames as the PC decodes them (threads: 1, none)
+PASS: hevc_1080.mkv swscale yuv420p to bgra (C) as on the PC
+PASS: hevc_1080.mkv video hevc 1920x1080 AV/1t: 60 frames as the PC decodes them (threads: 1, none)
+PASS: hevc_1080.mkv swscale yuv420p to bgra (AltiVec) as on the PC
+PASS: hevc_1080.mkv video hevc 1920x1080 C/6t: 60 frames as the PC decodes them (threads: 6, frame)
+PASS: hevc_1080.mkv swscale yuv420p to bgra (C) as on the PC
+PASS: hevc_1080.mkv video hevc 1920x1080 AV/6t: 60 frames as the PC decodes them (threads: 6, frame)
+PASS: hevc_1080.mkv swscale yuv420p to bgra (AltiVec) as on the PC
+memory hevc_1080.mkv: malloc peak 75.6 MB; kernel: peak 82 MB in use above the start, 1 MB now, 459 MB free
+PASS: hevc_fade_480.mkv demuxes (0.00 s)
+PASS: hevc_fade_480.mkv has the PC's decode of its 1 streams
+PASS: hevc_fade_480.mkv video hevc 854x480 C/1t: 90 frames as the PC decodes them (threads: 1, none)
+PASS: hevc_fade_480.mkv swscale yuv420p to bgra (C) as on the PC
+PASS: hevc_fade_480.mkv video hevc 854x480 AV/1t: 90 frames as the PC decodes them (threads: 1, none)
+PASS: hevc_fade_480.mkv swscale yuv420p to bgra (AltiVec) as on the PC
+PASS: hevc_fade_480.mkv video hevc 854x480 C/6t: 90 frames as the PC decodes them (threads: 6, frame)
+PASS: hevc_fade_480.mkv swscale yuv420p to bgra (C) as on the PC
+PASS: hevc_fade_480.mkv video hevc 854x480 AV/6t: 90 frames as the PC decodes them (threads: 6, frame)
+PASS: hevc_fade_480.mkv swscale yuv420p to bgra (AltiVec) as on the PC
+memory hevc_fade_480.mkv: malloc peak 15.1 MB; kernel: peak 22 MB in use above the start, 1 MB now, 459 MB free
+PASS: hevc_small_360.mkv demuxes (0.00 s)
+PASS: hevc_small_360.mkv has the PC's decode of its 1 streams
+PASS: hevc_small_360.mkv video hevc 640x360 C/1t: 60 frames as the PC decodes them (threads: 1, none)
+PASS: hevc_small_360.mkv swscale yuv420p to bgra (C) as on the PC
+PASS: hevc_small_360.mkv video hevc 640x360 AV/1t: 60 frames as the PC decodes them (threads: 1, none)
+PASS: hevc_small_360.mkv swscale yuv420p to bgra (AltiVec) as on the PC
+PASS: hevc_small_360.mkv video hevc 640x360 C/6t: 60 frames as the PC decodes them (threads: 6, frame)
+PASS: hevc_small_360.mkv swscale yuv420p to bgra (C) as on the PC
+PASS: hevc_small_360.mkv video hevc 640x360 AV/6t: 60 frames as the PC decodes them (threads: 6, frame)
+PASS: hevc_small_360.mkv swscale yuv420p to bgra (AltiVec) as on the PC
+memory hevc_small_360.mkv: malloc peak 8.9 MB; kernel: peak 15 MB in use above the start, 1 MB now, 459 MB free
+checks: 52 passed, 0 failed
+exit: status 0
