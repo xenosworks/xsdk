@@ -439,6 +439,11 @@ static uint32_t level_rows(const XsdkTexture *texture, uint32_t level)
 	return xsdk_texture_blocks(level_size(texture->height, level), formats[texture->format].block_log2);
 }
 
+static uint32_t columns_of(const XsdkTexture *texture, uint32_t level)
+{
+	return xsdk_texture_blocks(level_size(texture->width, level), formats[texture->format].block_log2);
+}
+
 static inline void prefetch(const uint8_t *address)
 {
 	__asm__ volatile("dcbt 0, %0" : : "r"(address));
@@ -550,10 +555,12 @@ static __attribute__((noinline)) void put_tiles(volatile uint32_t *image, uint32
 	}
 }
 
-// Rows of a level's blocks in a face or slice, from first_row, copied in from data or out to it, row_bytes apart.
-static void copy_rows(const XsdkTexture *texture, uint32_t level, uint32_t slice, uint32_t first_row,
-	uint32_t row_count, uint8_t *data, uint32_t row_bytes, bool out)
+// Rows of a level's blocks in a face or slice, from first_row, column_count of each from first_column, copied in from
+// data or out to it, row_bytes apart, data holding the first block of the first row.
+static void copy_rows(const XsdkTexture *texture, uint32_t level, uint32_t slice, uint32_t first_column,
+	uint32_t column_count, uint32_t first_row, uint32_t row_count, uint8_t *data, uint32_t row_bytes, bool out)
 {
+	const uint32_t end = first_column + column_count;
 	assert(level < texture->levels && slice < texture->depth && first_row + row_count <= level_rows(texture, level));
 	const FormatInfo *const info = &formats[texture->format];
 	const TextureLayout layout = layout_of(texture);
@@ -563,21 +570,23 @@ static void copy_rows(const XsdkTexture *texture, uint32_t level, uint32_t slice
 	volatile uint32_t *const image = texture->texels + (place.offset_bytes + face * place.face_bytes) / WORD_BYTES;
 	const uint32_t block_bytes = 1u << info->block_bytes_log2;
 	const uint32_t columns = xsdk_texture_blocks(level_size(texture->width, level), info->block_log2);
-	// A run goes as whole words, read from or written to the rows as words, so they must be word-aligned; unaligned
-	// rows go a block at a time.
+	assert(end <= columns);
+	(void)columns;
+	// Within a run the blocks lie side by side in memory; they go as whole words, read from or written to the rows as
+	// words, so they must be word-aligned there too. Unaligned rows go a block at a time.
 	const bool aligned = ((uintptr_t)data | row_bytes) % WORD_BYTES == 0;
 	const uint32_t run = aligned ? run_blocks(texture, info, columns) : 1;
-	const uint32_t run_bytes = run * block_bytes;
 	// Uploads from aligned rows put whole tiles at once, from tiles_x; the blocks around them go in runs.
-	const uint32_t to_tile = (TILE_BLOCKS - place.x % TILE_BLOCKS) % TILE_BLOCKS;
-	const uint32_t tiles_x = texture->tiled && aligned && !out && to_tile < columns ? to_tile : columns;
-	const uint32_t tiles = (columns - tiles_x) / TILE_BLOCKS;
+	const uint32_t to_tile = (TILE_BLOCKS - (place.x + first_column) % TILE_BLOCKS) % TILE_BLOCKS;
+	const uint32_t tiles_x =
+		texture->tiled && aligned && !out && to_tile < column_count ? first_column + to_tile : end;
+	const uint32_t tiles = (end - tiles_x) / TILE_BLOCKS;
 	const uint32_t tile_bits =
 		tiles ? xsdk_tiled_tile_bits(texture->dimension == XSDK_TEXTURE_3D, info->block_bytes_log2) : 0;
 	for (uint32_t y = 0; y < row_count; y++) {
-		uint8_t *const row = data + y * row_bytes;
-		uint32_t x = 0;
-		while (x < columns) {
+		uint8_t *const row = data + y * row_bytes - first_column * block_bytes;
+		uint32_t x = first_column;
+		while (x < end) {
 			if (x == tiles_x && tiles) {
 				const uint32_t first = block_offset(texture, &place, place.x + x, place.y + first_row + y, slice);
 				put_tiles(image, first, tiles, row + x * block_bytes, tile_bits, info->block_bytes_log2);
@@ -585,12 +594,16 @@ static void copy_rows(const XsdkTexture *texture, uint32_t level, uint32_t slice
 				continue;
 			}
 			const uint32_t offset = block_offset(texture, &place, place.x + x, place.y + first_row + y, slice);
-			// A whole run, starting where the layout's runs start, of whole words: at a packed level's edges and
-			// across a linear row's last bytes, blocks go one at a time.
-			const bool whole = (place.x + x) % run == 0 && x + run <= columns && run_bytes % WORD_BYTES == 0 &&
-				offset % WORD_BYTES == 0;
-			move_run(image, offset, row + x * block_bytes, whole ? run_bytes : block_bytes, whole, out);
-			x += whole ? run : 1;
+			// The whole words from here to the run's end or the region's, if they start word-aligned both sides;
+			// else one block, which a block under a word merges into the word it shares, reading it back. At a packed
+			// level's edges, across a linear row's last bytes and at a region's unaligned edges, blocks go one at a
+			// time.
+			const uint32_t to_end = run - (place.x + x) % run < end - x ? run - (place.x + x) % run : end - x;
+			const uint32_t word_bytes = to_end * block_bytes / WORD_BYTES * WORD_BYTES;
+			const bool words = run > 1 && word_bytes && offset % WORD_BYTES == 0 &&
+				(uintptr_t)(row + x * block_bytes) % WORD_BYTES == 0;
+			move_run(image, offset, row + x * block_bytes, words ? word_bytes : block_bytes, words, out);
+			x += words ? word_bytes / block_bytes : 1;
 		}
 	}
 }
@@ -615,14 +628,23 @@ void xsdk_texture_download_rows(
 void xsdk_texture_upload_slice_rows(XsdkTexture *texture, uint32_t level, uint32_t slice, uint32_t first_row,
 	uint32_t row_count, const void *data, uint32_t row_bytes)
 {
-	copy_rows(texture, level, slice, first_row, row_count, (uint8_t *)(uintptr_t)data, row_bytes, false);
+	copy_rows(texture, level, slice, 0, columns_of(texture, level), first_row, row_count, (uint8_t *)(uintptr_t)data,
+		row_bytes, false);
+	__asm__ volatile("sync" ::: "memory");
+}
+
+void xsdk_texture_upload_slice_rect(XsdkTexture *texture, uint32_t level, uint32_t slice, uint32_t first_column,
+	uint32_t first_row, uint32_t column_count, uint32_t row_count, const void *data, uint32_t row_bytes)
+{
+	copy_rows(texture, level, slice, first_column, column_count, first_row, row_count, (uint8_t *)(uintptr_t)data,
+		row_bytes, false);
 	__asm__ volatile("sync" ::: "memory");
 }
 
 void xsdk_texture_download_slice_rows(const XsdkTexture *texture, uint32_t level, uint32_t slice, uint32_t first_row,
 	uint32_t row_count, void *data, uint32_t row_bytes)
 {
-	copy_rows(texture, level, slice, first_row, row_count, data, row_bytes, true);
+	copy_rows(texture, level, slice, 0, columns_of(texture, level), first_row, row_count, data, row_bytes, true);
 }
 
 // Where the GPU takes an XSDK_CHANNEL_* from, among the swizzle sources, given the format's own swizzle.

@@ -1427,6 +1427,10 @@ That title's eight render passes a frame, for 60 frames, ran on the xsdk additio
   - colour survived for the next pass, which drew over it without drawing it back.
 - **Byte-order resolves** (`xsdk_gpu_resolve_texture`): R8G8B8A8 without the red-blue swap and B8G8R8A8 with it. Read
   back from memory and sampled, red and blue were in place, within 2 per channel.
+- **Resolves into R8** (2026-12-09, devkit): copy dest format 8 stores an 8_8_8_8 target's red into a tiled R8
+  texture; rectangles resolved into one landed as red in their texels and no others (`tests/test_resolve_rect.c`).
+- **Rectangle uploads** (`xsdk_texture_upload_slice_rect`, 2026-12-09, devkit): part of each row, from aligned rows
+  and not, changed those blocks alone; 64 24x32 R8 regions into a tiled 512x512 texture took 718 us.
 - **Resolving the pitch:** a 200-wide texture resolved across its 224-texel pitch, and its column 199 held what was
   drawn there.
 - **Sampling straight after a resolve** into the same texture, in the same submission, as milestone 8 did, now for
