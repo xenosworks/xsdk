@@ -14,6 +14,7 @@
 #include "xsdk/kernel.h"
 #include "xsdk/log.h"
 #include "xsdk/present.h"
+#include "xsdk/splash.h"
 #include "xsdk/thread.h"
 
 enum {
@@ -40,6 +41,9 @@ void _exit(int status)
 {
 	// xsdk_on_terminate's routine is for an end from outside, and a registration left in place froze the console.
 	xsdk_terminate_close();
+	// A splash still up stops first: its thread would show a frame on the display closed under it (an assert), as a
+	// title that ended during the fade did.
+	xsdk_splash_end();
 	// The callback, the display and the GPU go back to XAM before the title ends (docs/HARDWARE.md).
 	xsdk_present_close();
 	xsdk_display_close();
