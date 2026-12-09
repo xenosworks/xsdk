@@ -467,6 +467,7 @@ console").
 | Call | Leaves set | Undone by | Threads |
 |---|---|---|---|
 | `xsdk_launch(path, data, size_bytes)` | nothing: ends the title as `exit` does, then starts the `.xex` at `path` with `size_bytes` of `data` as its launch data | | any |
+| `xsdk_launch_at_exit(path, data, size_bytes)` | the launch data, and the `.xex` at `path` to start when the title ends, however it does (`exit`, a return from `main`, a signal), in place of the dashboard; returns 0, or -1 as `xsdk_launch` | a later `xsdk_launch` or `xsdk_launch_at_exit` | any |
 | `xsdk_launch_data(buffer, size_bytes)` | the launch data the title started with, up to `size_bytes` of it, in `buffer`; returns its size, 0 for none | | any |
 
 - **It fails before anything ends:** `ENOENT` where there's no `.xex`, as XAM would end the title for a path to
