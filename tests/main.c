@@ -67,6 +67,7 @@ int main(int argc, char **argv)
 	test_audio();
 	test_gpu();
 	test_present();
+	test_splash();
 	test_triangle();
 	test_texture();
 	test_render();
