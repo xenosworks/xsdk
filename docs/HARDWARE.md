@@ -1431,6 +1431,9 @@ That title's eight render passes a frame, for 60 frames, ran on the xsdk additio
   texture; rectangles resolved into one landed as red in their texels and no others (`tests/test_resolve_rect.c`).
 - **Rectangle uploads** (`xsdk_texture_upload_slice_rect`, 2026-12-09, devkit): part of each row, from aligned rows
   and not, changed those blocks alone; 64 24x32 R8 regions into a tiled 512x512 texture took 718 us.
+  A 301x203 R8 mask from 301-byte rows, at column 3, took 376-378 us through an aligned row on the stack; a byte
+  at a time, each byte reading its word back from write-combined memory, frames of Silverdash's Blades with such masks
+  had taken 2 s, and with the stack row 45-120 ms.
 - **Resolving the pitch:** a 200-wide texture resolved across its 224-texel pitch, and its column 199 held what was
   drawn there.
 - **Sampling straight after a resolve** into the same texture, in the same submission, as milestone 8 did, now for

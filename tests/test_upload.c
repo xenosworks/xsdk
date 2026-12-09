@@ -308,7 +308,8 @@ static void check_rect_time(void)
 
 // A path mask, as Skia's software path renderer uploads it: rows of any length (301 bytes) into an approximately sized
 // R8 texture, from a column that isn't a multiple of 4. A block at a time, each byte read its word back from
-// write-combined memory: frames of Silverdash's Blades took 2 s on the devkit (2026-12-09).
+// write-combined memory: frames of Silverdash's Blades took 2 s on the devkit (2026-12-09). Through a row on the
+// stack it took 376-378 us there.
 static void check_mask_time(void)
 {
 	enum { MASK_WIDTH = 301, MASK_HEIGHT = 203 };
@@ -316,7 +317,7 @@ static void check_mask_time(void)
 	uint8_t *const mask = malloc(MASK_WIDTH * MASK_HEIGHT);
 	const NTSTATUS status = xsdk_texture_create(&texture, XSDK_FORMAT_R8, TIMED_SIZE, TIMED_SIZE, 1, true);
 	if (!mask || !NT_SUCCESS(status)) {
-		check("uploads: a 301x203 R8 mask from unaligned rows takes under 5000 us", false);
+		check("uploads: a 301x203 R8 mask from unaligned rows takes under 1000 us", false);
 		free(mask);
 		return;
 	}
@@ -326,7 +327,7 @@ static void check_mask_time(void)
 	xsdk_texture_upload_slice_rect(&texture, 0, 0, 3, 1, MASK_WIDTH, MASK_HEIGHT, mask, MASK_WIDTH);
 	const int64_t elapsed = now_us() - start;
 	xsdk_log_write("uploads: a 301x203 R8 mask from unaligned rows took %u us", (unsigned)elapsed);
-	check("uploads: a 301x203 R8 mask from unaligned rows takes under 5000 us", elapsed < 5000);
+	check("uploads: a 301x203 R8 mask from unaligned rows takes under 1000 us", elapsed < 1000);
 	free(mask);
 	xsdk_texture_free(&texture);
 }
