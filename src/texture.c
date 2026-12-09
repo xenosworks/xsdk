@@ -354,6 +354,9 @@ static uint32_t block_offset(
 	return (y * place->pitch_blocks + x) << bytes_log2;
 }
 
+// The row stage_rows copies unaligned rows through, on the stack.
+#define STAGE_BYTES 2048
+
 // Bytes within one 32-bit word, merged with what the word holds unless they fill it: reading the word back from
 // write-combined memory goes all the way to memory.
 static void put_bytes(volatile uint32_t *image, uint32_t offset, const uint8_t *bytes, uint32_t count)
@@ -555,6 +558,29 @@ static __attribute__((noinline)) void put_tiles(volatile uint32_t *image, uint32
 	}
 }
 
+static void copy_rows(const XsdkTexture *texture, uint32_t level, uint32_t slice, uint32_t first_column,
+	uint32_t column_count, uint32_t first_row, uint32_t row_count, uint8_t *data, uint32_t row_bytes, bool out);
+
+// Rows that don't line up with the image's words, each copied through a row of the stack's that does, a piece at a
+// time: block by block, each byte of a 1-byte format read its word back from write-combined memory, and Skia's masks,
+// rows of any length, took 2 s a frame on the devkit (2026-12-09). Now a piece reads back at most its two edge words.
+static void stage_rows(const XsdkTexture *texture, uint32_t level, uint32_t slice, uint32_t first_column,
+	uint32_t column_count, uint32_t first_row, uint32_t row_count, const uint8_t *data, uint32_t row_bytes)
+{
+	uint32_t stage[STAGE_BYTES / WORD_BYTES];
+	const uint32_t block_bytes = 1u << formats[texture->format].block_bytes_log2;
+	const uint32_t piece_blocks = (STAGE_BYTES - WORD_BYTES) / block_bytes;
+	for (uint32_t y = 0; y < row_count; y++) {
+		for (uint32_t done = 0; done < column_count; done += piece_blocks) {
+			const uint32_t x = first_column + done;
+			const uint32_t count = column_count - done < piece_blocks ? column_count - done : piece_blocks;
+			uint8_t *const at = (uint8_t *)stage + x * block_bytes % WORD_BYTES;
+			memcpy(at, data + y * row_bytes + done * block_bytes, count * block_bytes);
+			copy_rows(texture, level, slice, x, count, first_row + y, 1, at, 0, false);
+		}
+	}
+}
+
 // Rows of a level's blocks in a face or slice, from first_row, column_count of each from first_column, copied in from
 // data or out to it, row_bytes apart, data holding the first block of the first row.
 static void copy_rows(const XsdkTexture *texture, uint32_t level, uint32_t slice, uint32_t first_column,
@@ -573,8 +599,15 @@ static void copy_rows(const XsdkTexture *texture, uint32_t level, uint32_t slice
 	assert(end <= columns);
 	(void)columns;
 	// Within a run the blocks lie side by side in memory; they go as whole words, read from or written to the rows as
-	// words, so they must be word-aligned there too. Unaligned rows go a block at a time.
-	const bool aligned = ((uintptr_t)data | row_bytes) % WORD_BYTES == 0;
+	// words, so they must line up with the image's words there too: data at the first block's place in its word.
+	// Uploads from rows that don't go through a word-aligned row of their own (stage_rows); downloads from them go a
+	// block at a time.
+	const uint32_t lead = first_column * block_bytes % WORD_BYTES;
+	const bool aligned = (((uintptr_t)data - lead) | row_bytes) % WORD_BYTES == 0;
+	if (!aligned && !out && block_bytes < STAGE_BYTES) {
+		stage_rows(texture, level, slice, first_column, column_count, first_row, row_count, data, row_bytes);
+		return;
+	}
 	const uint32_t run = aligned ? run_blocks(texture, info, columns) : 1;
 	// Uploads from aligned rows put whole tiles at once, from tiles_x; the blocks around them go in runs.
 	const uint32_t to_tile = (TILE_BLOCKS - (place.x + first_column) % TILE_BLOCKS) % TILE_BLOCKS;
