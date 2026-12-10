@@ -286,6 +286,13 @@ static void kick(void)
 	ring_stats.kicks++;
 }
 
+// A thread that ends draws no more: a close after it, as xsdk_splash_show's after its fade thread, is an ordinary one.
+void xsdk_gpu_thread_end(void)
+{
+	if (kicker && kicker == thread_stack_base())
+		kicker = 0;
+}
+
 static uint64_t now_us(void)
 {
 	struct timespec now;
@@ -417,6 +424,12 @@ uint32_t xsdk_gpu_address(volatile const uint32_t *memory)
 
 NTSTATUS xsdk_gpu_open(void)
 {
+	// Closed from another thread while a thread that drew was still running: the engines are down and the memory is
+	// that thread's still, so there's no opening it again.
+	if (kicks_stopped) {
+		xsdk_log_write("gpu: closed from another thread while the GPU's thread ran; it can't be opened again");
+		return STATUS_UNSUCCESSFUL;
+	}
 	if (ring) {
 		opens++;
 		return STATUS_SUCCESS;
