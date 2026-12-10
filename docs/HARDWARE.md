@@ -5525,5 +5525,10 @@ status, and after the title's end XAM timed out in `VdBlockUntilGUIIdle` (once a
   The ring, the stream and their memory stay: the GPU's thread may still be writing packets into them, which go
   nowhere, and the title's end frees the memory. A later close returns at once.
 - **On the devkit**, the title that hung ended with `exit: status 134` (the abort), and later with status 3 from the
-  runtime's own handler for the full pool, on its UI thread and on a worker thread; titles that end normally (on the
-  thread that draws) still end with status 0, run after run.
+  runtime's own handler for the full pool, on its UI thread and on a worker thread. Its normal ends take this path
+  too, as its main thread exits while its render thread is still up: they still end with status 0, with a display
+  and without, run after run, and the next title starts as before.
+- **A thread that ends** forgets itself as the one that kicked (in pthread's thread end, before a join returns), so
+  that `xsdk_splash_show`'s close on its caller after the fade thread drew is the ordinary one; and an open after a
+  close from another thread fails (with a log line) instead of counting an open of a GPU that's shut down.
+  splash_check passes with it on the devkit (12 of 12).
