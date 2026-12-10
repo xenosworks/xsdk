@@ -37,13 +37,15 @@ out once it returns, and at exit, as one left in place froze the console as the 
 | Call | Leaves set | Undone by | Threads |
 |---|---|---|---|
 | `xsdk_splash_show(ms)` | nothing: fades the logo in, holds it `ms` from the start, lets the GPU and the display go | itself | one, before `xsdk_gpu_open` |
-| `xsdk_gpu_open()` | the GPU taken from XAM's D3D device, its ring and xsdk's set-up | `xsdk_gpu_close`, or exit | drawing |
-| `xsdk_splash_begin()` | the logo up on a 1280x720 display, the GPU open | `xsdk_splash_end`, or `xsdk_present_open` taking the display over, the logo staying until its first frame | drawing |
+| `xsdk_gpu_open()` | the GPU taken from XAM's D3D device, its ring and xsdk's set-up; opened again while open, only one more open to close | `xsdk_gpu_close` for each open, `xsdk_gpu_close_all`, or exit | drawing |
+| `xsdk_splash_set_image(pixels, w, h)` | the title's own image, up to 1280x720, for the next begin in place of the logo; NULL for the logo | itself, with NULL | one, before `xsdk_splash_begin` |
+| `xsdk_splash_begin()` | the logo, or the title's image, up on a 1280x720 display, the GPU open first (before it, the boot animation draws over the splash); a second begin leaves it as it is. It returns at once: the half-second fade runs on hardware thread 3, and the first frame (`xsdk_present_begin`) waits for it. After the fade, that thread hands the splash to `VdSwap` every frame while the title has released the GPU, so XAM's notifications show over it; begin releases it | `xsdk_splash_end`, or `xsdk_present_open` taking the display over, the logo staying until its first frame | drawing |
 | `xsdk_present_open(mode, buffers, interval, &w, &h)` | the display at `w` by `h`, 1280x720 in `XSDK_DISPLAY_720P`, scaled to the output; 2 to 4 front buffers, 1280x960 on a 4:3 screen, the frame on rows 128 to 847 between black bars; frames paced to vblank, each shown `interval` vblanks | `xsdk_present_close`, or exit | drawing |
+| `xsdk_gpu_release()` | while the splash is up, the GPU lent to the splash's frames: the title's GPU work is at a boundary, and XAM's drawing in those frames may change any GPU state; nothing without the splash | the title's next GPU call, which waits out a frame under way | drawing |
 | `xsdk_present_begin(&address, ms)` | the GPU address to resolve the next frame into, once its buffer is off screen; 128 rows into the buffer where letterboxed | `xsdk_present_end` | drawing |
 | `xsdk_present_end()` | the frame queued, shown at a vblank once the GPU has finished it | | drawing |
 | `xsdk_present_close()` | nothing: waits for the queued frames, closes the display, frees the buffers | | drawing |
-| `xsdk_gpu_close()` | nothing: the registers xsdk changed written back, the GPU XAM's again | | drawing |
+| `xsdk_gpu_close()` | nothing: the registers xsdk changed written back, the GPU XAM's again; on a thread other than the one that last kicked the GPU (an abort's exit), the GPU stops after what was kicked, nothing written to the ring and nothing freed | | drawing |
 
 The frame loop, as samples/hello runs it:
 

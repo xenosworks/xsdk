@@ -5445,3 +5445,90 @@ folder on the same boot (logs: `results/2026-11-16-malloc-16/`: `xsdk_test.log` 
   small sizes, calloc's, mapped blocks and realloc's. Of the 22, 4 file checks failed on an exFAT drive, 16 network
   checks on a socket refused 10013 at boot, and 2 controller checks with no pad connected (0x48F). The map, realloc,
   memalign, calloc and fragmentation checks passed in both.
+
+## A splash shown before the GPU opens stays behind the boot animation (2026-12-06)
+
+dotnet-runtime-xenon's host (a .NET app's title, drawing through vulkan4xenon) showed the app's own splash image as its
+first step, before vulkan4xenon's `vkCreateDevice` opened the GPU. That broke `xsdk_splash_begin`'s rule that the GPU
+be open; this is what breaking it does. The devkit was rebooted and the title started at once, while the console's
+boot animation still played. XBDM's `screenshot` was taken every 1.4 s, and the user watched the TV (logs and the
+screenshots' mean bytes: `results/2026-12-06-splash-before-gpu-open/`).
+
+- **The boot animation stayed on screen** (run 3). The splash showed for a moment, then the boot animation's last frame
+  came back, and stayed until the app's first frame 15 s later. Every screenshot showed it, as the user did.
+- **It took the display back at once.** Read straight after the splash was shown, `D1GRPH_PRIMARY_SURFACE_ADDRESS`
+  already held another address, 0x1FC59000. It held that until `xsdk_gpu_open`.
+- **`xsdk_gpu_open` stops it** (run 4). The splash shown again once the GPU was open stayed up until the first present,
+  about 14 s later.
+- **With the GPU opened first, the splash holds** (run 5). The title opened the GPU, then showed the splash, and
+  vulkan4xenon's open became a second one (`xsdk_gpu_open` counts opens). The splash was the first screenshot and the
+  only one until the app's first frame. `D1GRPH_PRIMARY_SURFACE_ADDRESS` read the splash's buffer throughout.
+- **XBDM's screenshot shows what's on screen.** It reports a 1280x720 tiled 8888 front buffer (format 0x98280186), and it
+  showed the boot animation, then the splash, then the app, as the user saw them.
+
+## A title's own splash image (2026-12-06)
+
+`xsdk_test` on the devkit, with `tests/test_splash.c` (log: `results/2026-12-06-splash-image/xsdk_test.log`): 671
+checks passed and 3 failed, the 3 network checks with no `net_host.txt` beside the title.
+
+- **A 640x360 image faded in and stayed up.** `xsdk_splash_begin` took at least the half second of the fade, and
+  `D1GRPH_PRIMARY_SURFACE_ADDRESS` then read a new buffer; `xsdk_splash_end` put back the address from before.
+- **A second begin kept it,** the display reading the same buffer.
+- **The GPU's opens count:** a second open and its close left the GPU running, its clock going on, and
+  `xsdk_gpu_close_all` closed both, the next open's set-up restarting the clock.
+- **On the TV, a 1280x720 image faded in as the logo does.** That was dotnet-runtime-xenon's host showing an app's
+  splash with the GPU open first, then the app's frames replacing it. The user watched it.
+
+## XAM's notifications over the splash (2026-12-07)
+
+A notification queued while the splash was up ("Player1 signed in", or `XNotifyQueueUI`) didn't show until the
+title's first frame: XAM draws its notifications only in a frame the title hands `VdSwap`, and the splash showed its
+buffer on the display without one. The splash's thread now goes on after the fade, handing the splash's buffer to
+`VdSwap` every 20 ms while the title has released the GPU (`xsdk_gpu_release`). The GPU's ring and xsdk's state are
+the title's thread's, so the lending works by the inline window: released, it stays closed, the title's next packet
+goes through `xsdk_gpu_reserve`, and that takes the GPU back, waiting for a frame the splash's thread is swapping
+under a lock. `xsdk_gpu_execute`, `record_begin`, `rectangle` and the last close take it back too. XAM's commands may
+change any of the GPU's state, so a release says nothing the title set is to carry over, and once XAM has drawn, the
+title's thread forgets xsdk's caches of what's set (shaders, target, hierarchical depth, clip control).
+
+`tests/splash_check.c` on the devkit (RGLoader, kernel 17559; logs in `results/2026-12-07-splash-notifications/`):
+7 of 7 passed.
+
+- **Released, the splash swapped about 200 frames in 6 s, XAM's commands in every one,** after an
+  `XNotifyQueueUI` (xam ordinal 0x290, type 14, any user, priority 2): `VdGetSystemCommandBuffer` gave 411 to 4,215
+  dwords of commands a frame from its three buffers in turn. The user saw the notification over the splash on the TV.
+- **XAM drew none of it into a surface the title shows.** Unlike the Guide, `VdSwap` gave back the title's own buffer:
+  word 2 of the system command buffer was 0 in every frame. XBDM's `screenshot` of the front buffer showed the logo
+  alone throughout, its mean bytes the same in all 15, while the TV showed the notification over it: XAM shows it
+  apart from the front buffer (the display's overlay is the likely place; not read).
+- **Held by the title, nothing went through:** after the title's own fence, 0 swaps in 6 s, and a notification queued
+  then waited.
+- **Released again, it showed:** 198 swaps, XAM drawing in each.
+
+`xsdk_test`'s `test_splash` checks the same lending without a notification (frames while released, none after the
+title's fence, frames again after a release): passed on the devkit, `results/2026-12-07-splash-notifications/xsdk_test.log`
+(the other failures there are the network checks, run without the PC's echo server and the insecure sockets flag, and
+the controller's, with no controller on).
+
+## An exit on another thread while the GPU's thread draws (2026-12-10)
+
+An AOT title of the Xbox 360 ADK aborted on a JIT thread (the runtime's code pool full) while its render thread was
+drawing. `_exit`'s `xsdk_gpu_close_all` wrote its fence into the ring on the aborting thread, while the render thread
+was between `xsdk_gpu_reserve` and its kick (XBDM's stacks: the aborting thread in `xsdk_gpu_fence` from `_exit`, the
+render thread in `ring_reserve` from `vkQueueSubmit`). The ring's API is one thread's: a reservation is filled later,
+so the two threads' packets interleaved, the GPU never went idle, and the console hung: the exit never logged its
+status, and after the title's end XAM timed out in `VdBlockUntilGUIIdle` (once an assertion in the kernel instead).
+
+- **`kick` records its thread**, by the stack base in the processor control region (`r13`, offset 0x70).
+- **A close on another thread writes nothing.** It stops further kicks, waits up to 1 s for the command processor's
+  read pointer (`CP_RB_RPTR`, register 0x1C4) to reach the last write pointer kicked, and calls `VdShutdownEngines`.
+  The ring, the stream and their memory stay: the GPU's thread may still be writing packets into them, which go
+  nowhere, and the title's end frees the memory. A later close returns at once.
+- **On the devkit**, the title that hung ended with `exit: status 134` (the abort), and later with status 3 from the
+  runtime's own handler for the full pool, on its UI thread and on a worker thread. Its normal ends take this path
+  too, as its main thread exits while its render thread is still up: they still end with status 0, with a display
+  and without, run after run, and the next title starts as before.
+- **A thread that ends** forgets itself as the one that kicked (in pthread's thread end, before a join returns), so
+  that `xsdk_splash_show`'s close on its caller after the fade thread drew is the ordinary one; and an open after a
+  close from another thread fails (with a log line) instead of counting an open of a GPU that's shut down.
+  splash_check passes with it on the devkit (12 of 12).
