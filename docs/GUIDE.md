@@ -45,7 +45,7 @@ out once it returns, and at exit, as one left in place froze the console as the 
 | `xsdk_present_begin(&address, ms)` | the GPU address to resolve the next frame into, once its buffer is off screen; 128 rows into the buffer where letterboxed | `xsdk_present_end` | drawing |
 | `xsdk_present_end()` | the frame queued, shown at a vblank once the GPU has finished it | | drawing |
 | `xsdk_present_close()` | nothing: waits for the queued frames, closes the display, frees the buffers | | drawing |
-| `xsdk_gpu_close()` | nothing: the registers xsdk changed written back, the GPU XAM's again | | drawing |
+| `xsdk_gpu_close()` | nothing: the registers xsdk changed written back, the GPU XAM's again; on a thread other than the one that last kicked the GPU (an abort's exit), the GPU stops after what was kicked, nothing written to the ring and nothing freed | | drawing |
 
 The frame loop, as samples/hello runs it:
 

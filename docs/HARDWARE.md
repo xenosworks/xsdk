@@ -5509,3 +5509,21 @@ title's thread forgets xsdk's caches of what's set (shaders, target, hierarchica
 title's fence, frames again after a release): passed on the devkit, `results/2026-12-07-splash-notifications/xsdk_test.log`
 (the other failures there are the network checks, run without the PC's echo server and the insecure sockets flag, and
 the controller's, with no controller on).
+
+## An exit on another thread while the GPU's thread draws (2026-12-10)
+
+An AOT title of the Xbox 360 ADK aborted on a JIT thread (the runtime's code pool full) while its render thread was
+drawing. `_exit`'s `xsdk_gpu_close_all` wrote its fence into the ring on the aborting thread, while the render thread
+was between `xsdk_gpu_reserve` and its kick (XBDM's stacks: the aborting thread in `xsdk_gpu_fence` from `_exit`, the
+render thread in `ring_reserve` from `vkQueueSubmit`). The ring's API is one thread's: a reservation is filled later,
+so the two threads' packets interleaved, the GPU never went idle, and the console hung: the exit never logged its
+status, and after the title's end XAM timed out in `VdBlockUntilGUIIdle` (once an assertion in the kernel instead).
+
+- **`kick` records its thread**, by the stack base in the processor control region (`r13`, offset 0x70).
+- **A close on another thread writes nothing.** It stops further kicks, waits up to 1 s for the command processor's
+  read pointer (`CP_RB_RPTR`, register 0x1C4) to reach the last write pointer kicked, and calls `VdShutdownEngines`.
+  The ring, the stream and their memory stay: the GPU's thread may still be writing packets into them, which go
+  nowhere, and the title's end frees the memory. A later close returns at once.
+- **On the devkit**, the title that hung ended with `exit: status 134` (the abort), and later with status 3 from the
+  runtime's own handler for the full pool, on its UI thread and on a worker thread; titles that end normally (on the
+  thread that draws) still end with status 0, run after run.
