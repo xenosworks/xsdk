@@ -25,6 +25,8 @@ enum {
 	// What D3D passes first (xenia:src/xenia/kernel/xboxkrnl/xboxkrnl_video.cc:196).
 	ENGINES_FLAGS = 0x4F810000,
 	CLOSE_TIMEOUT_MS = 1000,
+	// The running thread's stack base in the processor control region (exit.c).
+	KPCR_STACK_BASE = 0x70,
 	SET_UP_TIMEOUT_MS = 1000,
 	// A NOP with one dword after it, the smallest packet that can fill the end of the ring.
 	FILLER_DWORDS = 2,
@@ -104,6 +106,12 @@ static uint32_t opens;
 static volatile uint32_t *writeback;
 static uint32_t writeback_physical;
 static uint32_t write_index;
+// The thread that last kicked the ring, by its stack's base (the processor control region's, as exit.c reads it),
+// and whether kicks have stopped: a close on another thread, as when a thread's abort ends the title while the
+// title's GPU thread is between a reservation and its kick, drains what was kicked and writes nothing more
+// (xsdk_gpu_close).
+static volatile uint32_t kicker;
+static volatile bool kicks_stopped;
 static uint32_t last_fence;
 static XsdkGpuStats ring_stats;
 
@@ -259,11 +267,22 @@ static uint32_t free_dwords(void)
 	return (writeback[RPTR_OFFSET / 4] - write_index - 1) & (RING_DWORDS - 1);
 }
 
+// The current thread's stack base, which tells threads apart for the price of a load.
+static uint32_t thread_stack_base(void)
+{
+	const uint8_t *pcr;
+	__asm__ volatile("mr %0, 13" : "=r"(pcr));
+	return *(const volatile uint32_t *)(pcr + KPCR_STACK_BASE);
+}
+
 static void kick(void)
 {
+	if (kicks_stopped)
+		return;
 	// Drain the write-combined stores before the GPU reads them (libxenon:drivers/xenos/xe.c:97-106).
 	__asm__ volatile("sync" ::: "memory");
 	gpu_registers[CP_RB_WPTR] = write_index;
+	kicker = thread_stack_base();
 	ring_stats.kicks++;
 }
 
@@ -419,6 +438,8 @@ NTSTATUS xsdk_gpu_open(void)
 	writeback[SYSTEM_FENCE_OFFSET / 4] = 0;
 	write_index = 0;
 	last_fence = 0;
+	kicker = 0;
+	kicks_stopped = false;
 	stream_physical = MmGetPhysicalAddress((const void *)stream);
 	stream_write = 0;
 	segment_start = 0;
@@ -453,6 +474,31 @@ NTSTATUS xsdk_gpu_open(void)
 	return status;
 }
 
+// A close on a thread other than the GPU's: that thread may be anywhere in its packets, a reservation made and not
+// yet kicked, or kicked and still writing more, so a fence written here could land among its packets and the GPU run
+// what it hasn't finished writing; the console then hung, the GPU never idle after the title's end, as when an
+// abort on a JIT thread ended an app mid-frame. Here kicks stop, so the ring holds only packets kicked whole, and
+// the close waits for the command processor to read up to the last of them, then shuts the engines down. The memory
+// stays: the other thread may still be reading the read pointer's write-back, and the title's end frees it.
+static NTSTATUS close_from_other_thread(void)
+{
+	kicks_stopped = true;
+	// A kick that read kicks_stopped before it was set ends within its few instructions.
+	(void)xsdk_thread_sleep(1);
+	const uint32_t kicked = gpu_registers[CP_RB_WPTR];
+	for (uint32_t waited_ms = 0; gpu_registers[CP_RB_RPTR] != kicked; waited_ms++) {
+		if (waited_ms == CLOSE_TIMEOUT_MS) {
+			xsdk_log_write("gpu: the GPU didn't finish what was kicked (read 0x%X of 0x%X); keeping it",
+				(unsigned)gpu_registers[CP_RB_RPTR], (unsigned)kicked);
+			return STATUS_IO_TIMEOUT;
+		}
+		(void)xsdk_thread_sleep(1);
+	}
+	VdSetSystemCommandBufferGpuIdentifierAddress(NULL);
+	VdShutdownEngines();
+	return STATUS_SUCCESS;
+}
+
 NTSTATUS xsdk_gpu_close(void)
 {
 	if (!ring)
@@ -460,6 +506,14 @@ NTSTATUS xsdk_gpu_close(void)
 	if (opens > 1) {
 		opens--;
 		return STATUS_SUCCESS;
+	}
+	// Closed already from another thread: the GPU's thread may still be writing packets, which go nowhere.
+	if (kicks_stopped)
+		return STATUS_SUCCESS;
+	// The state stays as it is, so that the GPU's thread carries on into memory the GPU no longer reads.
+	if (kicker && kicker != thread_stack_base()) {
+		opens = 0;
+		return close_from_other_thread();
 	}
 	claim();
 	opens = 0;

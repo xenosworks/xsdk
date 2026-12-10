@@ -12,6 +12,7 @@ enum {
 	UNKNOWN_0081 = 0x0081,
 	UNKNOWN_0082 = 0x0082,
 	// Named by Xenia (xenia:src/xenia/gpu/graphics_system.cc:211).
+	CP_RB_RPTR = 0x01C4,
 	CP_RB_WPTR = 0x01C5,
 	// The performance counters' control, and the counter that keeps the GPU's clock
 	// (xenia:src/xenia/gpu/register_table.inc:45-52; docs/HARDWARE.md, "A clock the GPU and the CPU both read").
