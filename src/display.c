@@ -159,12 +159,39 @@ static void plan_values(uint32_t width, uint32_t height, uint32_t *values)
 
 // The front buffer a scaling mode gives on the output planned: 1920x1080 for the 1080p mode on a 1920x1080 widescreen
 // output, not letterboxed; 1280x720 otherwise.
-static void size_for(XsdkDisplayMode mode, uint32_t *width, uint32_t *height)
+static void size_on(XsdkDisplayMode mode, bool letterbox, uint32_t width_out, uint32_t height_out, uint32_t *width,
+	uint32_t *height)
 {
-	const bool full = mode == XSDK_DISPLAY_1080P && !letterboxed && output_width == WIDTH_1080P &&
-		output_height == HEIGHT_1080P;
+	const bool full = mode == XSDK_DISPLAY_1080P && !letterbox && width_out == WIDTH_1080P && height_out == HEIGHT_1080P;
 	*width = full ? WIDTH_1080P : WIDTH_720P;
 	*height = full ? HEIGHT_1080P : HEIGHT_720P;
+}
+
+static void size_for(XsdkDisplayMode mode, uint32_t *width, uint32_t *height)
+{
+	size_on(mode, letterboxed, output_width, output_height, width, height);
+}
+
+// Whether the SDK scales its front buffer to this output; otherwise the kernel's mode.
+static bool scales_to(const VIDEO_MODE *video)
+{
+	return !video->is_interlaced && video->display_width && video->display_height;
+}
+
+void xsdk_display_planned_size(XsdkDisplayMode mode, uint32_t *width, uint32_t *height)
+{
+	const uint32_t viewport = gpu_registers[AVIVO_D1MODE_VIEWPORT_SIZE];
+	VIDEO_MODE video;
+	VdQueryVideoMode(&video);
+	if (!viewport) {
+		*width = *height = 0;
+	} else if (mode == XSDK_DISPLAY_KERNEL || !scales_to(&video)) {
+		*width = viewport >> 16;
+		*height = viewport & 0xFFFF;
+	} else {
+		size_on(mode, !video.is_widescreen || letterbox_forced, video.display_width, video.display_height, width,
+			height);
+	}
 }
 
 void xsdk_display_mode_size(XsdkDisplayMode mode, uint32_t *width, uint32_t *height)
@@ -178,7 +205,7 @@ static bool plan_scaler(XsdkDisplayMode mode)
 {
 	VIDEO_MODE video;
 	VdQueryVideoMode(&video);
-	if (video.is_interlaced || !video.display_width || !video.display_height) {
+	if (!scales_to(&video)) {
 		xsdk_log_write("display: the output is %ux%u, interlaced %u, which 1280x720 isn't tried on; the kernel's mode",
 			(unsigned)video.display_width, (unsigned)video.display_height, (unsigned)video.is_interlaced);
 		return false;
