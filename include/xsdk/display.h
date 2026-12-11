@@ -18,10 +18,20 @@ typedef enum {
 	XSDK_DISPLAY_720P,
 	// The kernel's own front buffer and scaling, 640x480 on the console tested.
 	XSDK_DISPLAY_KERNEL,
+	// 1920x1080 shown 1:1 where the output is 1920x1080, progressive and widescreen (and the letterbox isn't forced),
+	// so nothing is scaled; elsewhere the 720p mode. The size comes back from the open, as with the others.
+	XSDK_DISPLAY_1080P,
 } XsdkDisplayMode;
 
 // Takes the display and returns the front buffer's size; STATUS_NOT_SUPPORTED where there is none, as in Xenia.
 NTSTATUS xsdk_display_open(XsdkDisplayMode mode, uint32_t *width, uint32_t *height);
+// The front buffer size xsdk_display_open would give for the mode now, without taking the display: for a swapchain
+// made to the size the open will give. The kernel's size where the output is interlaced; 0 by 0 without a display.
+void xsdk_display_planned_size(XsdkDisplayMode mode, uint32_t *width, uint32_t *height);
+
+// Whether the kernel's mode is another than when the display opened: a title set one of its own since
+// (VdSetDisplayModeOverride, then VdSetDisplayMode). The display then opens again for it.
+bool xsdk_display_mode_changed(void);
 // A test hook: has xsdk_present letterbox 1280x720 from the next open on any screen, as on a 4:3 one; on a
 // widescreen screen the picture shows squashed.
 void xsdk_display_force_letterbox(bool force);

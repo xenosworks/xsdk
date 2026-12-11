@@ -5445,3 +5445,146 @@ folder on the same boot (logs: `results/2026-11-16-malloc-16/`: `xsdk_test.log` 
   small sizes, calloc's, mapped blocks and realloc's. Of the 22, 4 file checks failed on an exFAT drive, 16 network
   checks on a socket refused 10013 at boot, and 2 controller checks with no pad connected (0x48F). The map, realloc,
   memalign, calloc and fragmentation checks passed in both.
+
+## A splash shown before the GPU opens stays behind the boot animation (2026-12-06)
+
+dotnet-runtime-xenon's host (a .NET app's title, drawing through vulkan4xenon) showed the app's own splash image as its
+first step, before vulkan4xenon's `vkCreateDevice` opened the GPU. That broke `xsdk_splash_begin`'s rule that the GPU
+be open; this is what breaking it does. The devkit was rebooted and the title started at once, while the console's
+boot animation still played. XBDM's `screenshot` was taken every 1.4 s, and the user watched the TV (logs and the
+screenshots' mean bytes: `results/2026-12-06-splash-before-gpu-open/`).
+
+- **The boot animation stayed on screen** (run 3). The splash showed for a moment, then the boot animation's last frame
+  came back, and stayed until the app's first frame 15 s later. Every screenshot showed it, as the user did.
+- **It took the display back at once.** Read straight after the splash was shown, `D1GRPH_PRIMARY_SURFACE_ADDRESS`
+  already held another address, 0x1FC59000. It held that until `xsdk_gpu_open`.
+- **`xsdk_gpu_open` stops it** (run 4). The splash shown again once the GPU was open stayed up until the first present,
+  about 14 s later.
+- **With the GPU opened first, the splash holds** (run 5). The title opened the GPU, then showed the splash, and
+  vulkan4xenon's open became a second one (`xsdk_gpu_open` counts opens). The splash was the first screenshot and the
+  only one until the app's first frame. `D1GRPH_PRIMARY_SURFACE_ADDRESS` read the splash's buffer throughout.
+- **XBDM's screenshot shows what's on screen.** It reports a 1280x720 tiled 8888 front buffer (format 0x98280186), and it
+  showed the boot animation, then the splash, then the app, as the user saw them.
+
+## A title's own splash image (2026-12-06)
+
+`xsdk_test` on the devkit, with `tests/test_splash.c` (log: `results/2026-12-06-splash-image/xsdk_test.log`): 671
+checks passed and 3 failed, the 3 network checks with no `net_host.txt` beside the title.
+
+- **A 640x360 image faded in and stayed up.** `xsdk_splash_begin` took at least the half second of the fade, and
+  `D1GRPH_PRIMARY_SURFACE_ADDRESS` then read a new buffer; `xsdk_splash_end` put back the address from before.
+- **A second begin kept it,** the display reading the same buffer.
+- **The GPU's opens count:** a second open and its close left the GPU running, its clock going on, and
+  `xsdk_gpu_close_all` closed both, the next open's set-up restarting the clock.
+- **On the TV, a 1280x720 image faded in as the logo does.** That was dotnet-runtime-xenon's host showing an app's
+  splash with the GPU open first, then the app's frames replacing it. The user watched it.
+
+## XAM's notifications over the splash (2026-12-07)
+
+A notification queued while the splash was up ("Player1 signed in", or `XNotifyQueueUI`) didn't show until the
+title's first frame: XAM draws its notifications only in a frame the title hands `VdSwap`, and the splash showed its
+buffer on the display without one. The splash's thread now goes on after the fade, handing the splash's buffer to
+`VdSwap` every 20 ms while the title has released the GPU (`xsdk_gpu_release`). The GPU's ring and xsdk's state are
+the title's thread's, so the lending works by the inline window: released, it stays closed, the title's next packet
+goes through `xsdk_gpu_reserve`, and that takes the GPU back, waiting for a frame the splash's thread is swapping
+under a lock. `xsdk_gpu_execute`, `record_begin`, `rectangle` and the last close take it back too. XAM's commands may
+change any of the GPU's state, so a release says nothing the title set is to carry over, and once XAM has drawn, the
+title's thread forgets xsdk's caches of what's set (shaders, target, hierarchical depth, clip control).
+
+`tests/splash_check.c` on the devkit (RGLoader, kernel 17559; logs in `results/2026-12-07-splash-notifications/`):
+7 of 7 passed.
+
+- **Released, the splash swapped about 200 frames in 6 s, XAM's commands in every one,** after an
+  `XNotifyQueueUI` (xam ordinal 0x290, type 14, any user, priority 2): `VdGetSystemCommandBuffer` gave 411 to 4,215
+  dwords of commands a frame from its three buffers in turn. The user saw the notification over the splash on the TV.
+- **XAM drew none of it into a surface the title shows.** Unlike the Guide, `VdSwap` gave back the title's own buffer:
+  word 2 of the system command buffer was 0 in every frame. XBDM's `screenshot` of the front buffer showed the logo
+  alone throughout, its mean bytes the same in all 15, while the TV showed the notification over it: XAM shows it
+  apart from the front buffer (the display's overlay is the likely place; not read).
+- **Held by the title, nothing went through:** after the title's own fence, 0 swaps in 6 s, and a notification queued
+  then waited.
+- **Released again, it showed:** 198 swaps, XAM drawing in each.
+
+`xsdk_test`'s `test_splash` checks the same lending without a notification (frames while released, none after the
+title's fence, frames again after a release): passed on the devkit, `results/2026-12-07-splash-notifications/xsdk_test.log`
+(the other failures there are the network checks, run without the PC's echo server and the insecure sockets flag, and
+the controller's, with no controller on).
+
+## A 1920x1080 front buffer shown 1:1 (2026-12-07)
+
+On a 1080p TV the console's output is 1920x1080, and a 1280x720 front buffer goes through the 2-tap scaler to get
+there: text drawn at 720p comes out soft beside the dashboard's, which draws at 1080p. `XSDK_DISPLAY_1080P` asks
+`xsdk_display_open` for a 1920x1080 front buffer where `VdQueryVideoMode` reports a 1920x1080, progressive, widescreen
+output and the letterbox isn't forced. The scaler is then left off, as for any front buffer the size of the output
+(`plan_values`), and the buffer is scanned out pixel for pixel. Anywhere else the open falls back to the 720p mode and
+says so through the size it returns.
+
+The splash runs at 1280x720 whatever the mode. `xsdk_present` opened at 1920x1080 changes the display's size with its
+first flip, as a flip of XAM's surface does. Until then the splash's own frames go on, so XAM's notifications ("Player1
+signed in") come and go over the splash while the title starts: XAM draws them by the display it was last told of, so
+`xsdk_present_open` tells it of the 1920x1080 front buffers only when the first frame begins, after the splash's frames
+have stopped. Told at the open, XAM drew into 1920x1080 surfaces the splash's frames couldn't show, and they were
+stopped at the open instead: a notification shown then stayed on screen until the title's first frame, more than ten
+seconds in a .NET app started with its JIT.
+
+On the devkit, at a 1080p output, Silverdash360 drew at 1920x1080 through vulkan4xenon's second display mode:
+
+- The first frame came at the same time as at 720p (18.9 s from the kernel's start, against 19.1 s before).
+- Scrolling the hub's first row, Skia's render took 14.3 and 9.0 ms a frame right and left, against 10.8 and 7.0 ms
+  at 720p; the median frame 28 and 17 ms, against 20 and 17 ms. A 1920x1080 front buffer is 2.25 times the pixels,
+  and a pass over it with a depth buffer no longer fits in eDRAM at once (vulkan4xenon tiles it).
+- Three 1920x1080 front buffers take 24.9 MB, against 11.1 MB at 1280x720.
+- Read back from the GPU, its text matched the dashboard's own at 1080p for sharpness; the 720p frame, scaled by the
+  console, was visibly softer.
+
+## The kernel's front buffer on standard-definition outputs (2026-12-11)
+
+The devkit on a composite and S-Video cable (AV pack 7), its mode set as a dashboard sets one, with
+`VdSetDisplayModeOverride` and then `VdSetDisplayMode(0)`, and the title started again. Display registers read in the
+running title; the kernel's mode from `VdQueryVideoMode`.
+
+- **`VdEnumerateVideoModes` lists 640x480 and 720x480 interlaced at 59.94 Hz and 640x576 and 720x576 interlaced at
+  50 Hz** on this cable; the kernel refuses an override for any other mode, 480p, 720p, 1080i and VGA's among them.
+- **The front buffer is the viewport, 0x6534 (`AVIVO_D1MODE_VIEWPORT_SIZE`):** 640x480, 704x480 for 720x480, 640x576
+  and 704x576 for 720x576. 0x6110's pitch and 0x6138's height follow it. The scaler is on (0x6590 = 1) with a vertical
+  ratio of 1.0 except at 640x480 after a start alone, which kept 1.333 (0x01555540 in 0x65C4).
+- **`VdSetDisplayMode(0)` takes the override into use.** Without it a title started again keeps the old viewport: an
+  override of 720x480 still gave 640x480. With it the viewport became 704x480 before the next start. `VdQueryVideoMode`
+  then reported 640x480 interlaced again: the kernel forgets the override as the title ends (below, "The output
+  keeps a title's mode").
+- **Widescreen and 4:3 give the same front buffer;** the kernel doesn't letterbox, so a title places its frame itself.
+- **vulkan4xenon's display on it:** its first mode takes `xsdk_display_planned_size`'s size, and an app drawing at
+  1280x720 into a texture of its own then draws that onto the swapchain image, across it when widescreen and in a 4:3
+  band otherwise. The front buffer, read back over XBDM, shows the frame whole in all four modes, 4:3 and widescreen (six of the eight pairs tried).
+- **The Guide still doesn't show there** (TODO.md), and the vulkan4xenon test title draws at a fixed 1280x720, so its
+  presenting tests can't pass on these outputs.
+
+## The output keeps a title's mode (2026-12-11)
+
+The devkit on HDMI (AV pack 8), its display listing 1080p at 60 and 50 Hz, 720p at 59.94 and 50 Hz, 576p at 50 Hz,
+480p, 640x480, 1024x768 and 1280x1024; the kernel takes an override for exactly those. Read from the debug kernel
+2.0.17489.0 with its symbols, and XAM's with its own, then checked on the devkit.
+
+- **`VdQueryVideoMode` doesn't read the output:** it works the mode out from the settings and the override now
+  (`VdpQueryVideoMode`, `VdpGetPreferredVideoModeIndex`). `VdQueryRealVideoMode` is the same without the substitution
+  of the driver's internal resolutions.
+- **The kernel forgets a title's override as it ends** (`VdpTerminateNotification` calls
+  `VdSetDisplayModeOverride(0, …)`) and leaves the output as it is. A D3D title sets it again as its device starts:
+  XAM's `D3D::VideoModeInitialize` calls `VdSetDisplayMode(0x40000000 | …)`. xsdk didn't, so after a title that set
+  576p at 50 Hz the next found the output there, 864x625 in the CRTC's totals, while `VdQueryVideoMode` said 1080p at
+  60 Hz. Its splash and display opened for 1080p, scaled 1280x720 up to 1080 lines on a 576-line output, and no
+  vblank came: nothing flipped and the title hung on its splash, the splash's top left corner on the screen.
+  xsdk now calls `VdSetDisplayMode` once a title before the display is first read (src/display.c, `take_kernel_mode`).
+  Its 0x40000000 flag sets bit 0 of 0x1E4E; xsdk keeps that bit as it finds it.
+- **On HDMI, the settings give only 60 Hz modes.** `VdpGetPreferredVideoModeIndex` reads the HDMI resolution
+  (setting 0x13, width high and height low, negative for progressive 1080) only where the output is HDMI's, and asks
+  for 60 Hz there; the cable's alternate timing (setting 0x2B, two bits a cable) picks among timings of that size and
+  rate. 1080p50, 720p50 and 576p50 are a title's override alone, for as long as it runs.
+- **XAM learns of a mode change from the kernel's graphics notifications** (`VdCallGraphicsNotificationRoutines`; its
+  `UIThreadVdCallback` copies the 0x58-byte display information and sets `g_fDisplayModeChanged`), and its render
+  worker then calls `D3DDevice_OnVideoModeChange` and sets its scaler up again.
+- **A title that sets a mode of its own while xsdk's splash shows** (a dashboard putting back a 50 Hz mode at its
+  start, say) gets a display opened anew for it: the splash isn't handed over (src/splash.c).
+- With these, Silverdash360 showed its frame whole in all nine modes, 576p50, 720p50 and 1080p50 too, and after a cold
+  start back into 576p50 (its own saved mode, set again before its display opens).
+
