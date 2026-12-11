@@ -5550,11 +5550,41 @@ running title; the kernel's mode from `VdQueryVideoMode`.
   ratio of 1.0 except at 640x480 after a start alone, which kept 1.333 (0x01555540 in 0x65C4).
 - **`VdSetDisplayMode(0)` takes the override into use.** Without it a title started again keeps the old viewport: an
   override of 720x480 still gave 640x480. With it the viewport became 704x480 before the next start. `VdQueryVideoMode`
-  goes on reporting 640x480 interlaced either way, the display's mode as the console started.
+  then reported 640x480 interlaced again: the kernel forgets the override as the title ends (below, "The output
+  keeps a title's mode").
 - **Widescreen and 4:3 give the same front buffer;** the kernel doesn't letterbox, so a title places its frame itself.
 - **vulkan4xenon's display on it:** its first mode takes `xsdk_display_planned_size`'s size, and an app drawing at
   1280x720 into a texture of its own then draws that onto the swapchain image, across it when widescreen and in a 4:3
   band otherwise. The front buffer, read back over XBDM, shows the frame whole in all four modes, 4:3 and widescreen (six of the eight pairs tried).
 - **The Guide still doesn't show there** (TODO.md), and the vulkan4xenon test title draws at a fixed 1280x720, so its
   presenting tests can't pass on these outputs.
+
+## The output keeps a title's mode (2026-12-11)
+
+The devkit on HDMI (AV pack 8), its display listing 1080p at 60 and 50 Hz, 720p at 59.94 and 50 Hz, 576p at 50 Hz,
+480p, 640x480, 1024x768 and 1280x1024; the kernel takes an override for exactly those. Read from the debug kernel
+2.0.17489.0 with its symbols, and XAM's with its own, then checked on the devkit.
+
+- **`VdQueryVideoMode` doesn't read the output:** it works the mode out from the settings and the override now
+  (`VdpQueryVideoMode`, `VdpGetPreferredVideoModeIndex`). `VdQueryRealVideoMode` is the same without the substitution
+  of the driver's internal resolutions.
+- **The kernel forgets a title's override as it ends** (`VdpTerminateNotification` calls
+  `VdSetDisplayModeOverride(0, …)`) and leaves the output as it is. A D3D title sets it again as its device starts:
+  XAM's `D3D::VideoModeInitialize` calls `VdSetDisplayMode(0x40000000 | …)`. xsdk didn't, so after a title that set
+  576p at 50 Hz the next found the output there, 864x625 in the CRTC's totals, while `VdQueryVideoMode` said 1080p at
+  60 Hz. Its splash and display opened for 1080p, scaled 1280x720 up to 1080 lines on a 576-line output, and no
+  vblank came: nothing flipped and the title hung on its splash, the splash's top left corner on the screen.
+  xsdk now calls `VdSetDisplayMode` once a title before the display is first read (src/display.c, `take_kernel_mode`).
+  Its 0x40000000 flag sets bit 0 of 0x1E4E; xsdk keeps that bit as it finds it.
+- **On HDMI, the settings give only 60 Hz modes.** `VdpGetPreferredVideoModeIndex` reads the HDMI resolution
+  (setting 0x13, width high and height low, negative for progressive 1080) only where the output is HDMI's, and asks
+  for 60 Hz there; the cable's alternate timing (setting 0x2B, two bits a cable) picks among timings of that size and
+  rate. 1080p50, 720p50 and 576p50 are a title's override alone, for as long as it runs.
+- **XAM learns of a mode change from the kernel's graphics notifications** (`VdCallGraphicsNotificationRoutines`; its
+  `UIThreadVdCallback` copies the 0x58-byte display information and sets `g_fDisplayModeChanged`), and its render
+  worker then calls `D3DDevice_OnVideoModeChange` and sets its scaler up again.
+- **A title that sets a mode of its own while xsdk's splash shows** (a dashboard putting back a 50 Hz mode at its
+  start, say) gets a display opened anew for it: the splash isn't handed over (src/splash.c).
+- With these, Silverdash360 showed its frame whole in all nine modes, 576p50, 720p50 and 1080p50 too, and after a cold
+  start back into 576p50 (its own saved mode, set again before its display opens).
 
