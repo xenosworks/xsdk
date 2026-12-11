@@ -5536,3 +5536,25 @@ On the devkit, at a 1080p output, Silverdash360 drew at 1920x1080 through vulkan
 - Three 1920x1080 front buffers take 24.9 MB, against 11.1 MB at 1280x720.
 - Read back from the GPU, its text matched the dashboard's own at 1080p for sharpness; the 720p frame, scaled by the
   console, was visibly softer.
+
+## The kernel's front buffer on standard-definition outputs (2026-12-11)
+
+The devkit on a composite and S-Video cable (AV pack 7), its mode set as a dashboard sets one, with
+`VdSetDisplayModeOverride` and then `VdSetDisplayMode(0)`, and the title started again. Display registers read in the
+running title; the kernel's mode from `VdQueryVideoMode`.
+
+- **`VdEnumerateVideoModes` lists 640x480 and 720x480 interlaced at 59.94 Hz and 640x576 and 720x576 interlaced at
+  50 Hz** on this cable; the kernel refuses an override for any other mode, 480p, 720p, 1080i and VGA's among them.
+- **The front buffer is the viewport, 0x6534 (`AVIVO_D1MODE_VIEWPORT_SIZE`):** 640x480, 704x480 for 720x480, 640x576
+  and 704x576 for 720x576. 0x6110's pitch and 0x6138's height follow it. The scaler is on (0x6590 = 1) with a vertical
+  ratio of 1.0 except at 640x480 after a start alone, which kept 1.333 (0x01555540 in 0x65C4).
+- **`VdSetDisplayMode(0)` takes the override into use.** Without it a title started again keeps the old viewport: an
+  override of 720x480 still gave 640x480. With it the viewport became 704x480 before the next start. `VdQueryVideoMode`
+  goes on reporting 640x480 interlaced either way, the display's mode as the console started.
+- **Widescreen and 4:3 give the same front buffer;** the kernel doesn't letterbox, so a title places its frame itself.
+- **vulkan4xenon's display on it:** its first mode takes `xsdk_display_planned_size`'s size, and an app drawing at
+  1280x720 into a texture of its own then draws that onto the swapchain image, across it when widescreen and in a 4:3
+  band otherwise. The front buffer, read back over XBDM, shows the frame whole in all four modes, 4:3 and widescreen (six of the eight pairs tried).
+- **The Guide still doesn't show there** (TODO.md), and the vulkan4xenon test title draws at a fixed 1280x720, so its
+  presenting tests can't pass on these outputs.
+

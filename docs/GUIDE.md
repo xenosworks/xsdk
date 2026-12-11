@@ -55,8 +55,9 @@ The frame loop, as samples/hello runs it:
 4. `xsdk_present_end`.
 
 `xsdk_present_begin` fails, `0xC00000B5`, when no buffer comes off screen in time: the GPU has hung, as it does on a
-broken command (docs/PITFALLS.md). `XSDK_DISPLAY_720P` gives 1280x720, but the kernel's 640x480 on an interlaced
-output, so a title draws at the size `xsdk_present_open` returns. While the Guide is open, XAM draws each frame under it
+broken command (docs/PITFALLS.md). `XSDK_DISPLAY_720P` gives 1280x720, but the kernel's front buffer on an interlaced
+output (640x480 at 480i), so a title draws at the size `xsdk_present_open` returns; `xsdk_display_planned_size` gives
+that size before the display opens. While the Guide is open, XAM draws each frame under it
 by itself, `xsdk_present_stats`'s `system_frames` counting them, and keeps Back from the title (docs/HARDWARE.md, "The
 Guide, milestone 37"). `xsdk_present_stats` and `xsdk_gpu_stats` count flips, missed vblanks and the ring's waits, to
 measure a title by. `display.h` is the display without the pacing, for a title that shows buffers itself.
