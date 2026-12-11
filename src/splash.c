@@ -292,6 +292,12 @@ bool xsdk_splash_hand_over(XsdkDisplayMode mode, uint32_t *width, uint32_t *heig
 	// splash's frames, so XAM's notifications go on showing while the title starts, at 1920x1080 too:
 	// xsdk_present_open tells XAM of the title's front buffers only once the frames stop. Not for a letterboxed
 	// display, which XAM is told of as 1280x960 with the bars, as the splash's frames aren't.
+	// A title that set a mode of its own while the splash showed gets a display of its own in it.
+	if (xsdk_display_mode_changed()) {
+		xsdk_log_write("splash: the mode changed since it opened; the title's display opens for the new one");
+		xsdk_splash_end();
+		return false;
+	}
 	splash.handed_over = true;
 	xsdk_display_mode_size(mode, width, height);
 	if (xsdk_display_letterboxed())

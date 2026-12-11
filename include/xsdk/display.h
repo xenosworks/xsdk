@@ -28,6 +28,10 @@ NTSTATUS xsdk_display_open(XsdkDisplayMode mode, uint32_t *width, uint32_t *heig
 // The front buffer size xsdk_display_open would give for the mode now, without taking the display: for a swapchain
 // made to the size the open will give. The kernel's size where the output is interlaced; 0 by 0 without a display.
 void xsdk_display_planned_size(XsdkDisplayMode mode, uint32_t *width, uint32_t *height);
+
+// Whether the kernel's mode is another than when the display opened: a title set one of its own since
+// (VdSetDisplayModeOverride, then VdSetDisplayMode). The display then opens again for it.
+bool xsdk_display_mode_changed(void);
 // A test hook: has xsdk_present letterbox 1280x720 from the next open on any screen, as on a 4:3 one; on a
 // widescreen screen the picture shows squashed.
 void xsdk_display_force_letterbox(bool force);

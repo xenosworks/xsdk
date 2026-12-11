@@ -40,6 +40,8 @@ enum {
 	AVIVO_D1SCL_UPDATE = 0x1973,
 	// The viewport's width over 4, less one (libxenon:drivers/xenos/xenos.c:390, 397).
 	UNKNOWN_197A = 0x197A,
+	// Bit 0 follows VdSetDisplayMode's 0x40000000 flag (VdSetDisplayMode; debug kernel 2.0.17489.0, 0x800f77c4).
+	UNKNOWN_1E4E = 0x1E4E,
 };
 
 enum {
@@ -94,6 +96,10 @@ static const uint32_t scaler_registers[SCALER_REGISTERS] = { AVIVO_D1SCL_SCALER_
 	UNKNOWN_1972 };
 
 static bool is_open;
+// Whether this title has had the kernel set the output to its mode (take_kernel_mode).
+static bool mode_taken;
+// The kernel's mode as the display last opened, for xsdk_display_mode_changed.
+static VIDEO_MODE opened_mode;
 static uint32_t mode_width;
 static uint32_t mode_height;
 static Surface old_surface;
@@ -178,8 +184,45 @@ static bool scales_to(const VIDEO_MODE *video)
 	return !video->is_interlaced && video->display_width && video->display_height;
 }
 
+// The kernel works out its mode from the settings and a title's mode override, and forgets the override when a title
+// ends; it leaves the output in the mode it was set to, for the next title to set again. D3D's device does at its start
+// (VdSetDisplayMode, as XAM's VideoModeInitialize calls it). Without that, a title after one that set a mode of its own
+// (576p at 50 Hz on HDMI, say) found the output there and the kernel reporting 1080p at 60 Hz, opened its display for
+// that, and no vblank came (docs/HARDWARE.md, "The output keeps a title's mode"). Once a title, before the display is
+// first read; 0x40000000 as the output has it now, which D3D sets and xsdk's displays have run without.
+static void take_kernel_mode(void)
+{
+	if (mode_taken || !gpu_registers[AVIVO_D1MODE_VIEWPORT_SIZE])
+		return;
+	mode_taken = true;
+	const uint32_t flags = gpu_registers[UNKNOWN_1E4E] & 1 ? 0x40000000 : 0;
+	const uint32_t viewport = gpu_registers[AVIVO_D1MODE_VIEWPORT_SIZE];
+	const uint32_t result = VdSetDisplayMode(flags);
+	if (gpu_registers[AVIVO_D1MODE_VIEWPORT_SIZE] != viewport)
+		xsdk_log_write("display: the output was in another mode (viewport %ux%u), now the kernel's (%ux%u); 0x%08X",
+			(unsigned)(viewport >> 16), (unsigned)(viewport & 0xFFFF),
+			(unsigned)(gpu_registers[AVIVO_D1MODE_VIEWPORT_SIZE] >> 16),
+			(unsigned)(gpu_registers[AVIVO_D1MODE_VIEWPORT_SIZE] & 0xFFFF), (unsigned)result);
+}
+
+static bool same_mode(const VIDEO_MODE *a, const VIDEO_MODE *b)
+{
+	return a->display_width == b->display_width && a->display_height == b->display_height &&
+		a->is_interlaced == b->is_interlaced && a->is_widescreen == b->is_widescreen &&
+		a->refresh_rate == b->refresh_rate;
+}
+
+bool xsdk_display_mode_changed(void)
+{
+	assert(is_open);
+	VIDEO_MODE now;
+	VdQueryVideoMode(&now);
+	return !same_mode(&now, &opened_mode);
+}
+
 void xsdk_display_planned_size(XsdkDisplayMode mode, uint32_t *width, uint32_t *height)
 {
+	take_kernel_mode();
 	const uint32_t viewport = gpu_registers[AVIVO_D1MODE_VIEWPORT_SIZE];
 	VIDEO_MODE video;
 	VdQueryVideoMode(&video);
@@ -305,6 +348,8 @@ void xsdk_display_describe(uint32_t width, uint32_t height)
 NTSTATUS xsdk_display_open(XsdkDisplayMode mode, uint32_t *width, uint32_t *height)
 {
 	assert(!is_open);
+	take_kernel_mode();
+	VdQueryVideoMode(&opened_mode);
 	// The size the display scales up, width high (xenia:src/xenia/gpu/graphics_system.cc:191-194; docs/HARDWARE.md).
 	const uint32_t viewport = gpu_registers[AVIVO_D1MODE_VIEWPORT_SIZE];
 	if (!viewport) {
