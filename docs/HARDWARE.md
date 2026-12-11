@@ -5587,4 +5587,7 @@ The devkit on HDMI (AV pack 8), its display listing 1080p at 60 and 50 Hz, 720p 
   start, say) gets a display opened anew for it: the splash isn't handed over (src/splash.c).
 - With these, Silverdash360 showed its frame whole in all nine modes, 576p50, 720p50 and 1080p50 too, and after a cold
   start back into 576p50 (its own saved mode, set again before its display opens).
+- **Checked with a D3D title too (2026-12-11):** with the output left at 576p50 (864 in the CRTC's horizontal total) by
+  a title that had set it, Microsoft's 2.0.9199 dashboard (its few XAM imports moved since put right in memory) started
+  on it and put the output back to the settings' 1080p at 60 Hz (2200): the next xsdk title found nothing to set again.
 
