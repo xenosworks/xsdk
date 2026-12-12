@@ -328,6 +328,9 @@ void xsdk_display_mode_size(XsdkDisplayMode mode, uint32_t *width, uint32_t *hei
 // Tells XAM the title's front buffer is width by height (VdCallGraphicsNotificationRoutines' event 1), which it draws
 // the frame under its own UI by (docs/HARDWARE.md, "The Guide shows through VdSwap").
 void xsdk_display_describe(uint32_t width, uint32_t height);
+// The surface the display showed when it opened: its address, pitch and height in pixels. For the splash, which fades
+// from it.
+void xsdk_display_opened_on(uint32_t *address, uint32_t *pitch, uint32_t *height);
 // As xsdk_display_show, a surface of a planned size.
 NTSTATUS xsdk_display_show_sized(uint32_t address, const DisplaySize *size);
 // As xsdk_display_flip, to a surface of a planned size: the scaler and the surface's size change first when they

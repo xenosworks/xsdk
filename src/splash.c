@@ -1,5 +1,6 @@
 #include "xsdk/splash.h"
 
+#include <altivec.h>
 #include <assert.h>
 #include <pthread.h>
 #include <stdbool.h>
@@ -29,6 +30,13 @@ enum {
 	BLACK_RGB = 0x000000,
 	OPAQUE = 0xFF000000,
 	PIXEL_BYTES_LOG2 = 2,
+	// The kernel's window of 16 MB pages, through which a title reads memory the system allocated: the boot
+	// animation's frame among it (docs/HARDWARE.md, "The splash fades from the boot animation's last frame").
+	LARGE_PAGE_WINDOW = 0xC0000000,
+	PHYSICAL_LIMIT = 0x20000000,
+	SMALL_PAGE_BYTES = 0x1000,
+	VECTOR_BYTES = 16,
+	CACHE_LINE_BYTES = 128,
 };
 
 typedef struct {
@@ -51,6 +59,10 @@ typedef struct {
 	uint32_t width;
 	uint32_t height;
 	uint32_t *copy;
+	// For a fade from the frame on screen before the splash: a copy of that frame, and the splash at full brightness,
+	// both laid out as the splash's buffers are. NULL for a fade from black.
+	uint32_t *from;
+	uint32_t *to;
 } Splash;
 
 static Splash splash;
@@ -122,6 +134,86 @@ static void draw_logo(volatile uint32_t *pixels, uint32_t level)
 	__asm__ volatile("sync" ::: "memory");
 }
 
+// A copy of the surface the display showed when it opened, where that's a 1280x720 one the CPU can read whole: the
+// boot animation's last frame, for a title started while it played. The display shows it and the splash's buffers
+// through the same D1GRPH_CONTROL, so its layout is theirs, and it's copied word for word. NULL otherwise: XAM's
+// black 640x480 surface at a title's start from a dashboard.
+static uint32_t *capture_opened_on(void)
+{
+	uint32_t address = 0;
+	uint32_t pitch = 0;
+	uint32_t height = 0;
+	xsdk_display_opened_on(&address, &pitch, &height);
+	if (!address || address >= PHYSICAL_LIMIT || pitch != SPLASH_WIDTH || height != SPLASH_HEIGHT)
+		return NULL;
+	const uint32_t bytes = xsdk_gpu_resolve_bytes(SPLASH_WIDTH, SPLASH_HEIGHT);
+	const uint8_t *const shown = (const uint8_t *)(uintptr_t)(LARGE_PAGE_WINDOW | address);
+	for (uint32_t offset = 0; offset < bytes; offset += SMALL_PAGE_BYTES) {
+		if (!MmIsAddressValid(shown + offset) || MmGetPhysicalAddress(shown + offset) != address + offset)
+			return NULL;
+	}
+	void *copy = NULL;
+	if (posix_memalign(&copy, CACHE_LINE_BYTES, bytes))
+		return NULL;
+	memcpy(copy, shown, bytes);
+	xsdk_log_write("splash: fading from the surface at 0x%08X", (unsigned)address);
+	return copy;
+}
+
+// The splash at full brightness, for a fade from another frame.
+static uint32_t *draw_target(void)
+{
+	void *target = NULL;
+	if (posix_memalign(&target, CACHE_LINE_BYTES, xsdk_gpu_resolve_bytes(SPLASH_WIDTH, SPLASH_HEIGHT)))
+		return NULL;
+	fill_black(target);
+	if (splash.pixels)
+		draw_image(target, 255);
+	else
+		draw_logo(target, 255);
+	return target;
+}
+
+// from and to mixed, to at level from 0 to 255. Xenon's VMX has no integer multiplies (vmuleub stops a title with
+// 0xC000001D), so the mix is eight averages, one for each of the level's bits from the lowest: averaging with to where
+// the bit is set and with from where it isn't leaves from + (to - from) * level / 256 in each byte, give or take the
+// averages' rounding. 255 gives to itself, so the fade ends on the splash exactly.
+static void draw_blend(volatile uint32_t *pixels, uint32_t level)
+{
+	enum { LEVEL_BITS = 8 };
+	const uint32_t bytes = xsdk_gpu_resolve_bytes(SPLASH_WIDTH, SPLASH_HEIGHT);
+	if (level >= 255) {
+		memcpy((void *)(uintptr_t)pixels, splash.to, bytes);
+		__asm__ volatile("sync" ::: "memory");
+		return;
+	}
+	vector bool char toward_to[LEVEL_BITS];
+	for (uint32_t bit = 0; bit < LEVEL_BITS; bit++) {
+		const unsigned char mask = (unsigned char)(0u - (level >> bit & 1));
+		toward_to[bit] = (vector bool char)vec_splats(mask);
+	}
+	const vector unsigned char *const from = (const vector unsigned char *)splash.from;
+	const vector unsigned char *const to = (const vector unsigned char *)splash.to;
+	vector unsigned char *const out = (vector unsigned char *)(uintptr_t)pixels;
+	for (uint32_t i = 0; i < bytes / VECTOR_BYTES; i++) {
+		const vector unsigned char a = from[i];
+		const vector unsigned char b = to[i];
+		vector unsigned char mixed = a;
+		for (uint32_t bit = 0; bit < LEVEL_BITS; bit++)
+			mixed = vec_avg(mixed, vec_sel(a, b, toward_to[bit]));
+		out[i] = mixed;
+	}
+	__asm__ volatile("sync" ::: "memory");
+}
+
+static void free_fade_frames(void)
+{
+	free(splash.from);
+	free(splash.to);
+	splash.from = NULL;
+	splash.to = NULL;
+}
+
 static uint32_t elapsed_ms(const struct timespec *start)
 {
 	struct timespec now;
@@ -129,18 +221,20 @@ static uint32_t elapsed_ms(const struct timespec *start)
 	return (uint32_t)((now.tv_sec - start->tv_sec) * 1000 + (now.tv_nsec - start->tv_nsec) / 1000000);
 }
 
-// Draws each step into the buffer not on screen, ending on the logo, or the title's image, at full brightness. A
-// whole image takes longer to draw than the logo's coloured runs, so its steps follow the clock: fewer of them, the
-// fade as long.
+// Draws each step into the buffer not on screen, ending on the logo, or the title's image, at full brightness: from
+// black, or from the frame on screen before. A whole image, or a whole mixed frame, takes longer to draw than the
+// logo's coloured runs, so its steps follow the clock: fewer of them, the fade as long.
 static NTSTATUS fade_in(void)
 {
 	struct timespec start;
 	(void)clock_gettime(CLOCK_MONOTONIC, &start);
 	for (uint32_t frame = 0;; frame++) {
-		const uint32_t elapsed = splash.pixels ? elapsed_ms(&start) : frame * FRAME_MS;
+		const uint32_t elapsed = splash.pixels || splash.from ? elapsed_ms(&start) : frame * FRAME_MS;
 		const uint32_t level = elapsed >= FADE_MS ? 255 : elapsed * 255 / FADE_MS;
 		volatile uint32_t *const buffer = splash.buffers[frame % BUFFERS];
-		if (splash.pixels)
+		if (splash.from)
+			draw_blend(buffer, level);
+		else if (splash.pixels)
 			draw_image(buffer, level);
 		else
 			draw_logo(buffer, level);
@@ -192,6 +286,7 @@ static void *fade_thread(void *unused)
 	// Off the hardware thread that started it, which goes on with the title start.
 	(void)xsdk_thread_move(FADE_HARDWARE_THREAD);
 	splash.faded = fade_in();
+	free_fade_frames();
 	if (NT_SUCCESS(splash.faded))
 		run_frames();
 	return NULL;
@@ -221,6 +316,7 @@ static void free_buffers(void)
 		if (splash.buffers[i])
 			xsdk_gpu_free(splash.buffers[i]);
 	}
+	free_fade_frames();
 	splash = (Splash){ .up = false };
 }
 
@@ -250,6 +346,17 @@ NTSTATUS xsdk_splash_begin(void)
 		if (splash.copy)
 			memcpy(splash.copy, image.pixels, image_bytes);
 		splash.pixels = splash.copy;
+		// The frame on screen, where the CPU can read it, and the splash to mix it into: read before the splash
+		// shows a buffer of its own, after which the system may free the frame.
+		splash.from = capture_opened_on();
+		if (splash.from) {
+			const uint32_t *const kept = splash.pixels;
+			splash.pixels = image.pixels;
+			splash.to = draw_target();
+			splash.pixels = kept;
+			if (!splash.to)
+				free_fade_frames();
+		}
 		// XAM draws its notifications over the splash's frames by what it's told of the display.
 		xsdk_display_describe(SPLASH_WIDTH, SPLASH_HEIGHT);
 		xsdk_gpu_share(true);
@@ -264,6 +371,7 @@ NTSTATUS xsdk_splash_begin(void)
 			splash.copy = NULL;
 			splash.pixels = image.pixels;
 			status = fade_in();
+			free_fade_frames();
 			splash.pixels = NULL;
 		}
 	}

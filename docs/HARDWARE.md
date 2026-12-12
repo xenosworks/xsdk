@@ -5588,3 +5588,50 @@ The devkit on HDMI (AV pack 8), its display listing 1080p at 60 and 50 Hz, 720p 
 - With these, Silverdash360 showed its frame whole in all nine modes, 576p50, 720p50 and 1080p50 too, and after a cold
   start back into 576p50 (its own saved mode, set again before its display opens).
 
+## The splash fades from the boot animation's last frame (2026-12-12)
+
+On the devkit (kernel 17559, display on HDMI), each title started straight after a reboot, while the boot animation
+played (logs: [results/2026-12-12-splash-from-boot-frame](../results/2026-12-12-splash-from-boot-frame/)).
+
+- **The animation's frame stays on screen, readable.** `tests/probe_boot_frame.c` found the display showing a
+  1280x720 surface at 0x1FC59000, pitch 1280, `D1GRPH_CONTROL` 2, as the splash's own buffers show. Of the kernel's
+  physical windows, 0xBFC59000 (64 KB pages) wasn't mapped; 0xDFC59000 (16 MB pages) was, read-only, and
+  `MmGetPhysicalAddress` gave back 0x1FC59000; 0xFFC58000 (4 KB pages, a page lower) mapped it too. Every page of the
+  surface was valid, and its words summed the same at the start, 3 s later, after `xsdk_gpu_open` and 2 s after that:
+  the animation had ended on that frame, and `xsdk_gpu_open` doesn't touch it.
+- **It's laid out as the splash's buffers are.** The display shows both through the same `D1GRPH_CONTROL`, so the
+  splash copies it word for word, without untiling, and mixes it with the splash pixel by pixel in the same layout.
+- **So the splash fades from it.** `xsdk_splash_begin` copies the surface the display showed when it opened, if it's
+  1280x720 and every page maps through the 16 MB window to the address the display reads, and mixes that copy into
+  the splash over the half second. Otherwise, as from a dashboard (XAM's black 640x480 surface at 0) or in Xenia, it
+  fades from black as before.
+- **What the screen did** (`tests/probe_splash_fade.c`, sampling three words of the shown buffer every 40 ms): the
+  first two frames held the animation's words exactly, then each step moved them evenly to the splash's (light grey
+  B2B1B1 to black, F1F1F1 to the logo's purple 2C16AC) over 500 ms, a step about every 41 ms, which is what mixing a
+  whole frame takes. Begin returned after 101 ms (the copy, the splash at full brightness, the thread). The user saw
+  the boot animation's frame fade into the logo.
+- **Xenon's VMX has no integer multiplies.** The first try mixed with `vmuleub`, and the fade's thread stopped at it
+  with 0xC000001D (illegal instruction). The mix is now eight `vavgub`s, one for each bit of the level from the
+  lowest, averaging with the splash where the bit is set and with the old frame where it isn't: old + (splash - old)
+  * level / 256 in each byte, give or take rounding, with the last step the splash itself.
+- **`xsdk_test`** passed 706 checks with 0 failed, its splash checks among them, both begins fading from the
+  animation's frame. In Xenia the log matched the run without this change line for line.
+
+## Static at a title's start and end (2026-12-12)
+
+Started from the devkit's shell, an xsdk title flashed static before its splash, and again as it exited; the user
+saw both. Started during the boot animation, it didn't. Logs (`-from-shell`) in
+[results/2026-12-12-splash-from-boot-frame](../results/2026-12-12-splash-from-boot-frame/).
+
+- **The surface at a start from the shell isn't black.** `tests/probe_boot_frame.c` started from the shell found the
+  display on the 640x480 surface at address 0, readable through 0xC0000000: all 307,200 words non-zero, the centre
+  0x33F2E356, the same before and after `xsdk_gpu_open`. Whatever the kernel keeps at the bottom of memory. The screen
+  is black only because the LUT is ("A title's buffer on screen").
+- **xsdk filled the LUT as the display opened,** while that surface was still up, so it showed as static until the
+  splash's first buffer. At close xsdk put the surface back with the LUT still filled: static again, until XAM showed
+  its own.
+- **Now the LUT is filled with the first surface of the title's own,** in `xsdk_display_show` or
+  `xsdk_display_show_sized`, and set back to black at `xsdk_display_close` before the old surface returns: 256 zeros
+  through `DC_LUT_30_COLOR` (0x6494) from index 0, as XAM writes its ramp.
+- **The user saw no static at either end,** and the shell came back as before: its start loads its own ramp.
+  `xsdk_test` passed 706 checks with 0 failed after the change.
