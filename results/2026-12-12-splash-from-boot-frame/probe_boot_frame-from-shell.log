@@ -1,0 +1,30 @@
+log: game:\default.log
+log: named after \Device\Harddisk0\Partition1\DEVKIT\bootframe\default.xex
+log: no net_log.txt beside the .xex, so not over the network
+boot_frame: start: enable 00000001, control 00000002, surface 00000000, pitch 00000280, x end 00000280, y end 000001E0, viewport 028001E0
+boot_frame: start: A0000000 valid 0, physical 00000000, protect 00000000
+boot_frame: start: C0000000 valid 1, physical 00000000, protect 00000002
+boot_frame: start: 307200 words, 307200 nonzero, 0 opaque black, hash 4E5D4021, centre 33F2E356
+boot_frame: start: E0000000 valid 0, physical 00000000, protect 00000000
+boot_frame: start: FFFFF000 valid 0, physical 00000000, protect 00000000
+boot_frame: before open: enable 00000001, control 00000002, surface 00000000, pitch 00000280, x end 00000280, y end 000001E0, viewport 028001E0
+boot_frame: before open: A0000000 valid 0, physical 00000000, protect 00000000
+boot_frame: before open: C0000000 valid 1, physical 00000000, protect 00000002
+boot_frame: before open: 307200 words, 307200 nonzero, 0 opaque black, hash 4E5D4021, centre 33F2E356
+boot_frame: before open: E0000000 valid 0, physical 00000000, protect 00000000
+boot_frame: before open: FFFFF000 valid 0, physical 00000000, protect 00000000
+boot_frame: xsdk_gpu_open 0x00000000
+boot_frame: after open: enable 00000001, control 00000002, surface 00000000, pitch 00000280, x end 00000280, y end 000001E0, viewport 028001E0
+boot_frame: after open: A0000000 valid 0, physical 00000000, protect 00000000
+boot_frame: after open: C0000000 valid 1, physical 00000000, protect 00000002
+boot_frame: after open: 307200 words, 307200 nonzero, 0 opaque black, hash 4E5D4021, centre 33F2E356
+boot_frame: after open: E0000000 valid 0, physical 00000000, protect 00000000
+boot_frame: after open: FFFFF000 valid 0, physical 00000000, protect 00000000
+boot_frame: 2 s after open: enable 00000001, control 00000002, surface 00000000, pitch 00000280, x end 00000280, y end 000001E0, viewport 028001E0
+boot_frame: 2 s after open: A0000000 valid 0, physical 00000000, protect 00000000
+boot_frame: 2 s after open: C0000000 valid 1, physical 00000000, protect 00000002
+boot_frame: 2 s after open: 307200 words, 307200 nonzero, 0 opaque black, hash 4E5D4021, centre 33F2E356
+boot_frame: 2 s after open: E0000000 valid 0, physical 00000000, protect 00000000
+boot_frame: 2 s after open: FFFFF000 valid 0, physical 00000000, protect 00000000
+boot_frame: done
+exit: status 0
