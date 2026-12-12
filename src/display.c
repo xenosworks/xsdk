@@ -22,6 +22,9 @@ enum {
 	D1GRPH_Y_END = 0x184E,
 	DC_LUT_RW_MODE = 0x1921,
 	DC_LUT_RW_INDEX = 0x1922,
+	// The colour written at DC_LUT_RW_INDEX, 10 bits a channel, the index counting up after each (XAM's writes as the
+	// Guide fades in; docs/HARDWARE.md).
+	DC_LUT_30_COLOR = 0x1925,
 	DC_LUT_WRITE_EN_MASK = 0x1927,
 	DC_LUT_AUTOFILL = 0x1928,
 	DC_LUTA_CONTROL = 0x1930,
@@ -51,6 +54,7 @@ enum {
 	AUTOFILL_TIMEOUT_MS = 100,
 	AUTOFILL_DONE = 2,
 	LUT_ALL_CHANNELS = 7,
+	LUT_ENTRIES = 256,
 	WIDTH_720P = 1280,
 	HEIGHT_720P = 720,
 	WIDTH_1080P = 1920,
@@ -117,6 +121,9 @@ static uint32_t output_height;
 // The size of the surface shown, while scaling: the front buffer's, or XAM's while the Guide shows.
 static DisplaySize shown_size;
 
+// Whether the LUT holds the ramp: from the first surface of the title's own, until the display closes.
+static bool lut_filled;
+
 // libxenon's autofill of a linear ramp; the screen stays black without it (libxenon:drivers/xenos/xenos.c:419-424).
 static NTSTATUS fill_lut(void)
 {
@@ -130,6 +137,32 @@ static NTSTATUS fill_lut(void)
 			return STATUS_IO_TIMEOUT;
 		(void)xsdk_thread_sleep(1);
 	}
+	return STATUS_SUCCESS;
+}
+
+// Black in every entry, as XAM leaves the LUT for a title's start: the surface shown then, at address 0, holds whatever
+// that memory does, and shows as static once the LUT is filled (docs/HARDWARE.md, "Static at a title's start and
+// end"). A D3D title's start loads its own ramp.
+static void blank_lut(void)
+{
+	gpu_registers[DC_LUT_RW_MODE] = 0;
+	gpu_registers[DC_LUT_RW_INDEX] = 0;
+	gpu_registers[DC_LUT_WRITE_EN_MASK] = LUT_ALL_CHANNELS;
+	for (uint32_t i = 0; i < LUT_ENTRIES; i++)
+		gpu_registers[DC_LUT_30_COLOR] = 0;
+}
+
+// The ramp, once the display shows a surface of the title's own; never while the surface from before is up.
+static NTSTATUS fill_lut_once(NTSTATUS shown)
+{
+	if (!NT_SUCCESS(shown) || lut_filled)
+		return shown;
+	const NTSTATUS status = fill_lut();
+	if (!NT_SUCCESS(status)) {
+		xsdk_log_write("display: the LUT autofill didn't finish: 0x%08X", (unsigned)status);
+		return status;
+	}
+	lut_filled = true;
 	return STATUS_SUCCESS;
 }
 
@@ -356,11 +389,8 @@ NTSTATUS xsdk_display_open(XsdkDisplayMode mode, uint32_t *width, uint32_t *heig
 		xsdk_log_write("display: no display controller");
 		return STATUS_NOT_SUPPORTED;
 	}
-	const NTSTATUS status = fill_lut();
-	if (!NT_SUCCESS(status)) {
-		xsdk_log_write("display: the LUT autofill didn't finish: 0x%08X", (unsigned)status);
-		return status;
-	}
+	// Not yet: the LUT is filled with the first surface of the title's own (fill_lut_once).
+	lut_filled = false;
 	old_surface = (Surface){
 		.address = gpu_registers[D1GRPH_PRIMARY_SURFACE_ADDRESS],
 		.pitch = gpu_registers[D1GRPH_PITCH],
@@ -443,7 +473,7 @@ NTSTATUS xsdk_display_show(uint32_t address, uint32_t pitch_pixels)
 	assert(is_open);
 	const Surface surface = { .address = address, .pitch = pitch_pixels, .x_end = pitch_pixels, .y_end = mode_height };
 	if (!scaling)
-		return apply(&surface);
+		return fill_lut_once(apply(&surface));
 	DisplaySize size = { .pitch = pitch_pixels, .width = mode_width, .height = mode_height };
 	memcpy(size.scaler, new_scaler, sizeof size.scaler);
 	return xsdk_display_show_sized(address, &size);
@@ -458,14 +488,14 @@ NTSTATUS xsdk_display_show_sized(uint32_t address, const DisplaySize *size)
 		write_scaler(size->scaler);
 	shown_size = *size;
 	if (scaler_applied)
-		return apply(&surface);
+		return fill_lut_once(apply(&surface));
 	// Not at open, while XAM's 640x480 surface still shows: the scaler changes with the first 1280x720 surface.
 	write_scaler(size->scaler);
 	scaler_applied = true;
 	const NTSTATUS status = apply(&surface);
 	// So a vblank callback set next doesn't read the line counter on the old scale (docs/HARDWARE.md).
 	wait_for_scaler(size->height);
-	return status;
+	return fill_lut_once(status);
 }
 
 void xsdk_display_flip_sized(uint32_t address, const DisplaySize *size)
@@ -481,6 +511,14 @@ void xsdk_display_flip_sized(uint32_t address, const DisplaySize *size)
 	xsdk_display_flip(address);
 }
 
+void xsdk_display_opened_on(uint32_t *address, uint32_t *pitch, uint32_t *height)
+{
+	assert(is_open);
+	*address = old_surface.address;
+	*pitch = old_surface.pitch;
+	*height = old_surface.y_end;
+}
+
 uint32_t xsdk_display_shown_address(void)
 {
 	return gpu_registers[D1GRPH_PRIMARY_SURFACE_ADDRESS];
@@ -492,6 +530,10 @@ void xsdk_display_close(void)
 		return;
 	if (scaler_applied)
 		write_scaler(old_scaler);
+	// Black before the surface from before is back, as XAM gave the LUT at the start.
+	if (lut_filled)
+		blank_lut();
+	lut_filled = false;
 	(void)apply(&old_surface);
 	is_open = false;
 }
