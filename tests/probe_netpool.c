@@ -13,7 +13,8 @@
 // network with the pool it is given, has the PC fill some sockets with data it never reads, then moves 4 MB over
 // loopback and reports whether it stalls. probe_netpool.txt beside the .xex holds "<PC address> <port> <pool in 4 KB
 // units, 0 for the 13-byte struct> <sockets to fill> <their SO_RCVBUF in KB> [<ms the loopback reader stops for after
-// each 512 KB>]"; tools/net_source.py serves the port. XAM asserts on any struct but the 13-byte one from a title.
+// each 512 KB>]"; tools/net_source.py serves the port. The devkit's debug XAM stops on an assert given
+// the 76-byte struct from a title.
 
 enum {
 	NET_INET = 2,
@@ -134,8 +135,8 @@ static void log_slow(const char *what, int64_t started, int result)
 {
 	const int64_t took = now_ms() - started;
 	if (took >= SLOW_MS)
-		xsdk_log_write("pool:   %s took %u ms: %d, %d", what, (unsigned)took, result,
-			result < 0 ? NetDll_WSAGetLastError() : 0);
+		xsdk_log_write(
+			"pool:   %s took %u ms: %d, %d", what, (unsigned)took, result, result < 0 ? NetDll_WSAGetLastError() : 0);
 }
 
 // Moves LOOPBACK_BYTES from one socket to another over 127.0.0.1, both non-blocking in one loop, as a relay and its
@@ -195,7 +196,8 @@ static void run_loopback(unsigned pause_ms)
 				sent += (uint32_t)n;
 				moved = true;
 			} else if (NetDll_WSAGetLastError() != NET_WOULD_BLOCK) {
-				xsdk_log_write("pool: loopback send failed after %u bytes: %d", (unsigned)sent, NetDll_WSAGetLastError());
+				xsdk_log_write(
+					"pool: loopback send failed after %u bytes: %d", (unsigned)sent, NetDll_WSAGetLastError());
 				break;
 			}
 		}
@@ -206,7 +208,8 @@ static void run_loopback(unsigned pause_ms)
 			received += (uint32_t)n;
 			moved = true;
 		} else if (n == 0 || NetDll_WSAGetLastError() != NET_WOULD_BLOCK) {
-			xsdk_log_write("pool: loopback recv ended after %u bytes: %d", (unsigned)received, NetDll_WSAGetLastError());
+			xsdk_log_write(
+				"pool: loopback recv ended after %u bytes: %d", (unsigned)received, NetDll_WSAGetLastError());
 			break;
 		}
 		const int64_t now = now_ms();

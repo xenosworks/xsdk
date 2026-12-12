@@ -5450,9 +5450,10 @@ folder on the same boot (logs: `results/2026-11-16-malloc-16/`: `xsdk_test.log` 
 
 XAM keeps every TCP segment a title has received and not yet read in one pool that belongs to the title, shared by all
 its sockets, loopback ones too. The pool is 70 units of 4 KB, 280 KB. Its size is byte 13 of the startup parameters,
-which only a 76-byte form of the struct carries; `NetDll_XNetStartup` from a title asserts on any struct but the 13-byte
-one, so a title always gets the 280 KB. A received segment takes its payload plus a small header, in 32-byte steps, so
-a full-sized segment costs about 5% more than its data. A segment that finds no room is dropped, as if the network had
+which only a 76-byte form of the struct carries. On the devkit's debug XAM, `NetDll_XNetStartup` from a title stops on
+an assert given any struct but the 13-byte one, so there a title gets the 280 KB; what a retail XAM does with the
+76-byte form, and the debug one past its assert, is untried. A received segment takes its payload plus a small header,
+in 32-byte steps: the 277,936 bytes below filled the 286,720-byte pool. A segment that finds no room is dropped, as if the network had
 lost it, and the sender sends it again after its retransmission timeout. XAM's own ACKs come from the same pool.
 
 What a socket advertises as its window is its receive buffer less what it holds, whatever is left in the pool. A buffer
@@ -5477,12 +5478,14 @@ It fills some sockets from the PC with data it never reads, then moves 4 MB betw
   at full speed. A reader that stops for a moment, as a player does with its queues full, lets the sender fill its
   send buffer; from then on every burst is larger than what the pool has left, part of it is dropped, and the rest
   waits for a retransmission. The transfer doesn't stop, but it crawls.
-- **Retransmissions back off from half a second to 4 s and give up after the fifth try of one segment**, ending the
-  connection with 10060 (WSAETIMEDOUT): about 20 s.
+- **A send whose data is never acknowledged fails after about 21 s** with 10060 (WSAETIMEDOUT), as Silverdash360's relay
+  did: XAM retransmits a segment five times, each wait twice the last up to a limit, then ends the connection.
 
 So a title should keep the receive buffers of its sockets that may hold unread data at once well under 270 KB in sum,
 counting its loopback ones. A large buffer is safe on a socket that is read as fast as data comes, and a hazard on one
 whose reader waits on something else: a relay that reads from the internet and writes to a local player blocks on its
 write while its upstream socket fills the pool, which starves the very loopback socket it is waiting on. Silverdash360's
-media relay stalled exactly so with 255 KB upstream, and plays with the title's 63 KB. A buffer past 255 KB, which only
-a patched XAM gives, can't help: a window larger than the pool loses segments whenever the reader falls behind.
+media relay stalled exactly so with 255 KB upstream, and plays with the title's 63 KB. Parallel downloads add up the
+same way: eight sockets of 255 KB each promise 2 MB of window against the pool's 280 KB, and lose segments as soon as
+their reader falls behind. A buffer past 255 KB, which only a patched XAM gives, can't help with this pool: a window
+larger than the pool loses segments whenever the reader falls behind.
