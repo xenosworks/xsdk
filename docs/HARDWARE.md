@@ -5445,3 +5445,44 @@ folder on the same boot (logs: `results/2026-11-16-malloc-16/`: `xsdk_test.log` 
   small sizes, calloc's, mapped blocks and realloc's. Of the 22, 4 file checks failed on an exFAT drive, 16 network
   checks on a socket refused 10013 at boot, and 2 controller checks with no pad connected (0x48F). The map, realloc,
   memalign, calloc and fragmentation checks passed in both.
+
+## XAM's network memory: one pool a title, about 270 KB (2026-12-12)
+
+XAM keeps every TCP segment a title has received and not yet read in one pool that belongs to the title, shared by all
+its sockets, loopback ones too. The pool is 70 units of 4 KB, 280 KB. Its size is byte 13 of the startup parameters,
+which only a 76-byte form of the struct carries; `NetDll_XNetStartup` from a title asserts on any struct but the 13-byte
+one, so a title always gets the 280 KB. A received segment takes its payload plus a small header, in 32-byte steps, so
+a full-sized segment costs about 5% more than its data. A segment that finds no room is dropped, as if the network had
+lost it, and the sender sends it again after its retransmission timeout. XAM's own ACKs come from the same pool.
+
+What a socket advertises as its window is its receive buffer less what it holds, whatever is left in the pool. A buffer
+of 255 KB (the most `SO_RCVBUF` gives) is a promise the pool can keep for one socket at a time; the console's own
+sends to it, over loopback included, then have what is left.
+
+`tests/probe_netpool.c` measures it (`tools/net_source.py` on the PC sends to each connection as fast as it is read).
+It fills some sockets from the PC with data it never reads, then moves 4 MB between two sockets over 127.0.0.1:
+
+| Unread elsewhere | Loopback reader | Loopback |
+| --- | --- | --- |
+| nothing | reads at once | 4 MB in 135 ms |
+| 1 socket of 255 KB: 259,880 bytes | reads at once | 4 MB in 138 ms |
+| 2 sockets of 255 KB: 277,936 bytes | reads at once | 16 KB sent, nothing received in 5 s |
+| 4 sockets of 255 KB: 277,400 bytes | reads at once | 16 KB sent, nothing received in 5 s |
+| nothing | stops 3 s every 512 KB | 4 MB in 21 s; 63,716 bytes queue while it waits |
+| 1 socket of 255 KB | stops 3 s every 512 KB | 16 KB queue while it waits; after the first stop, 11 to 17 KB/s |
+
+- **Two or four filled sockets hold the same 271 KB** between them: that is the pool, full. With it full, nothing
+  reaches a loopback socket at all. Read again, the filled sockets then take the PC's data at 8 to 10 MB/s.
+- **With 254 KB waiting on one socket, about 16 KB is left.** A reader that keeps up never needs more, and loopback runs
+  at full speed. A reader that stops for a moment, as a player does with its queues full, lets the sender fill its
+  send buffer; from then on every burst is larger than what the pool has left, part of it is dropped, and the rest
+  waits for a retransmission. The transfer doesn't stop, but it crawls.
+- **Retransmissions back off from half a second to 4 s and give up after the fifth try of one segment**, ending the
+  connection with 10060 (WSAETIMEDOUT): about 20 s.
+
+So a title should keep the receive buffers of its sockets that may hold unread data at once well under 270 KB in sum,
+counting its loopback ones. A large buffer is safe on a socket that is read as fast as data comes, and a hazard on one
+whose reader waits on something else: a relay that reads from the internet and writes to a local player blocks on its
+write while its upstream socket fills the pool, which starves the very loopback socket it is waiting on. Silverdash360's
+media relay stalled exactly so with 255 KB upstream, and plays with the title's 63 KB. A buffer past 255 KB, which only
+a patched XAM gives, can't help: a window larger than the pool loses segments whenever the reader falls behind.
