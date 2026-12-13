@@ -318,9 +318,12 @@ typedef struct {
 // Plans a surface of this size filling the output, as the 720p mode's front buffer does; false where the display isn't
 // on that mode's scaling (the kernel's mode, an interlaced output).
 bool xsdk_display_plan(uint32_t width, uint32_t height, uint32_t pitch, DisplaySize *size);
+// What xsdk_display_show shows a surface of the mode's size with: letterboxed where the display is, the output's
+// window holding the bars, for the splash and xsdk_present's frames alike.
+void xsdk_display_mode_plan(uint32_t pitch, DisplaySize *size);
 // The output the display's scaling fills; false where the display isn't on the 720p mode's scaling.
 bool xsdk_display_output(uint32_t *width, uint32_t *height);
-// Whether the 720p mode's frames are to be letterboxed: the screen is 4:3, or the title forced it.
+// Whether the 720p mode's frames are letterboxed: the screen is 4:3, or the title forced it.
 bool xsdk_display_letterboxed(void);
 // The front buffer's size a mode gives on the open display's output: for xsdk_present_open, which takes over a display
 // the splash opened in the 720p mode.

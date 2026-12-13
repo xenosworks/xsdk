@@ -221,14 +221,17 @@ static uint32_t bottom_phase(uint32_t scale_8_24)
 // The scaler filling the output with width by height, or showing it 1:1 with the scaler off as libxenon does
 // (xenos.c:381-417): the viewport from the surface's top left, the window the whole output. On the kernel's mode, its
 // own front buffer keeps the kernel's scaler as it was, and another surface fills the kernel's window.
-static void plan_values(uint32_t width, uint32_t height, uint32_t *values)
+// On the SDK's scaling, area_height lines in the middle of the output take the surface, the window holding the rest
+// above and below as the kernel's own letterboxing does at 480p (docs/HARDWARE.md, "Letterboxing in the output's
+// window").
+static void plan_area(uint32_t width, uint32_t height, uint32_t area_height, uint32_t *values)
 {
 	if (!scaling && width == mode_width && height == mode_height) {
 		memcpy(values, old_scaler, sizeof old_scaler);
 		return;
 	}
 	const uint32_t horizontal = scale(width, output_width);
-	const uint32_t vertical = scale(height, output_height);
+	const uint32_t vertical = scale(height, area_height);
 	values[SCALER_ENABLE] = horizontal != 1u << SCALE_ONE_LOG2 || vertical != 1u << SCALE_ONE_LOG2;
 	values[SCALER_TAP_CONTROL] = TWO_TAPS;
 	values[VIEWPORT_SIZE] = width << 16 | height;
@@ -240,11 +243,25 @@ static void plan_values(uint32_t width, uint32_t height, uint32_t *values)
 	values[VERTICAL_SCALE] = vertical;
 	values[VERTICAL_PHASE] = phase(vertical);
 	values[VIEWPORT_START] = 0;
-	values[WINDOW_1811] = scaling ? 0 : old_scaler[WINDOW_1811];
-	values[WINDOW_1812] = scaling ? 0 : old_scaler[WINDOW_1812];
+	// Top, bottom, left and right, as the kernel's scaler builder orders them (docs/HARDWARE.md).
+	const uint32_t above = (output_height - area_height) / 2;
+	values[WINDOW_1811] = scaling ? above : old_scaler[WINDOW_1811];
+	values[WINDOW_1812] = scaling ? output_height - area_height - above : old_scaler[WINDOW_1812];
 	values[WINDOW_1813] = scaling ? 0 : old_scaler[WINDOW_1813];
 	values[WINDOW_1814] = scaling ? 0 : old_scaler[WINDOW_1814];
 	values[VERTICAL_PHASE_BOTTOM] = interlaced ? bottom_phase(vertical) : old_scaler[VERTICAL_PHASE_BOTTOM];
+}
+
+static void plan_values(uint32_t width, uint32_t height, uint32_t *values)
+{
+	plan_area(width, height, output_height, values);
+}
+
+// The lines a 16:9 picture takes on a 4:3 screen: three quarters of the output's, whatever its pixels' shape (360 of
+// 480, 432 of 576), on an even line.
+static uint32_t letterbox_lines(void)
+{
+	return output_height * 3 / 4 & ~1u;
 }
 
 // The front buffer a scaling mode gives on the output planned: 1920x1080 for the 1080p mode on a 1920x1080 widescreen
@@ -323,7 +340,13 @@ void xsdk_display_planned_size(XsdkDisplayMode mode, uint32_t *width, uint32_t *
 
 void xsdk_display_mode_size(XsdkDisplayMode mode, uint32_t *width, uint32_t *height)
 {
-	assert(is_open && scaling);
+	assert(is_open);
+	// A splash on the kernel's mode, its front buffer 1280x720 there (at 1080i), hands over at that size.
+	if (!scaling) {
+		*width = mode_width;
+		*height = mode_height;
+		return;
+	}
 	size_for(mode, width, height);
 }
 
@@ -374,7 +397,9 @@ static bool plan_scaler(XsdkDisplayMode mode)
 	output_height = video.display_height;
 	letterboxed = !video.is_widescreen || letterbox_forced;
 	size_for(mode, &mode_width, &mode_height);
-	plan_values(mode_width, mode_height, new_scaler);
+	// What xsdk_display_show shows the mode's surface with, the splash and present's frames: at its shape on a 4:3
+	// screen.
+	plan_area(mode_width, mode_height, letterboxed ? letterbox_lines() : output_height, new_scaler);
 	xsdk_log_write("display: %ux%u %s to the %ux%u output", (unsigned)mode_width, (unsigned)mode_height,
 		new_scaler[SCALER_ENABLE] ? "scaled" : "shown 1:1", (unsigned)video.display_width,
 		(unsigned)video.display_height);
@@ -415,6 +440,17 @@ bool xsdk_display_plan(uint32_t width, uint32_t height, uint32_t pitch, DisplayS
 	return true;
 }
 
+void xsdk_display_mode_plan(uint32_t pitch, DisplaySize *size)
+{
+	assert(is_open);
+	*size = (DisplaySize){ .pitch = pitch, .width = mode_width, .height = mode_height };
+	// On the kernel's mode, the kernel's scaler as it was.
+	if (scaling)
+		memcpy(size->scaler, new_scaler, sizeof size->scaler);
+	else
+		plan_values(mode_width, mode_height, size->scaler);
+}
+
 // What D3D tells XAM about the title's display, 64 bytes, which XAM draws the frame under the Guide by: the front
 // buffer's size and the output's, then the scaler between them, the front buffer's corners, the output's size and the
 // filters, 0 for the defaults (docs/HARDWARE.md, "The Guide shows through VdSwap").
@@ -447,6 +483,8 @@ void xsdk_display_describe(uint32_t width, uint32_t height)
 	uint32_t output_height = 0;
 	if (!xsdk_display_output(&output_width, &output_height))
 		return;
+	// Letterboxed, the mode's surface is scaled to the lines in the window.
+	const bool boxed = scaling && letterboxed && width == mode_width && height == mode_height;
 	const DisplayDescription description = {
 		.front_width = (uint16_t)width,
 		.front_height = (uint16_t)height,
@@ -455,7 +493,7 @@ void xsdk_display_describe(uint32_t width, uint32_t height)
 		.right = width,
 		.bottom = height,
 		.scaled_width = output_width,
-		.scaled_height = output_height,
+		.scaled_height = boxed ? letterbox_lines() : output_height,
 	};
 	VdCallGraphicsNotificationRoutines(EVENT_DISPLAY, &description);
 }
@@ -572,14 +610,14 @@ NTSTATUS xsdk_display_show(uint32_t address, uint32_t pitch_pixels)
 	const Surface surface = { .address = address, .pitch = pitch_pixels, .x_end = pitch_pixels, .y_end = mode_height };
 	if (!scaling)
 		return fill_lut_once(apply(&surface));
-	DisplaySize size = { .pitch = pitch_pixels, .width = mode_width, .height = mode_height };
-	memcpy(size.scaler, new_scaler, sizeof size.scaler);
+	DisplaySize size;
+	xsdk_display_mode_plan(pitch_pixels, &size);
 	return xsdk_display_show_sized(address, &size);
 }
 
 NTSTATUS xsdk_display_show_sized(uint32_t address, const DisplaySize *size)
 {
-	assert(is_open && scaling);
+	assert(is_open && (scaling || kernel_planned));
 	const Surface surface = { .address = address, .pitch = size->pitch, .x_end = size->pitch, .y_end = size->height };
 	// After XAM's surface, the mode's scaling comes back with the buffer.
 	if (scaler_applied && memcmp(&shown_size, size, sizeof *size))

@@ -75,10 +75,11 @@ static void log_state(const char *what, uint32_t ms, uint32_t frame)
 	XsdkGpuStats gpu;
 	xsdk_gpu_stats(&gpu);
 	xsdk_log_write(
-		"guide: %s at %u ms, frame %u: XAM drew %u frames, its surface showed %u; %u flips, %u missed, longest wait "
-		"%u us",
+		"guide: %s at %u ms, frame %u: XAM drew %u frames, its surface showed %u; %u flips, %u missed, %u late (first at "
+		"line %u), longest wait %u us",
 		what, (unsigned)ms, (unsigned)frame, (unsigned)gpu.system_draws, (unsigned)present.system_frames,
-		(unsigned)present.flips, (unsigned)present.missed, (unsigned)present.longest_wait_us);
+		(unsigned)present.flips, (unsigned)present.missed, (unsigned)present.late, (unsigned)present.first_late_line,
+		(unsigned)present.longest_wait_us);
 	xsdk_log_write("guide:   %u swaps, fence %08X, landed %08X; XAM's commands %08X, %u dwords, changed %u times",
 		(unsigned)gpu.swaps, (unsigned)gpu.swap_fence, (unsigned)gpu.swap_fence_landed, (unsigned)gpu.system_commands,
 		(unsigned)gpu.system_command_dwords, (unsigned)gpu.system_changes);

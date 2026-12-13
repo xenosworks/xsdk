@@ -255,8 +255,9 @@ static void run_frames(void)
 {
 	volatile uint32_t *const buffer = splash.buffers[splash.shown];
 	const uint32_t address = xsdk_gpu_address(buffer);
+	// Letterboxed on a 4:3 screen, as the fade showed it.
 	DisplaySize own;
-	const bool sized = xsdk_display_plan(SPLASH_WIDTH, SPLASH_HEIGHT, SPLASH_WIDTH, &own);
+	xsdk_display_mode_plan(SPLASH_WIDTH, &own);
 	bool showing_system = false;
 	while (!splash.stop) {
 		(void)xsdk_thread_sleep(FRAME_MS);
@@ -267,7 +268,7 @@ static void run_frames(void)
 		if (swapped)
 			(void)xsdk_gpu_wait(fence, FRAME_FENCE_TIMEOUT_MS);
 		DisplaySize size;
-		if (swapped && system.width && sized && xsdk_display_plan(system.width, system.height, system.pitch, &size)) {
+		if (swapped && system.width && xsdk_display_plan(system.width, system.height, system.pitch, &size)) {
 			(void)xsdk_display_show_sized(system.address, &size);
 			showing_system = true;
 		} else if (showing_system) {
@@ -275,7 +276,7 @@ static void run_frames(void)
 			showing_system = false;
 		}
 	}
-	// The first frame flips only the address where the display isn't letterboxed: the splash's scale is to be up.
+	// The first frame flips only the address where the frames are the splash's size: the splash's scale is to be up.
 	if (showing_system)
 		(void)xsdk_display_show_sized(address, &own);
 }
@@ -398,8 +399,8 @@ bool xsdk_splash_hand_over(XsdkDisplayMode mode, uint32_t *width, uint32_t *heig
 		return false;
 	// The fade goes on: nothing flips until the title's first frame, which waits for it (xsdk_splash_settle); so do the
 	// splash's frames, so XAM's notifications go on showing while the title starts, at 1920x1080 too:
-	// xsdk_present_open tells XAM of the title's front buffers only once the frames stop. Not for a letterboxed
-	// display, which XAM is told of as 1280x960 with the bars, as the splash's frames aren't.
+	// xsdk_present_open tells XAM of the title's front buffers only once the frames stop. Letterboxed, the frames and
+	// the splash both scale into the output's window.
 	// A title that set a mode of its own while the splash showed gets a display of its own in it.
 	if (xsdk_display_mode_changed()) {
 		xsdk_log_write("splash: the mode changed since it opened; the title's display opens for the new one");
@@ -408,8 +409,6 @@ bool xsdk_splash_hand_over(XsdkDisplayMode mode, uint32_t *width, uint32_t *heig
 	}
 	splash.handed_over = true;
 	xsdk_display_mode_size(mode, width, height);
-	if (xsdk_display_letterboxed())
-		splash.stop = true;
 	return true;
 }
 
