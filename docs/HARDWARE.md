@@ -6173,3 +6173,30 @@ Logs in results/2026-12-14-monitor-sizes.
 - **Nothing else moved:** at 480p 4:3 the bars stayed 60 lines (window 0x3C/0x3C, scale 2) and at 1080p the picture
   filled the output; guide_check passed 8 of 8 at both, and `xsdk_test` passed all but `net_host.txt` at 1080i and at
   480p 4:3, with the kernel's own scaling now failing the check at 1080i too.
+
+## Composite 480i (2026-12-14)
+
+Logs in results/2026-12-14-composite-480i.
+
+- **The setup:** a composite cable in the AV port beside HDMI, nothing on its other end; the console took it (AV pack 5)
+  and gave 640x480 interlaced at 59.94 Hz. Read by registers and logs only, nobody watching.
+- **The kernel letterboxes 4:3 at 480i too:** 640x480 squashed to 360 lines (vertical scale 0x01555540), window 60/60,
+  10 and 6 taps (0x905), with the letterbox setting cleared, as at 480p (`probe_splash_lb_480i_4x3_kernel.log`).
+  Widescreen, its front buffer was 1280x720 on the whole output, 2 across and 1.5 down, while the output had just come
+  from HDMI 1080i (`probe_splash_lb_480i_wide_after_hdmi.log`).
+- **xsdk's GPU stalls at 480i, on any aspect, from a cold boot:** guide_check on 0899bbe, the kernel's mode, presented 2
+  frames in 5 s at 4:3 with 0 flips, the first frame's fence not landed (`guide_check_480i_4x3_0899bbe.log`);
+  widescreen, 1 flip and 299 missed vblanks (`guide_check_480i_wide_0899bbe.log`). Each time the title then hung on its
+  way out, the kernel printing "VD: Time out in VdBlockUntilGUIIdle()!" and "GPU is not idle during engines shutdown!"
+  every second until a DemoN restart. Only the run straight after the cable went in, the front buffer still 1280x720,
+  flipped. Not found yet.
+- **Not the vblank:** the graphics interrupt callback ran 240 times in 2 s at 480i 4:3, a field's two calls 60 times a
+  second, and 0x1951's bit 0 was set in 120 of them (0x00000011, the line counter at 721), the others 0x00010000 and
+  0x00110000 near line 677 (`probe_vblank_bits_480i_4x3.log`). XAM's own write pointer moved 124 times in 2 s with its
+  callback in place (`probe_interrupt_480i_4x3.log`), as on HDMI. `tests/probe_vblank_bits.c` takes XAM's callback for
+  good, so a GPU opened after it hangs XAM's device: XAM's D3D printed "The GPU is hung!" with `D3D::SwapCallback` never
+  returning (`xam_gpu_hung_debug.txt`), which says nothing about 480i.
+- **Scaling there wasn't kept:** xsdk's 1280x720 into 360 lines at 480i 4:3 stalled the same way
+  (`probe_splash_lb_480i_4x3_scaled_tried.log`), and so did a 640x480 buffer shown 1:1 with the scaler off
+  (`guide_check_480i_4x3_one_to_one_tried.log`). With the stall in the way neither says anything about the scaler, so
+  480i and 576i keep the kernel's mode.

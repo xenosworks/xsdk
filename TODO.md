@@ -22,6 +22,9 @@ work begins.
 - **A native TLS model.** `thread_local` uses GCC's emulated TLS over `KeTlsGetValue`. A GCC change that loads
   `tls_ptr` from `0(r13)` first would reach static TLS directly, if emulated TLS proves too slow (SCOPE.md section
   2.5).
+- **The GPU stalls at composite 480i.** From a cold boot at 480i (4:3 or widescreen) xsdk's frames never finish: no
+  flips, the fence not landed, and the title hangs on exit with the GPU not idle (docs/HARDWARE.md, "Composite
+  480i"). Find why before trying the scaler there.
 - **720p on standard-definition interlaced outputs (480i, 576i).** 1080i is scaled; at 480i and 576i, which only the
   composite and component cables give, `XSDK_DISPLAY_720P` keeps the kernel's front buffer (640x480, 704x480, 640x576
   or 704x576), as scaling there isn't tried on hardware;
