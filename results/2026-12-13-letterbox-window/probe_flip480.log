@@ -1,0 +1,16 @@
+log: game:\probe_flip480.log
+log: named after \Device\Harddisk0\Partition1\DEVKIT\probe_flip480\probe_flip480.xex
+log: no net_log.txt beside the .xex, so not over the network
+flip480: VdQueryVideoMode 640x480, interlaced 0, widescreen 0, 60.000 Hz
+display: the kernel's 960x720 on a 640x480 output
+flip480: D1CRTC_V_BLANK_START_END 00230203, V_TOTAL 0000020C: active lines taken as 35 to 515
+flip480: white: 960 rows from row 0, the whole output: 482 frames drawn, 0 waits ran out
+flip480: white: 960 rows from row 0, the whole output: 481 flips; CRTC line at the flip 0 to 0, once taken 0 to 0, 0 taken in the active lines (first at 0); line counter 960 to 961; up to 0 polls
+flip480: red: 960 rows from row 8, the whole output: 482 frames drawn, 0 waits ran out
+flip480: red: 960 rows from row 8, the whole output: 481 flips; CRTC line at the flip 0 to 0, once taken 0 to 0, 0 taken in the active lines (first at 0); line counter 968 to 969; up to 0 polls
+flip480: green: 720 rows in the window's three quarters: 482 frames drawn, 0 waits ran out
+flip480: green: 720 rows in the window's three quarters: 481 flips; CRTC line at the flip 0 to 0, once taken 0 to 0, 0 taken in the active lines (first at 0); line counter 720 to 721; up to 0 polls
+flip480: blue: 960 rows from row 0 again: 481 frames drawn, 0 waits ran out
+flip480: blue: 960 rows from row 0 again: 480 flips; CRTC line at the flip 0 to 0, once taken 0 to 0, 0 taken in the active lines (first at 0); line counter 960 to 961; up to 0 polls
+flip480: done
+exit: status 0

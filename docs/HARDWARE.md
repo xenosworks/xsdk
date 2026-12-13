@@ -6080,3 +6080,34 @@ title's buffers. Logs in [results/2026-12-13-interlaced-guide](../results/2026-1
   scale 0x00719980 across and 0x0071C700 down; after each close, the title's buffer and the kernel's values again.
   guide_check passed 8 of 8: XAM drew 1,050 frames and its surface showed in place of each, 0 missed vblanks.
 
+
+## Letterboxing in the output's window (2026-12-13)
+
+On a 4:3 screen xsdk letterboxed a 1280x720 frame by putting it on rows 128 to 847 of a 1280x960 front buffer and
+scaling the whole buffer to the output: 64 lines of bar above and 56 below at 480p. The splash, a 1280x720 surface
+shown as it was, filled the screen, stretched. Logs in
+[results/2026-12-13-letterbox-window](../results/2026-12-13-letterbox-window/).
+
+- **The kernel's own letterboxing uses the output's window** ("The picture off-centre at 480p"): at 480p it scales
+  640x480 to 640x360 and the window holds 60 lines above and 60 below. Now xsdk does the same
+  (src/display.c, `plan_area`): on a 4:3 screen the mode's 1280x720 surface is scaled into the middle three quarters
+  of the output's lines (`letterbox_lines`, even), with the window above it (output - lines) / 2 and the rest below;
+  elsewhere the window is 0 and the surface fills the output. Front buffers are 1280x720 on every screen, and
+  `xsdk_present_begin` gives the buffer's own address. The splash's frames are planned the same way
+  (`xsdk_display_mode_plan`), so it keeps its shape.
+- **Moving the viewport instead doesn't keep the bars black:** a 968-row buffer with the viewport from row 8 gave even
+  bars too, but it is still a 960-row scan of a buffer, and its bars are rows the title must keep black.
+- **On the devkit at 480p 4:3** the user saw the splash in shape, even bars, and the Guide over the moving bar
+  (guide_check 8 of 8, 0 missed or late flips). At 720p and 1080p the window reads 0 and guide_check passed 8 of 8,
+  the Guide opened and closed by XBDM autoinput (`guide_check_720p.log`, `guide_check_1080p.log`). Those outputs were
+  set from the PC by `tests/probe_set_mode.c`, named for the mode, as `probe_set_mode_1920x1080i.xex` or
+  `probe_set_mode_640x480p_n.xex` (`_n` for 4:3): it writes the cable's resolution, timing and widescreen settings as
+  the Display settings do, then the mode through `VdSetDisplayModeOverride` and `VdSetDisplayMode` (`set_mode.log`).
+  Autoinput's presses go to whatever runs, so a press after the title ends lands in the launcher.
+- **A tear at 480p that every layout has:** a bar moving 8 pixels a frame (`tests/probe_flip480.c`) showed its top
+  eighth or so a frame behind, in the 960-row layout from row 0 as much as in the window, and a little less with the
+  viewport from row 8. The probe flips in its own vblank callback as present does; the display took each flip at once
+  (the double-buffer bit clear on the first read) with the line counter at the viewport's end, 0 missed. The CRTC's
+  position couldn't be read: 0x6024 and 0x60A0 read 0 throughout. In a title the user saw it now and then before this
+  change and more often after it; in the probe every layout tore at the same place, the bars only hiding part of it.
+  Not fixed.

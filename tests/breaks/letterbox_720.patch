@@ -1,12 +1,12 @@
---- a/src/present.c
-+++ b/src/present.c
-@@ -191,7 +191,8 @@
- 		// The splash's logo shows at 1280x720, so the first flip changes the scale, as after XAM's surface.
- 		.showed_system = splash_held && letterbox };
- 	// XAM is told of the whole front buffer, bars and all, as VdSwap hands it over.
--	present.sized = xsdk_display_plan(present.width, present.height, present.width, &present.own_size);
-+	// Broken on purpose: the display and the scaler planned for 720 rows of the 960.
-+	present.sized = xsdk_display_plan(present.width, *height, present.width, &present.own_size);
- 	describe_display(present.width, present.height);
- 	const uint32_t pixels = xsdk_gpu_resolve_bytes(present.width, present.height) / 4;
- 	for (uint32_t i = 0; i < buffer_count; i++) {
+--- a/src/display.c
++++ b/src/display.c
+@@ -399,7 +399,8 @@ static bool plan_scaler(XsdkDisplayMode mode)
+ 	size_for(mode, &mode_width, &mode_height);
+ 	// What xsdk_display_show shows the mode's surface with, the splash and present's frames: at its shape on a 4:3
+ 	// screen.
+-	plan_area(mode_width, mode_height, letterboxed ? letterbox_lines() : output_height, new_scaler);
++	// Broken on purpose: the frame scaled to every line of a 4:3 output, stretched.
++	plan_area(mode_width, mode_height, output_height, new_scaler);
+ 	xsdk_log_write("display: %ux%u %s to the %ux%u output", (unsigned)mode_width, (unsigned)mode_height,
+ 		new_scaler[SCALER_ENABLE] ? "scaled" : "shown 1:1", (unsigned)video.display_width,
+ 		(unsigned)video.display_height);

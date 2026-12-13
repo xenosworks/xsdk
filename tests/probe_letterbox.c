@@ -13,7 +13,7 @@
 #include "xsdk/thread.h"
 
 // Milestone 54 step 5's probe (docs/scope/54-porters-files-and-system.md): letterboxing as xsdk does it, each frame
-// between black bars in a 1280x960 front buffer the display scales as 4:3 (src/present.c). game:\letterbox_case.txt
+// scaled into the middle three quarters of the output's lines, black bars above and below (src/display.c). game:\letterbox_case.txt
 // names the case; without it, "read" runs. "read" logs the display controller's registers, VdQueryVideoMode and
 // VdGetCurrentDisplayInformation, writing nothing, and ends. "fill" and "letterbox" present a test picture through
 // xsdk_present every frame, as a title does, so XAM's VdSwap runs: a white border, 160-pixel squares from the centre, a
