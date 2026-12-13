@@ -12,7 +12,8 @@
 #include "xsdk/log.h"
 #include "xsdk/present.h"
 
-// A calibration picture, presented as a title presents its frames, to see where the display puts a 1280x720 frame:
+// A calibration picture, presented as a title presents its frames, to see where the display puts the frame (1280x720,
+// or the kernel's size where xsdk shows the kernel's mode, as on interlaced outputs):
 // a 1-pixel white border on the frame's edges, red, green, blue and yellow corner squares at the top left, top right,
 // bottom left and bottom right, a centred cross, ticks every 64 pixels along the edges, numbered every 128 along the
 // top and the left, and the build's name. It runs until Back on controller 1, logging the display's registers once
@@ -23,8 +24,8 @@
 #endif
 
 enum {
-	WIDTH = 1280,
-	HEIGHT = 720,
+	// The text's size below this width is halved.
+	WIDE = 1000,
 	BUFFERS = 2,
 	SWAP_INTERVAL = 1,
 	BEGIN_TIMEOUT_MS = 1000,
@@ -52,12 +53,14 @@ enum {
 };
 
 static volatile uint32_t *frame_pixels;
+static uint32_t frame_width;
+static uint32_t frame_height;
 
 // The display reads a word's bytes as B, G, R, A (docs/HARDWARE.md, "A title's buffer on screen").
 static void put(uint32_t x, uint32_t y, uint32_t argb)
 {
-	if (x < WIDTH && y < HEIGHT)
-		frame_pixels[tiled_index(x, y, WIDTH)] = __builtin_bswap32(argb);
+	if (x < frame_width && y < frame_height)
+		frame_pixels[tiled_index(x, y, frame_width)] = __builtin_bswap32(argb);
 }
 
 static void rect(uint32_t x0, uint32_t y0, uint32_t width, uint32_t height, uint32_t argb)
@@ -85,46 +88,51 @@ static void text(uint32_t x, uint32_t y, uint32_t scale, uint32_t argb, const ch
 
 static void draw(const VIDEO_MODE *mode, bool letterboxed)
 {
-	rect(0, 0, WIDTH, HEIGHT, BACKGROUND);
-	for (uint32_t x = 0; x < WIDTH; x++) {
+	rect(0, 0, frame_width, frame_height, BACKGROUND);
+	for (uint32_t x = 0; x < frame_width; x++) {
 		put(x, 0, WHITE);
-		put(x, HEIGHT - 1, WHITE);
+		put(x, frame_height - 1, WHITE);
 	}
-	for (uint32_t y = 0; y < HEIGHT; y++) {
+	for (uint32_t y = 0; y < frame_height; y++) {
 		put(0, y, WHITE);
-		put(WIDTH - 1, y, WHITE);
+		put(frame_width - 1, y, WHITE);
 	}
 	rect(CORNER_INSET, CORNER_INSET, CORNER, CORNER, RED);
-	rect(WIDTH - CORNER_INSET - CORNER, CORNER_INSET, CORNER, CORNER, GREEN);
-	rect(CORNER_INSET, HEIGHT - CORNER_INSET - CORNER, CORNER, CORNER, BLUE);
-	rect(WIDTH - CORNER_INSET - CORNER, HEIGHT - CORNER_INSET - CORNER, CORNER, CORNER, YELLOW);
-	rect(WIDTH / 2 - CROSS_HALF_WIDTH, 0, 2 * CROSS_HALF_WIDTH, HEIGHT, WHITE);
-	rect(0, HEIGHT / 2 - CROSS_HALF_WIDTH, WIDTH, 2 * CROSS_HALF_WIDTH, WHITE);
+	rect(frame_width - CORNER_INSET - CORNER, CORNER_INSET, CORNER, CORNER, GREEN);
+	rect(CORNER_INSET, frame_height - CORNER_INSET - CORNER, CORNER, CORNER, BLUE);
+	rect(frame_width - CORNER_INSET - CORNER, frame_height - CORNER_INSET - CORNER, CORNER, CORNER, YELLOW);
+	rect(frame_width / 2 - CROSS_HALF_WIDTH, 0, 2 * CROSS_HALF_WIDTH, frame_height, WHITE);
+	rect(0, frame_height / 2 - CROSS_HALF_WIDTH, frame_width, 2 * CROSS_HALF_WIDTH, WHITE);
 	char label[LINE_BYTES];
-	for (uint32_t x = TICK; x < WIDTH; x += TICK) {
+	for (uint32_t x = TICK; x < frame_width; x += TICK) {
 		rect(x - 1, 1, 2, TICK_LENGTH, CYAN);
-		rect(x - 1, HEIGHT - 1 - TICK_LENGTH, 2, TICK_LENGTH, CYAN);
-		if (x % LABEL_EVERY == 0 && x != WIDTH / 2) {
+		rect(x - 1, frame_height - 1 - TICK_LENGTH, 2, TICK_LENGTH, CYAN);
+		if (x % LABEL_EVERY == 0 && x != frame_width / 2) {
 			(void)snprintf(label, sizeof label, "%u", (unsigned)x);
 			text(x + 3, TICK_LENGTH + 2, LABEL_SCALE, CYAN, label);
 		}
 	}
-	for (uint32_t y = TICK; y < HEIGHT; y += TICK) {
+	for (uint32_t y = TICK; y < frame_height; y += TICK) {
 		rect(1, y - 1, TICK_LENGTH, 2, CYAN);
-		rect(WIDTH - 1 - TICK_LENGTH, y - 1, TICK_LENGTH, 2, CYAN);
-		if (y % LABEL_EVERY == 0 && y != HEIGHT / 2) {
+		rect(frame_width - 1 - TICK_LENGTH, y - 1, TICK_LENGTH, 2, CYAN);
+		if (y % LABEL_EVERY == 0 && y != frame_height / 2) {
 			(void)snprintf(label, sizeof label, "%u", (unsigned)y);
 			text(TICK_LENGTH + 4, y + 3, LABEL_SCALE, CYAN, label);
 		}
 	}
-	const uint32_t left = 360;
-	text(left, 140, TEXT_SCALE, WHITE, "xsdk display calibration");
-	text(left, 190, TEXT_SCALE, YELLOW, CALIBRATION_BUILD);
+	const uint32_t scale = frame_width < WIDE ? 1 : TEXT_SCALE;
+	const uint32_t left = frame_width * 9 / 32;
+	const uint32_t line = 25 * scale;
+	text(left, frame_height * 7 / 36, scale, WHITE, "xsdk display calibration");
+	text(left, frame_height * 7 / 36 + line, scale, YELLOW, CALIBRATION_BUILD);
 	(void)snprintf(label, sizeof label, "output %ux%u%s, %s", (unsigned)mode->display_width,
 		(unsigned)mode->display_height, mode->is_interlaced ? "i" : "p", mode->is_widescreen ? "16:9" : "4:3");
-	text(left, 400, TEXT_SCALE, WHITE, label);
-	text(left, 440, TEXT_SCALE, WHITE, letterboxed ? "letterboxed by xsdk_present" : "not letterboxed");
-	text(left, 480, TEXT_SCALE, WHITE, "Back on controller 1 ends it");
+	const uint32_t below = frame_height * 5 / 9;
+	text(left, below, scale, WHITE, label);
+	(void)snprintf(label, sizeof label, "frame %ux%u, %s", (unsigned)frame_width, (unsigned)frame_height,
+		letterboxed ? "letterboxed by xsdk_present" : "not letterboxed");
+	text(left, below + line, scale, WHITE, label);
+	text(left, below + 2 * line, scale, WHITE, "Back on controller 1 ends it");
 	__asm__ volatile("sync" ::: "memory");
 }
 
@@ -188,11 +196,14 @@ int main(void)
 	uint32_t height = 0;
 	if (NT_SUCCESS(status))
 		status = xsdk_present_open(XSDK_DISPLAY_720P, BUFFERS, SWAP_INTERVAL, &width, &height);
-	if (!NT_SUCCESS(status) || width != WIDTH || height != HEIGHT) {
+	if (!NT_SUCCESS(status) || !width || !height) {
 		xsdk_log_write(
 			"calibration: FAILED to open: 0x%08X, %ux%u", (unsigned)status, (unsigned)width, (unsigned)height);
 		return 1;
 	}
+	xsdk_log_write("calibration: the frame is %ux%u", (unsigned)width, (unsigned)height);
+	frame_width = width;
+	frame_height = height;
 	const bool letterboxed = xsdk_display_letterboxed();
 	uint32_t frame = 0;
 	for (; !back_pressed(); frame++) {

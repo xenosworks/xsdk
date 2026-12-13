@@ -6036,6 +6036,11 @@ a tenth of the width; another time it hung on its splash. Logs in
   once shown, the counter passed 960 14 ms after the first show, and 1,800 frames flipped on 1,800 vblanks with none
   missed or late; after the title the window read 60 and 60 again. The user saw the calibration picture fill the
   screen's width, with bars above and below as a 16:9 frame letterboxed on 4:3 has.
+- **`xsdk_test` at the 640x480 output** passed 687 of 688 (`xsdk_test.log`), every scale check among them with the
+  start and the window in its expected values; the one failure was `net_host.txt`, with no echo server on the PC.
+- **The user saw the calibration title (`make calibration`) whole** at 480p 4:3 and widescreen, 720p and 1080p
+  (`cal_fixed_1080p.log`). At 1080i the output is interlaced, so xsdk shows the kernel's mode, a 640x480 front
+  buffer there; the title first asked for 1280x720 and ended, and now draws at the size it gets.
 - **The bars aren't quite even:** the frame starts at row 128 of the 960 (src/present.c), so 64 lines above it and
   56 below at 480.
 - **The same holds for every scaled output** (progressive, from 480p to 1080p and the VGA modes): each opens through
