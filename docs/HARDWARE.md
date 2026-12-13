@@ -6038,6 +6038,11 @@ a tenth of the width; another time it hung on its splash. Logs in
   once shown, the counter passed 960 14 ms after the first show, and 1,800 frames flipped on 1,800 vblanks with none
   missed or late; after the title the window read 60 and 60 again. The user saw the calibration picture fill the
   screen's width, with bars above and below as a 16:9 frame letterboxed on 4:3 has.
+- **Both builds of the calibration title, each started by a cold boot into it** (XBDM `magicboot ... cold`, as the
+  kit's Run-OnDevkit.ps1 starts an app with a reboot), found the display as the boot left it: viewport 960x720 from
+  x 160, window 0 (`probe_letterbox_read_from_boot.log`). The build before the fix scanned its 1280x960 buffer from
+  x 160 (`cal_old_from_boot.log`, 0x6580 0x00A00000 once shown); the fixed one from 0 (`cal_fixed_from_boot.log`).
+  Both flipped every vblank. After the fixed one's close the start read x 160 again.
 - **`xsdk_test` at the 640x480 output** passed 687 of 688 (`xsdk_test.log`), every scale check among them with the
   start and the window in its expected values; the one failure was `net_host.txt`, with no echo server on the PC.
 - **The user saw the calibration title (`make calibration`) whole** at 480p 4:3 and widescreen, 720p and 1080p
