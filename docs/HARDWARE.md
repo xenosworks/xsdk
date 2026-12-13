@@ -6027,9 +6027,11 @@ a tenth of the width; another time it hung on its splash. Logs in
     60 when the first show's 50 ms wait ran out, no vblank followed, `xsdk_present_begin` timed out at frame 1
     (`probe_letterbox_fill.log`), and with no line interrupt XAM and XBDM got no time ("XAM's time comes at a line of
     the display"). Silverdash's hang on its splash after a start from the shell fits it.
-- **The scaler itself runs every size tried there** (`probe_scaler480.log`, with the window at 0 and the start
-  written): 1280x960, 1280x720, 960x720, 640x480, 1280x480 and 640x960 on the 2-tap filter, and 1280x960 with phases
-  of (taps + 1) / 2 alone, all 15 frames in 250 ms with the line counter passing the viewport's height.
+- **The scaler itself runs every size tried there** (`probe_scaler480.log`, the window at 0 and the start left at
+  x 160, as the probe never wrote it): 1280x960, 1280x720, 960x720, 640x480, 1280x480 and 640x960 on the 2-tap filter,
+  and 1280x960 with phases of (taps + 1) / 2 alone, all 15 frames in 250 ms with the line counter passing the
+  viewport's height. Its "xsdk: 1280x960" variant is xsdk's writes in the shifted state itself: 0x6580 0x00A00000
+  with the viewport 1280x960.
 - **Now xsdk writes both with the scaler:** the viewport from the surface's top left and the window 0 all round, the
   whole output (src/display.c, `plan_values`), and puts the old values back at close with the rest. On the same
   output, started from the shell with the window at 60 and 60 (`cal_fixed.log`): the window read 0 and the start 0
