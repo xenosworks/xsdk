@@ -33,6 +33,24 @@ enum {
 	NOTIFY_MAX_VERSION = 10,
 };
 
+// The display's registers as seen through the GPU's register window (tests/probe_gpu.h): the scaler, the output's window
+// and the surface shown, logged as the Guide opens and closes, to see what XAM's surface is shown with.
+static volatile const uint32_t *const display_registers = (volatile const uint32_t *)0x7FC80000;
+
+static void log_display(const char *what)
+{
+	static const uint32_t ranges[][2] = { { 0x1811, 4 }, { 0x1844, 1 }, { 0x1848, 1 }, { 0x184D, 2 }, { 0x1960, 2 },
+		{ 0x1964, 2 }, { 0x196C, 3 }, { 0x1970, 3 }, { 0x1977, 1 }, { 0x197A, 1 } };
+	char line[512];
+	int length = 0;
+	for (uint32_t r = 0; r < sizeof ranges / sizeof ranges[0]; r++) {
+		for (uint32_t i = 0; i < ranges[r][1] && length < (int)sizeof line - 20; i++)
+			length += snprintf(line + length, sizeof line - (size_t)length, " %04X=%08X",
+				(unsigned)(ranges[r][0] + i), (unsigned)display_registers[ranges[r][0] + i]);
+	}
+	xsdk_log_write("guide: display %s:%s", what, line);
+}
+
 static uint32_t passed_count;
 static uint32_t failed_count;
 
@@ -84,6 +102,7 @@ int main(void)
 	if (!presenting || !listener)
 		return 1;
 
+	log_display("at open");
 	struct timespec start;
 	(void)clock_gettime(CLOCK_MONOTONIC, &start);
 	uint32_t frame = 0;
@@ -134,11 +153,13 @@ int main(void)
 			else if (openings)
 				closed_frame = frame;
 			log_state(param ? "the Guide opened" : "the Guide closed", elapsed_ms(&start), frame);
+			log_display(param ? "as the Guide opened" : "as the Guide closed");
 		}
 		const uint32_t now_ms = elapsed_ms(&start);
 		if (guide_open && now_ms - open_logged_ms >= OPEN_LOG_MS) {
 			open_logged_ms = now_ms;
 			log_state("the Guide open", now_ms, frame);
+			log_display("with the Guide open");
 		}
 		frame++;
 	}

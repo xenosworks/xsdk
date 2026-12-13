@@ -56,6 +56,10 @@ enum {
 	UNKNOWN_1971 = 0x1971,
 	UNKNOWN_1972 = 0x1972,
 	AVIVO_D1SCL_UPDATE = 0x1973,
+	// The vertical start phase of an interlaced output's bottom field (xenon-emu:XenosRegisters.h:935,
+	// D1SCL_VERT_FILTER_INIT_BOT); the system's scaler writes it a scale step past the top field's (docs/HARDWARE.md,
+	// "XAM's UI on interlaced outputs").
+	UNKNOWN_1977 = 0x1977,
 	// The viewport's width over 4, less one (libxenon:drivers/xenos/xenos.c:390, 397).
 	UNKNOWN_197A = 0x197A,
 	// Bit 0 follows VdSetDisplayMode's 0x40000000 flag (VdSetDisplayMode; debug kernel 2.0.17489.0, 0x800f77c4).
@@ -109,6 +113,7 @@ enum {
 	WINDOW_1812,
 	WINDOW_1813,
 	WINDOW_1814,
+	VERTICAL_PHASE_BOTTOM,
 	SCALER_REGISTERS,
 };
 
@@ -118,7 +123,7 @@ _Static_assert((int)SCALER_REGISTERS == (int)DISPLAY_SCALER_REGISTERS, "DisplayS
 // the output's window, which a title or the system before may have left elsewhere (docs/HARDWARE.md).
 static const uint32_t scaler_registers[SCALER_REGISTERS] = { AVIVO_D1SCL_SCALER_ENABLE, AVIVO_D1SCL_SCALER_TAP_CONTROL,
 	AVIVO_D1MODE_VIEWPORT_SIZE, UNKNOWN_197A, UNKNOWN_196C, UNKNOWN_196D, UNKNOWN_196E, UNKNOWN_1970, UNKNOWN_1971,
-	UNKNOWN_1972, AVIVO_D1MODE_VIEWPORT_START, UNKNOWN_1811, UNKNOWN_1812, UNKNOWN_1813, UNKNOWN_1814 };
+	UNKNOWN_1972, AVIVO_D1MODE_VIEWPORT_START, UNKNOWN_1811, UNKNOWN_1812, UNKNOWN_1813, UNKNOWN_1814, UNKNOWN_1977 };
 
 static bool is_open;
 // Whether this title has had the kernel set the output to its mode (take_kernel_mode).
@@ -130,6 +135,10 @@ static uint32_t mode_height;
 static Surface old_surface;
 // Set while the title's front buffer is 1280x720 on the SDK's scaling rather than the kernel's.
 static bool scaling;
+// Set on the kernel's mode where other surfaces can be planned onto the kernel's output: XAM's, while the Guide shows.
+static bool kernel_planned;
+// Whether the output is interlaced, where the scaler starts each field on a phase of its own.
+static bool interlaced;
 // Set where the screen is 4:3, or the title forced it, for xsdk_present to letterbox its frames.
 static bool letterboxed;
 static bool letterbox_forced;
@@ -202,10 +211,22 @@ static uint32_t phase(uint32_t scale_8_24)
 	return ((TAPS + 1) << 15) + (scale_8_24 >> 9);
 }
 
+// The bottom field's start, a scale step past the top's: (3 * scale + taps + 1) / 2, as the system's scaler places it
+// (docs/HARDWARE.md, "XAM's UI on interlaced outputs").
+static uint32_t bottom_phase(uint32_t scale_8_24)
+{
+	return phase(scale_8_24) + (scale_8_24 >> 8);
+}
+
 // The scaler filling the output with width by height, or showing it 1:1 with the scaler off as libxenon does
-// (xenos.c:381-417): the viewport from the surface's top left, the window the whole output.
+// (xenos.c:381-417): the viewport from the surface's top left, the window the whole output. On the kernel's mode, its
+// own front buffer keeps the kernel's scaler as it was, and another surface fills the kernel's window.
 static void plan_values(uint32_t width, uint32_t height, uint32_t *values)
 {
+	if (!scaling && width == mode_width && height == mode_height) {
+		memcpy(values, old_scaler, sizeof old_scaler);
+		return;
+	}
 	const uint32_t horizontal = scale(width, output_width);
 	const uint32_t vertical = scale(height, output_height);
 	values[SCALER_ENABLE] = horizontal != 1u << SCALE_ONE_LOG2 || vertical != 1u << SCALE_ONE_LOG2;
@@ -219,10 +240,11 @@ static void plan_values(uint32_t width, uint32_t height, uint32_t *values)
 	values[VERTICAL_SCALE] = vertical;
 	values[VERTICAL_PHASE] = phase(vertical);
 	values[VIEWPORT_START] = 0;
-	values[WINDOW_1811] = 0;
-	values[WINDOW_1812] = 0;
-	values[WINDOW_1813] = 0;
-	values[WINDOW_1814] = 0;
+	values[WINDOW_1811] = scaling ? 0 : old_scaler[WINDOW_1811];
+	values[WINDOW_1812] = scaling ? 0 : old_scaler[WINDOW_1812];
+	values[WINDOW_1813] = scaling ? 0 : old_scaler[WINDOW_1813];
+	values[WINDOW_1814] = scaling ? 0 : old_scaler[WINDOW_1814];
+	values[VERTICAL_PHASE_BOTTOM] = interlaced ? bottom_phase(vertical) : old_scaler[VERTICAL_PHASE_BOTTOM];
 }
 
 // The front buffer a scaling mode gives on the output planned: 1920x1080 for the 1080p mode on a 1920x1080 widescreen
@@ -305,6 +327,38 @@ void xsdk_display_mode_size(XsdkDisplayMode mode, uint32_t *width, uint32_t *hei
 	size_for(mode, width, height);
 }
 
+// The scaler's registers and the system's line as the display opens, to plan from and to put back at close.
+static void save_scaler(void)
+{
+	for (uint32_t i = 0; i < SCALER_REGISTERS; i++)
+		old_scaler[i] = gpu_registers[scaler_registers[i]];
+	old_vline = gpu_registers[D1MODE_VLINE_START_END];
+	old_vline_height = old_scaler[VIEWPORT_SIZE] & 0xFFFF;
+}
+
+// The output the kernel's scaler fills, size times its scale's inverse: the kernel's window inside the CRTC's active area,
+// 1920x1080 at 1080i (docs/HARDWARE.md, "XAM's UI on interlaced outputs").
+static uint32_t scaled_size(uint32_t size, uint32_t scale_8_24)
+{
+	if (!old_scaler[SCALER_ENABLE] || !scale_8_24)
+		return size;
+	return (uint32_t)((((uint64_t)size << SCALE_ONE_LOG2) + scale_8_24 / 2) / scale_8_24);
+}
+
+// On the kernel's mode, its front buffer stays on the kernel's scaler, and XAM's surface is planned onto the same
+// output while the Guide shows: without it, the Guide never showed on interlaced outputs (docs/HARDWARE.md).
+static void plan_kernel(uint32_t viewport)
+{
+	save_scaler();
+	letterboxed = false;
+	output_width = scaled_size(viewport >> 16, old_scaler[HORIZONTAL_SCALE]);
+	output_height = scaled_size(viewport & 0xFFFF, old_scaler[VERTICAL_SCALE]);
+	kernel_planned = output_width && output_height;
+	xsdk_log_write("display: the kernel's %ux%u on a %ux%u output%s", (unsigned)(viewport >> 16),
+		(unsigned)(viewport & 0xFFFF), (unsigned)output_width, (unsigned)output_height,
+		interlaced ? ", interlaced" : "");
+}
+
 // Plans the mode's front buffer filling the output.
 static bool plan_scaler(XsdkDisplayMode mode)
 {
@@ -315,10 +369,7 @@ static bool plan_scaler(XsdkDisplayMode mode)
 			(unsigned)video.display_width, (unsigned)video.display_height, (unsigned)video.is_interlaced);
 		return false;
 	}
-	for (uint32_t i = 0; i < SCALER_REGISTERS; i++)
-		old_scaler[i] = gpu_registers[scaler_registers[i]];
-	old_vline = gpu_registers[D1MODE_VLINE_START_END];
-	old_vline_height = old_scaler[VIEWPORT_SIZE] & 0xFFFF;
+	save_scaler();
 	output_width = video.display_width;
 	output_height = video.display_height;
 	letterboxed = !video.is_widescreen || letterbox_forced;
@@ -349,13 +400,13 @@ bool xsdk_display_output(uint32_t *width, uint32_t *height)
 	assert(is_open);
 	*width = output_width;
 	*height = output_height;
-	return scaling;
+	return scaling || kernel_planned;
 }
 
 bool xsdk_display_plan(uint32_t width, uint32_t height, uint32_t pitch, DisplaySize *size)
 {
 	assert(is_open);
-	if (!scaling)
+	if (!scaling && !kernel_planned)
 		return false;
 	size->pitch = pitch;
 	size->width = width;
@@ -428,11 +479,14 @@ NTSTATUS xsdk_display_open(XsdkDisplayMode mode, uint32_t *width, uint32_t *heig
 		.x_end = gpu_registers[D1GRPH_X_END],
 		.y_end = gpu_registers[D1GRPH_Y_END],
 	};
+	interlaced = opened_mode.is_interlaced != 0;
+	kernel_planned = false;
 	scaling = mode != XSDK_DISPLAY_KERNEL && plan_scaler(mode);
 	scaler_applied = false;
 	if (!scaling) {
 		mode_width = viewport >> 16;
 		mode_height = viewport & 0xFFFF;
+		plan_kernel(viewport);
 	}
 	*width = mode_width;
 	*height = mode_height;
@@ -546,6 +600,7 @@ void xsdk_display_flip_sized(uint32_t address, const DisplaySize *size)
 {
 	if (memcmp(&shown_size, size, sizeof *size)) {
 		write_scaler(size->scaler);
+		scaler_applied = true;
 		gpu_registers[UNKNOWN_0A11] = size->pitch;
 		gpu_registers[D1GRPH_PITCH] = size->pitch;
 		gpu_registers[D1GRPH_X_END] = size->pitch;

@@ -6053,3 +6053,30 @@ a tenth of the width; another time it hung on its splash. Logs in
 - **The same holds for every scaled output** (progressive, from 480p to 1080p and the VGA modes): each opens through
   `plan_values`, so none keeps a start or window a title before left. The kernel's mode (`XSDK_DISPLAY_KERNEL`, and
   the interlaced outputs) still writes neither; it shows its front buffer at the viewport's size as it finds it.
+
+## XAM's UI on interlaced outputs (2026-12-13)
+
+At 1080i, and at 480i and 576i, the Guide and XAM's dialogs never showed over an xsdk title, though the title's own
+picture did. There xsdk keeps the kernel's mode, as it doesn't scale onto interlaced outputs, and present showed XAM's
+surface only on its own scaling: on the kernel's mode it logged that the surface couldn't show and went on flipping the
+title's buffers. Logs in [results/2026-12-13-interlaced-guide](../results/2026-12-13-interlaced-guide/).
+
+- **How the system scales for an interlaced output,** from the debug kernel 2.0.17489.0 (`VdpInternalScalerSetup`,
+  0x80101778) and XAM's copy of the same code (0x81A14110): the vertical scale register holds source lines over the
+  output's, 480 over 1080 at 1080i, as on a progressive output, though each field takes only every other output line;
+  the filter is built for twice that, a field's step. The top field starts at (scale + taps + 1) / 2 in 16.16 (0x6548,
+  as xsdk's `phase` gives it), and the bottom field, 0x65DC, at (3 * scale + taps + 1) / 2: one scale step later, the
+  source distance of one output line. Both keep only the bits from 1/64 up. The kernel's 640x480 at 1080i read top
+  0x0003B800 and bottom 0x00042A00 with 6 taps down (`cal_fixed_1080i_before_any_size.log` in 2026-12-13-480p-window). The
+  output's window (0x6044 to 0x6050) is the active area less the output, in whole frame lines, 0 at 1080i.
+- **xsdk now plans other surfaces on the kernel's mode too** (src/display.c, `plan_kernel`): at open it keeps the
+  kernel's scaler, works out the output it fills from its scale (1920x1080 at 1080i), and plans XAM's surface onto
+  that output on the 2-tap built-in filter, with the viewport from the surface's top left, the kernel's window as it
+  was, and on an interlaced output the bottom field's phase. The title's own front buffer keeps the kernel's scaler
+  exactly. `xsdk_present_open` tells XAM of the front buffer and that output through event 1 there as well.
+- **On the devkit at 1080i** (`guide_check_1080i.log`), the kernel's front buffer was 1280x720 (scale 0x00AAAAA0 each
+  way, 10 taps across and 5 down, 0x904). The user opened the Guide twice and saw it over the moving bar each time,
+  the bar back after each close. While it showed, the display scanned XAM's 852x480 surface at 0x01C0F000, pitch 864,
+  scale 0x00719980 across and 0x0071C700 down; after each close, the title's buffer and the kernel's values again.
+  guide_check passed 8 of 8: XAM drew 1,050 frames and its surface showed in place of each, 0 missed vblanks.
+

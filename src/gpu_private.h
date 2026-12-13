@@ -304,7 +304,7 @@ void xsdk_gpu_resolve_band(uint32_t target, const XsdkTexture *texture, const fl
 void xsdk_display_flip(uint32_t address);
 
 enum {
-	DISPLAY_SCALER_REGISTERS = 15,
+	DISPLAY_SCALER_REGISTERS = 16,
 };
 
 // A surface's size and the scaler that fills the output with it, planned outside the vblank callback.
