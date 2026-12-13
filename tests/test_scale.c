@@ -1,5 +1,6 @@
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "probe_gpu.h"
 #include "tests.h"
@@ -254,7 +255,11 @@ static void check_letterbox(const VIDEO_MODE *video, const uint32_t *start)
 	uint32_t values[SCALER_REGISTERS];
 	read_scaler(values);
 	uint32_t expected[SCALER_REGISTERS];
-	expect_scaler(video, HEIGHT, picture_lines(video, true), start, expected);
+	// An interlaced output keeps the kernel's mode, which letterboxes nothing (src/display.c).
+	if (video->is_interlaced)
+		memcpy(expected, start, sizeof expected);
+	else
+		expect_scaler(video, HEIGHT, picture_lines(video, true), start, expected);
 	const bool surface = probe_gpu_registers[D1GRPH_PITCH] == WIDTH && probe_gpu_registers[D1GRPH_X_END] == WIDTH &&
 		probe_gpu_registers[D1GRPH_Y_END] == HEIGHT;
 	if (shown && !surface)
@@ -290,10 +295,15 @@ void test_scale(void)
 	uint32_t start[SCALER_REGISTERS];
 	read_scaler(start);
 	uint32_t expected[SCALER_REGISTERS];
-	// On a 4:3 screen the display letterboxes a surface of the mode's size itself.
-	expect_scaler(&video, HEIGHT, picture_lines(&video, !video.is_widescreen), start, expected);
+	// On a 4:3 screen the display letterboxes a surface of the mode's size itself. An interlaced output keeps the
+	// kernel's mode, its front buffer shown with the kernel's own scaler.
+	if (video.is_interlaced)
+		memcpy(expected, start, sizeof expected);
+	else
+		expect_scaler(&video, HEIGHT, picture_lines(&video, !video.is_widescreen), start, expected);
 	// The kernel's own 640x480 scaling must fail the comparison, or it would pass anything.
-	check("scale: the kernel's own scaler settings fail the check", !scaler_matches(start, expected, "", false));
+	if (!video.is_interlaced)
+		check("scale: the kernel's own scaler settings fail the check", !scaler_matches(start, expected, "", false));
 	uint32_t width = 0;
 	uint32_t height = 0;
 	const bool has_display =

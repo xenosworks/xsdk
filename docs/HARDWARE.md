@@ -6104,6 +6104,19 @@ shown as it was, filled the screen, stretched. Logs in
   `probe_set_mode_640x480p_n.xex` (`_n` for 4:3): it writes the cable's resolution, timing and widescreen settings as
   the Display settings do, then the mode through `VdSetDisplayModeOverride` and `VdSetDisplayMode` (`set_mode.log`).
   Autoinput's presses go to whatever runs, so a press after the title ends lands in the launcher.
+- **The plan read the open before it:** `xsdk_display_open` set `scaling` from `plan_scaler`'s result, and the plan
+  (`plan_area`) read `scaling` as it went, so it still held the last open's value: false at a title's first open and
+  after the kernel's mode. Then the 4:3 plan was the kernel's own scaler, 960x720 from x 160 with no window, and only a
+  scaled open before it gave the window (`probe_lb_seq_before.log`, the scaler after each of test_scale's steps;
+  xsdk_test's letterbox check failed at 480p 4:3 after its kernel's-mode check). `scaling` now holds the open being made
+  before the plan, and every step has the window (`probe_lb_seq.log`). It came with "XAM's UI on interlaced outputs",
+  which made the plan copy the kernel's scaler when not scaling.
+- **`xsdk_test` with the fix** passed 687 of 688 at 480p 4:3 and 686 of 687 at 1080i (`xsdk_test_480p.log`,
+  `xsdk_test_1080i.log`), the one failure each `net_host.txt`, with no echo server on the PC. On an interlaced output
+  test_scale now expects the kernel's scaler, as xsdk keeps the kernel's mode there; it had expected xsdk's own and
+  failed at 1080i. The debug kernel stops the test twice at "Invalid handle specified", a check a retail kernel doesn't
+  make, which XBDM's `go` resumes. guide_check at 480p 4:3 passed 8 of 8 with the window from its first frame
+  (`guide_check_480p_fixed.log`); the user saw the tear below there too.
 - **A tear at 480p that every layout has:** a bar moving 8 pixels a frame (`tests/probe_flip480.c`) showed its top
   eighth or so a frame behind, in the 960-row layout from row 0 as much as in the window, and a little less with the
   viewport from row 8. The probe flips in its own vblank callback as present does; the display took each flip at once

@@ -519,7 +519,10 @@ NTSTATUS xsdk_display_open(XsdkDisplayMode mode, uint32_t *width, uint32_t *heig
 	};
 	interlaced = opened_mode.is_interlaced != 0;
 	kernel_planned = false;
-	scaling = mode != XSDK_DISPLAY_KERNEL && plan_scaler(mode);
+	// plan_area plans for the open being made: before the plan, scaling still held the last open's, false at a
+	// title's first open and after the kernel's mode, and the plan became the kernel's scaler, with no window.
+	scaling = mode != XSDK_DISPLAY_KERNEL;
+	scaling = scaling && plan_scaler(mode);
 	scaler_applied = false;
 	if (!scaling) {
 		mode_width = viewport >> 16;
