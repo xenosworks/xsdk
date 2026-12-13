@@ -86,7 +86,7 @@ PROBES := probe_spin probe_print probe_cp probe_ring probe_interrupt probe_expor
 	probe_display probe_guide probe_resolve probe_triangle probe_vblank probe_720p probe_constants probe_mip_tail \
 	probe_draw_after_resolve probe_pixel_rate probe_unroll probe_hiz probe_net probe_texel_rate probe_draw_cost \
 	probe_gpu_draw_cost probe_fault probe_depth_export probe_queries probe_occlusion probe_objects probe_exec probe_query_memory \
-	probe_audio probe_byterev probe_exfat_seam probe_exfat_write probe_mass_speed probe_dump_launch probe_hdd_security probe_storage_state probe_xam_exports probe_signin probe_profile_create probe_ui_starve probe_boot_frame probe_splash_fade
+	probe_audio probe_byterev probe_exfat_seam probe_exfat_write probe_mass_speed probe_dump_launch probe_hdd_security probe_storage_state probe_xam_exports probe_signin probe_profile_create probe_ui_starve probe_boot_frame probe_splash_fade probe_scaler480
 # vulkan4xenon milestone 28's tries at the sample counts, a probe_occlusion_<try>.xex each, in the order to run them
 # (results/2026-10-16-vulkan4xenon-milestone-28/builds.sh); outside all.
 OCCLUSION_TRIES := registers viz_query reset reset_copy reset_event flush resolve no_counters group_all group_clock \
@@ -173,6 +173,23 @@ $(BUILD)/save_check.xex: $(BUILD)/save_check.elf tools/elf2xex.py
 
 $(BUILD)/save_check_t2.xex: $(BUILD)/save_check.elf tools/elf2xex.py
 	$(PYTHON) tools/elf2xex.py --title-id 0x5853444E --title-name "xsdk save_check 2" $< $@
+
+# A calibration picture presented as a title presents, to see where the display puts the frame on each output; it
+# shows the commit it was built from (CALIBRATION_BUILD names it otherwise). Outside all.
+CALIBRATION_BUILD ?= xsdk $(shell git describe --always --dirty 2>/dev/null)
+$(BUILD)/tests/calibration.o: CFLAGS += -Isrc -DCALIBRATION_BUILD='"$(CALIBRATION_BUILD)"'
+$(BUILD)/tests/calibration.o: .FORCE
+
+$(BUILD)/calibration.elf: $(BUILD)/tests/calibration.o $(BUILD)/libxsdk.a src/xsdk.ld
+	$(CC) $(LDFLAGS) -o $@ $< $(LIBS)
+
+$(BUILD)/calibration.xex: $(BUILD)/calibration.elf tools/elf2xex.py
+	$(PYTHON) tools/elf2xex.py --title-id 0x58534443 --title-name "xsdk calibration" $< $@
+
+calibration: $(BUILD)/calibration.xex
+
+.PHONY: calibration .FORCE
+.FORCE:
 
 # Milestone 56's launch round trip, each title under a title ID of its own; launch_check launches launch_target beside
 # it, and tools/net_http.py serves launch_target for curl_check's.

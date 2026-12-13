@@ -49,7 +49,13 @@ enum {
 
 // Display registers by index: libxenon's names (libxenon:drivers/xenos/xenos.h:11-60), else Xenia's style.
 enum {
+	// The output's window (src/display.c).
+	UNKNOWN_1811 = 0x1811,
+	UNKNOWN_1812 = 0x1812,
+	UNKNOWN_1813 = 0x1813,
+	UNKNOWN_1814 = 0x1814,
 	AVIVO_D1MODE_DESKTOP_HEIGHT = 0x194B,
+	AVIVO_D1MODE_VIEWPORT_START = 0x1960,
 	AVIVO_D1SCL_SCALER_TAP_CONTROL = 0x1965,
 	UNKNOWN_196C = 0x196C,
 	UNKNOWN_196D = 0x196D,
@@ -71,12 +77,17 @@ enum {
 	VERTICAL_FILTER,
 	VERTICAL_SCALE,
 	VERTICAL_PHASE,
+	VIEWPORT_START,
+	WINDOW_1811,
+	WINDOW_1812,
+	WINDOW_1813,
+	WINDOW_1814,
 	SCALER_REGISTERS,
 };
 
 static const uint32_t scaler_registers[SCALER_REGISTERS] = { AVIVO_D1SCL_SCALER_ENABLE, AVIVO_D1SCL_SCALER_TAP_CONTROL,
 	AVIVO_D1MODE_VIEWPORT_SIZE, UNKNOWN_197A, UNKNOWN_196C, UNKNOWN_196D, UNKNOWN_196E, UNKNOWN_1970, UNKNOWN_1971,
-	UNKNOWN_1972 };
+	UNKNOWN_1972, AVIVO_D1MODE_VIEWPORT_START, UNKNOWN_1811, UNKNOWN_1812, UNKNOWN_1813, UNKNOWN_1814 };
 
 // The display reads a word's bytes as B, G, R, A (docs/HARDWARE.md, "A title's buffer on screen").
 static void put(volatile uint32_t *pixels, uint32_t x, uint32_t y, uint32_t argb)
@@ -135,6 +146,13 @@ static void expect_scaler(const VIDEO_MODE *video, uint32_t height, const uint32
 	expected[VERTICAL_FILTER] = start[VERTICAL_FILTER] | BUILT_IN_FILTER;
 	expected[VERTICAL_SCALE] = vertical & SCALE_KEPT;
 	expected[VERTICAL_PHASE] = ((3u << 15) + (vertical >> 9)) & PHASE_KEPT;
+	// The viewport from the surface's top left and the window the whole output, whatever was left there before
+	// (docs/HARDWARE.md, "The picture off-centre at 480p").
+	expected[VIEWPORT_START] = 0;
+	expected[WINDOW_1811] = 0;
+	expected[WINDOW_1812] = 0;
+	expected[WINDOW_1813] = 0;
+	expected[WINDOW_1814] = 0;
 }
 
 // Compares each register, logging the ones that differ when asked to.

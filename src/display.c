@@ -15,6 +15,14 @@
 enum {
 	UNKNOWN_0A10 = 0x0A10,
 	UNKNOWN_0A11 = 0x0A11,
+	// The output's window inside the CRTC's active area: 60, 60, 0 and 0 where VdGetCurrentDisplayInformation gave a
+	// window overscan of 0, 60, 0 and 60 and a 640x360 scaled size on a 640x480 output, all 0 at 1080p; the scaler's
+	// output has to fit the window, or no vblank comes (docs/HARDWARE.md, "The picture off-centre at 480p"). libxenon
+	// writes them 0 (libxenon:drivers/xenos/xenos.c), and names them D1CRTC_MVP_*.
+	UNKNOWN_1811 = 0x1811,
+	UNKNOWN_1812 = 0x1812,
+	UNKNOWN_1813 = 0x1813,
+	UNKNOWN_1814 = 0x1814,
 	D1CRTC_DOUBLE_BUFFER_CONTROL = 0x183B,
 	D1GRPH_PRIMARY_SURFACE_ADDRESS = 0x1844,
 	D1GRPH_PITCH = 0x1848,
@@ -34,6 +42,9 @@ enum {
 	// start and end (xf86-video-radeonhd:src/rhd_regs.h, D1MODE_VLINE_START_END at 0x6538; docs/HARDWARE.md, "XAM's
 	// time comes at a line of the display").
 	D1MODE_VLINE_START_END = 0x194E,
+	// Where in the surface the viewport starts, x high: D3D leaves 160 here for 960x720 of a 1280x720 surface on a
+	// 4:3 output (docs/HARDWARE.md, "The picture off-centre at 480p").
+	AVIVO_D1MODE_VIEWPORT_START = 0x1960,
 	AVIVO_D1MODE_VIEWPORT_SIZE = 0x1961,
 	AVIVO_D1SCL_SCALER_ENABLE = 0x1964,
 	AVIVO_D1SCL_SCALER_TAP_CONTROL = 0x1965,
@@ -93,15 +104,21 @@ enum {
 	VERTICAL_FILTER,
 	VERTICAL_SCALE,
 	VERTICAL_PHASE,
+	VIEWPORT_START,
+	WINDOW_1811,
+	WINDOW_1812,
+	WINDOW_1813,
+	WINDOW_1814,
 	SCALER_REGISTERS,
 };
 
 _Static_assert((int)SCALER_REGISTERS == (int)DISPLAY_SCALER_REGISTERS, "DisplaySize holds the scaler's registers");
 
-// The registers the scaling probes wrote and put back, which gave the display back to XAM (docs/HARDWARE.md).
+// The registers the scaling probes wrote and put back, which gave the display back to XAM, and the viewport's start and
+// the output's window, which a title or the system before may have left elsewhere (docs/HARDWARE.md).
 static const uint32_t scaler_registers[SCALER_REGISTERS] = { AVIVO_D1SCL_SCALER_ENABLE, AVIVO_D1SCL_SCALER_TAP_CONTROL,
 	AVIVO_D1MODE_VIEWPORT_SIZE, UNKNOWN_197A, UNKNOWN_196C, UNKNOWN_196D, UNKNOWN_196E, UNKNOWN_1970, UNKNOWN_1971,
-	UNKNOWN_1972 };
+	UNKNOWN_1972, AVIVO_D1MODE_VIEWPORT_START, UNKNOWN_1811, UNKNOWN_1812, UNKNOWN_1813, UNKNOWN_1814 };
 
 static bool is_open;
 // Whether this title has had the kernel set the output to its mode (take_kernel_mode).
@@ -186,7 +203,7 @@ static uint32_t phase(uint32_t scale_8_24)
 }
 
 // The scaler filling the output with width by height, or showing it 1:1 with the scaler off as libxenon does
-// (xenos.c:381-417).
+// (xenos.c:381-417): the viewport from the surface's top left, the window the whole output.
 static void plan_values(uint32_t width, uint32_t height, uint32_t *values)
 {
 	const uint32_t horizontal = scale(width, output_width);
@@ -201,6 +218,11 @@ static void plan_values(uint32_t width, uint32_t height, uint32_t *values)
 	values[VERTICAL_FILTER] = old_scaler[VERTICAL_FILTER] | BUILT_IN_FILTER;
 	values[VERTICAL_SCALE] = vertical;
 	values[VERTICAL_PHASE] = phase(vertical);
+	values[VIEWPORT_START] = 0;
+	values[WINDOW_1811] = 0;
+	values[WINDOW_1812] = 0;
+	values[WINDOW_1813] = 0;
+	values[WINDOW_1814] = 0;
 }
 
 // The front buffer a scaling mode gives on the output planned: 1920x1080 for the 1080p mode on a 1920x1080 widescreen

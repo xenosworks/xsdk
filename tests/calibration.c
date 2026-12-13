@@ -1,0 +1,224 @@
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "gpu_private.h"
+#include "text_font.h"
+#include "tiled_index.h"
+#include "xsdk/display.h"
+#include "xsdk/gpu.h"
+#include "xsdk/kernel.h"
+#include "xsdk/log.h"
+#include "xsdk/present.h"
+
+// A calibration picture, presented as a title presents its frames, to see where the display puts a 1280x720 frame:
+// a 1-pixel white border on the frame's edges, red, green, blue and yellow corner squares at the top left, top right,
+// bottom left and bottom right, a centred cross, ticks every 64 pixels along the edges, numbered every 128 along the
+// top and the left, and the build's name. It runs until Back on controller 1, logging the display's registers once
+// its frames are up, so a run shows what the display was set to.
+
+#ifndef CALIBRATION_BUILD
+#define CALIBRATION_BUILD "unnamed build"
+#endif
+
+enum {
+	WIDTH = 1280,
+	HEIGHT = 720,
+	BUFFERS = 2,
+	SWAP_INTERVAL = 1,
+	BEGIN_TIMEOUT_MS = 1000,
+	LOG_AT_FRAME = 60,
+	STATS_EVERY_FRAMES = 600,
+	CORNER = 48,
+	CORNER_INSET = 3,
+	TICK = 64,
+	TICK_LENGTH = 16,
+	LABEL_EVERY = 128,
+	CROSS_HALF_WIDTH = 1,
+	TEXT_SCALE = 2,
+	LABEL_SCALE = 1,
+	LINE_BYTES = 96,
+	FIRST_PRINTABLE = 0x20,
+	LAST_PRINTABLE = 0x7E,
+	LEFT_BIT = 0x8000,
+	BACKGROUND = 0xFF303040,
+	WHITE = 0xFFFFFFFF,
+	RED = 0xFFFF0000,
+	GREEN = 0xFF00FF00,
+	BLUE = 0xFF0000FF,
+	YELLOW = 0xFFFFFF00,
+	CYAN = 0xFF00FFFF,
+};
+
+static volatile uint32_t *frame_pixels;
+
+// The display reads a word's bytes as B, G, R, A (docs/HARDWARE.md, "A title's buffer on screen").
+static void put(uint32_t x, uint32_t y, uint32_t argb)
+{
+	if (x < WIDTH && y < HEIGHT)
+		frame_pixels[tiled_index(x, y, WIDTH)] = __builtin_bswap32(argb);
+}
+
+static void rect(uint32_t x0, uint32_t y0, uint32_t width, uint32_t height, uint32_t argb)
+{
+	for (uint32_t y = y0; y < y0 + height; y++)
+		for (uint32_t x = x0; x < x0 + width; x++)
+			put(x, y, argb);
+}
+
+// ASCII from src/text_font.h, whose glyphs 1 to 95 are code points 0x20 to 0x7E.
+static void text(uint32_t x, uint32_t y, uint32_t scale, uint32_t argb, const char *string)
+{
+	for (; *string; string++, x += 10 * scale) {
+		const uint32_t c = (uint8_t)*string;
+		const uint32_t glyph = c >= FIRST_PRINTABLE && c <= LAST_PRINTABLE ? c - FIRST_PRINTABLE + 1 : 0;
+		for (uint32_t row = 0; row < TEXT_FONT_ROWS; row++) {
+			const uint32_t bits = text_font_rows[glyph][row];
+			for (uint32_t column = 0; column < 16; column++) {
+				if (bits & (LEFT_BIT >> column))
+					rect(x + column * scale, y + row * scale, scale, scale, argb);
+			}
+		}
+	}
+}
+
+static void draw(const VIDEO_MODE *mode, bool letterboxed)
+{
+	rect(0, 0, WIDTH, HEIGHT, BACKGROUND);
+	for (uint32_t x = 0; x < WIDTH; x++) {
+		put(x, 0, WHITE);
+		put(x, HEIGHT - 1, WHITE);
+	}
+	for (uint32_t y = 0; y < HEIGHT; y++) {
+		put(0, y, WHITE);
+		put(WIDTH - 1, y, WHITE);
+	}
+	rect(CORNER_INSET, CORNER_INSET, CORNER, CORNER, RED);
+	rect(WIDTH - CORNER_INSET - CORNER, CORNER_INSET, CORNER, CORNER, GREEN);
+	rect(CORNER_INSET, HEIGHT - CORNER_INSET - CORNER, CORNER, CORNER, BLUE);
+	rect(WIDTH - CORNER_INSET - CORNER, HEIGHT - CORNER_INSET - CORNER, CORNER, CORNER, YELLOW);
+	rect(WIDTH / 2 - CROSS_HALF_WIDTH, 0, 2 * CROSS_HALF_WIDTH, HEIGHT, WHITE);
+	rect(0, HEIGHT / 2 - CROSS_HALF_WIDTH, WIDTH, 2 * CROSS_HALF_WIDTH, WHITE);
+	char label[LINE_BYTES];
+	for (uint32_t x = TICK; x < WIDTH; x += TICK) {
+		rect(x - 1, 1, 2, TICK_LENGTH, CYAN);
+		rect(x - 1, HEIGHT - 1 - TICK_LENGTH, 2, TICK_LENGTH, CYAN);
+		if (x % LABEL_EVERY == 0 && x != WIDTH / 2) {
+			(void)snprintf(label, sizeof label, "%u", (unsigned)x);
+			text(x + 3, TICK_LENGTH + 2, LABEL_SCALE, CYAN, label);
+		}
+	}
+	for (uint32_t y = TICK; y < HEIGHT; y += TICK) {
+		rect(1, y - 1, TICK_LENGTH, 2, CYAN);
+		rect(WIDTH - 1 - TICK_LENGTH, y - 1, TICK_LENGTH, 2, CYAN);
+		if (y % LABEL_EVERY == 0 && y != HEIGHT / 2) {
+			(void)snprintf(label, sizeof label, "%u", (unsigned)y);
+			text(TICK_LENGTH + 4, y + 3, LABEL_SCALE, CYAN, label);
+		}
+	}
+	const uint32_t left = 360;
+	text(left, 140, TEXT_SCALE, WHITE, "xsdk display calibration");
+	text(left, 190, TEXT_SCALE, YELLOW, CALIBRATION_BUILD);
+	(void)snprintf(label, sizeof label, "output %ux%u%s, %s", (unsigned)mode->display_width,
+		(unsigned)mode->display_height, mode->is_interlaced ? "i" : "p", mode->is_widescreen ? "16:9" : "4:3");
+	text(left, 400, TEXT_SCALE, WHITE, label);
+	text(left, 440, TEXT_SCALE, WHITE, letterboxed ? "letterboxed by xsdk_present" : "not letterboxed");
+	text(left, 480, TEXT_SCALE, WHITE, "Back on controller 1 ends it");
+	__asm__ volatile("sync" ::: "memory");
+}
+
+// The CRTC's window, the graphics surface, and the mode and scaler block, in rows of 8; not the scaler's coefficient
+// data port (0x195F), which a read may step.
+static void log_registers(const char *when)
+{
+	static const uint32_t ranges[][2] = { { 0x1800, 0x1818 }, { 0x1840, 0x1850 }, { 0x1948, 0x1980 } };
+	for (uint32_t i = 0; i < sizeof ranges / sizeof ranges[0]; i++) {
+		for (uint32_t row = ranges[i][0]; row < ranges[i][1]; row += 8) {
+			uint32_t v[8];
+			for (uint32_t j = 0; j < 8; j++)
+				v[j] = row + j == 0x195F ? 0 : gpu_registers[row + j];
+			xsdk_log_write("calibration: %s: %04X: %08X %08X %08X %08X %08X %08X %08X %08X", when, (unsigned)row,
+				(unsigned)v[0], (unsigned)v[1], (unsigned)v[2], (unsigned)v[3], (unsigned)v[4], (unsigned)v[5],
+				(unsigned)v[6], (unsigned)v[7]);
+		}
+	}
+}
+
+static void log_display_information(void)
+{
+	DISPLAY_INFO info;
+	VdGetCurrentDisplayInformation(&info);
+	xsdk_log_write(
+		"calibration: VdGetCurrentDisplayInformation: front buffer %ux%u, display %ux%u, window overscan "
+		"%u %u %u %u, scaled %ux%u",
+		(unsigned)info.front_buffer_width, (unsigned)info.front_buffer_height, (unsigned)info.display_width,
+		(unsigned)info.display_height, (unsigned)info.display_window_overscan[0],
+		(unsigned)info.display_window_overscan[1], (unsigned)info.display_window_overscan[2],
+		(unsigned)info.display_window_overscan[3], (unsigned)info.scaler_parameters[4],
+		(unsigned)info.scaler_parameters[5]);
+}
+
+static void log_stats(uint32_t frame)
+{
+	XsdkPresentStats stats;
+	xsdk_present_stats(&stats);
+	xsdk_log_write("calibration: frame %u: %u flips over %u vblanks, %u missed, %u late", (unsigned)frame,
+		(unsigned)stats.flips, (unsigned)stats.vblanks, (unsigned)stats.missed, (unsigned)stats.late);
+}
+
+static bool back_pressed(void)
+{
+	INPUT_STATE input;
+	return XamInputGetState(0, 0, &input) == ERROR_SUCCESS && input.gamepad.buttons & INPUT_GAMEPAD_BACK;
+}
+
+int main(void)
+{
+	xsdk_log_write("calibration: %s", CALIBRATION_BUILD);
+	VIDEO_MODE mode;
+	VdQueryVideoMode(&mode);
+	xsdk_log_write("calibration: VdQueryVideoMode %ux%u, interlaced %u, widescreen %u, %.3f Hz",
+		(unsigned)mode.display_width, (unsigned)mode.display_height, (unsigned)mode.is_interlaced,
+		(unsigned)mode.is_widescreen, (double)mode.refresh_rate);
+	log_display_information();
+	log_registers("at start");
+	NTSTATUS status = xsdk_gpu_open();
+	uint32_t width = 0;
+	uint32_t height = 0;
+	if (NT_SUCCESS(status))
+		status = xsdk_present_open(XSDK_DISPLAY_720P, BUFFERS, SWAP_INTERVAL, &width, &height);
+	if (!NT_SUCCESS(status) || width != WIDTH || height != HEIGHT) {
+		xsdk_log_write(
+			"calibration: FAILED to open: 0x%08X, %ux%u", (unsigned)status, (unsigned)width, (unsigned)height);
+		return 1;
+	}
+	const bool letterboxed = xsdk_display_letterboxed();
+	uint32_t frame = 0;
+	for (; !back_pressed(); frame++) {
+		uint32_t address;
+		status = xsdk_present_begin(&address, BEGIN_TIMEOUT_MS);
+		if (!NT_SUCCESS(status)) {
+			xsdk_log_write("calibration: FAILED, xsdk_present_begin returned 0x%08X at frame %u", (unsigned)status,
+				(unsigned)frame);
+			log_registers("failed");
+			break;
+		}
+		if (frame < BUFFERS) {
+			frame_pixels = xsdk_present_pixels(address);
+			draw(&mode, letterboxed);
+		}
+		xsdk_present_end();
+		if (frame == LOG_AT_FRAME) {
+			log_stats(frame);
+			log_registers("shown");
+		} else if (frame % STATS_EVERY_FRAMES == 0) {
+			log_stats(frame);
+		}
+	}
+	log_stats(frame);
+	xsdk_present_close();
+	status = xsdk_gpu_close();
+	xsdk_log_write("calibration: done, xsdk_gpu_close 0x%08X", (unsigned)status);
+	return 0;
+}
