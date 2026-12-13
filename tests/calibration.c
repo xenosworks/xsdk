@@ -13,7 +13,7 @@
 #include "xsdk/present.h"
 
 // A calibration picture, presented as a title presents its frames, to see where the display puts the frame (1280x720,
-// or the kernel's size where xsdk shows the kernel's mode, as on interlaced outputs):
+// or the kernel's size where xsdk shows the kernel's mode, as at 480i and 576i):
 // a 1-pixel white border on the frame's edges, red, green, blue and yellow corner squares at the top left, top right,
 // bottom left and bottom right, a centred cross, ticks every 64 pixels along the edges, numbered every 128 along the
 // top and the left, and the build's name. It runs until Back on controller 1, logging the display's registers once

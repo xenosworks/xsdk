@@ -61,6 +61,8 @@ enum {
 	UNKNOWN_1971 = 0x1971,
 	UNKNOWN_1972 = 0x1972,
 	UNKNOWN_197A = 0x197A,
+	// The bottom field's vertical phase on an interlaced output (docs/HARDWARE.md, "XAM's UI on interlaced outputs").
+	UNKNOWN_1977 = 0x1977,
 };
 
 enum {
@@ -79,12 +81,13 @@ enum {
 	WINDOW_1812,
 	WINDOW_1813,
 	WINDOW_1814,
+	VERTICAL_PHASE_BOTTOM,
 	SCALER_REGISTERS,
 };
 
 static const uint32_t scaler_registers[SCALER_REGISTERS] = { AVIVO_D1SCL_SCALER_ENABLE, AVIVO_D1SCL_SCALER_TAP_CONTROL,
 	AVIVO_D1MODE_VIEWPORT_SIZE, UNKNOWN_197A, UNKNOWN_196C, UNKNOWN_196D, UNKNOWN_196E, UNKNOWN_1970, UNKNOWN_1971,
-	UNKNOWN_1972, AVIVO_D1MODE_VIEWPORT_START, UNKNOWN_1811, UNKNOWN_1812, UNKNOWN_1813, UNKNOWN_1814 };
+	UNKNOWN_1972, AVIVO_D1MODE_VIEWPORT_START, UNKNOWN_1811, UNKNOWN_1812, UNKNOWN_1813, UNKNOWN_1814, UNKNOWN_1977 };
 
 // The display reads a word's bytes as B, G, R, A (docs/HARDWARE.md, "A title's buffer on screen").
 static void put(volatile uint32_t *pixels, uint32_t x, uint32_t y, uint32_t argb)
@@ -126,10 +129,31 @@ static void read_scaler(uint32_t *values)
 		values[i] = probe_gpu_registers[scaler_registers[i]];
 }
 
-// The output's lines a 1280x720 picture takes: all of them on a widescreen, three quarters on a 4:3 screen.
-static uint32_t picture_lines(const VIDEO_MODE *video, bool letterboxed)
+// The output's lines a 1280x720 picture takes, on an even line: all of a 16:9 screen's, three quarters of a 4:3
+// screen's, and all where the bars would be under 1% of them. A TV's sizes take the widescreen setting's shape, a
+// monitor's their own, its pixels square: 810 of 1440x900's 900, 720 of 1280x1024's 1024. Forced, no more than 4:3's.
+static uint32_t lines_for(uint32_t height, double shape)
 {
-	return letterboxed ? video->display_height * 3 / 4 & ~1u : video->display_height;
+	const uint32_t lines = (uint32_t)(height * shape * 9.0 / 16.0 + 1e-6);
+	return lines * 100 >= height * 99 ? height : lines & ~1u;
+}
+
+static uint32_t picture_lines(const VIDEO_MODE *video, bool forced)
+{
+	const uint32_t width = video->display_width;
+	const uint32_t height = video->display_height;
+	const bool tv = height == 480 || height == 576 ? width <= 720
+												   : (width == 1280 && height == 720) || (width == 1920 && height == 1080);
+	const uint32_t lines =
+		lines_for(height, tv ? (video->is_widescreen ? 16.0 / 9.0 : 4.0 / 3.0) : (double)width / height);
+	const uint32_t boxed = lines_for(height, 4.0 / 3.0);
+	return forced && boxed < lines ? boxed : lines;
+}
+
+// Whether xsdk scales to the output: progressive, or 1080i; 480i and 576i keep the kernel's mode (src/display.c).
+static bool xsdk_scales(const VIDEO_MODE *video)
+{
+	return !video->is_interlaced || video->display_height >= 720;
 }
 
 // What the scaler should read back for a 1280-wide surface this high on this output, scaled into lines of the output
@@ -158,6 +182,10 @@ static void expect_scaler(
 	expected[WINDOW_1812] = video->display_height - lines - expected[WINDOW_1811];
 	expected[WINDOW_1813] = 0;
 	expected[WINDOW_1814] = 0;
+	// Each field's lines: the bottom field starts a scale step after the top.
+	expected[VERTICAL_PHASE_BOTTOM] = video->is_interlaced
+		? ((3u << 15) + (vertical >> 9) + (vertical >> 8)) & PHASE_KEPT
+		: start[VERTICAL_PHASE_BOTTOM];
 }
 
 // Compares each register, logging the ones that differ when asked to.
@@ -255,11 +283,10 @@ static void check_letterbox(const VIDEO_MODE *video, const uint32_t *start)
 	uint32_t values[SCALER_REGISTERS];
 	read_scaler(values);
 	uint32_t expected[SCALER_REGISTERS];
-	// An interlaced output keeps the kernel's mode, which letterboxes nothing (src/display.c).
-	if (video->is_interlaced)
-		memcpy(expected, start, sizeof expected);
-	else
+	if (xsdk_scales(video))
 		expect_scaler(video, HEIGHT, picture_lines(video, true), start, expected);
+	else
+		memcpy(expected, start, sizeof expected);
 	const bool surface = probe_gpu_registers[D1GRPH_PITCH] == WIDTH && probe_gpu_registers[D1GRPH_X_END] == WIDTH &&
 		probe_gpu_registers[D1GRPH_Y_END] == HEIGHT;
 	if (shown && !surface)
@@ -268,8 +295,7 @@ static void check_letterbox(const VIDEO_MODE *video, const uint32_t *start)
 			(unsigned)probe_gpu_registers[D1GRPH_Y_END]);
 	check("scale: letterboxed, the display shows a 1280x720 front buffer in the window's three quarters of the lines",
 		shown && surface && scaler_matches(values, expected, "letterboxed", true));
-	check("scale: letterboxed, the front buffer holds the frame on every row",
-		shown && letterbox_holds(address));
+	check("scale: letterboxed, the front buffer holds the frame on every row", shown && letterbox_holds(address));
 	if (NT_SUCCESS(status))
 		xsdk_present_close();
 	(void)xsdk_thread_sleep(SETTLE_MS);
@@ -285,7 +311,8 @@ void test_scale(void)
 	if (!NT_SUCCESS(status))
 		return;
 	VIDEO_MODE video;
-	VdQueryVideoMode(&video);
+	memset(&video, 0, sizeof video);
+	VdQueryRealVideoMode(&video);
 	const bool has_output = video.display_width && video.display_height;
 	check("scale: the kernel reports the output's size", has_output);
 	if (!has_output) {
@@ -295,14 +322,13 @@ void test_scale(void)
 	uint32_t start[SCALER_REGISTERS];
 	read_scaler(start);
 	uint32_t expected[SCALER_REGISTERS];
-	// On a 4:3 screen the display letterboxes a surface of the mode's size itself. An interlaced output keeps the
-	// kernel's mode, its front buffer shown with the kernel's own scaler.
-	if (video.is_interlaced)
-		memcpy(expected, start, sizeof expected);
+	// On a screen narrower than 16:9 the display letterboxes a surface of the mode's size itself.
+	if (xsdk_scales(&video))
+		expect_scaler(&video, HEIGHT, picture_lines(&video, false), start, expected);
 	else
-		expect_scaler(&video, HEIGHT, picture_lines(&video, !video.is_widescreen), start, expected);
-	// The kernel's own 640x480 scaling must fail the comparison, or it would pass anything.
-	if (!video.is_interlaced)
+		memcpy(expected, start, sizeof expected);
+	// The kernel's own scaling must fail the comparison, or it would pass anything.
+	if (xsdk_scales(&video))
 		check("scale: the kernel's own scaler settings fail the check", !scaler_matches(start, expected, "", false));
 	uint32_t width = 0;
 	uint32_t height = 0;

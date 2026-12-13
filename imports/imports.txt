@@ -64,6 +64,7 @@ xboxkrnl.exe  0x1C3  VdInitializeRingBuffer
 xboxkrnl.exe  0x1CA  VdQueryVideoMode
 xboxkrnl.exe  0x1D3  VdSetDisplayMode
 xboxkrnl.exe  0x1D4  VdSetDisplayModeOverride
+xboxkrnl.exe  0x2D2  VdQueryRealVideoMode
 xboxkrnl.exe  0x1D5  VdSetGraphicsInterruptCallback
 xboxkrnl.exe  0x1D9  VdSetSystemCommandBufferGpuIdentifierAddress
 xboxkrnl.exe  0x1DC  VdShutdownEngines

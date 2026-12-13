@@ -22,8 +22,9 @@ work begins.
 - **A native TLS model.** `thread_local` uses GCC's emulated TLS over `KeTlsGetValue`. A GCC change that loads
   `tls_ptr` from `0(r13)` first would reach static TLS directly, if emulated TLS proves too slow (SCOPE.md section
   2.5).
-- **720p on interlaced outputs (1080i, 480i).** `XSDK_DISPLAY_720P` keeps the kernel's front buffer there (640x480,
-  704x480, 640x576 or 704x576 on a standard-definition output), as scaling on an interlaced output isn't tried;
+- **720p on standard-definition interlaced outputs (480i, 576i).** 1080i is scaled; at 480i and 576i, which only the
+  composite and component cables give, `XSDK_DISPLAY_720P` keeps the kernel's front buffer (640x480, 704x480, 640x576
+  or 704x576), as scaling there isn't tried on hardware;
   `xsdk_display_planned_size` says which, before the display is open, and a title scales its frame onto it itself. Likely pieces: libxenon writes `AVIVO_D1MODE_DATA_FORMAT` 1 for interlaced modes
   (libxenon:drivers/xenos/xenos.c:391), and xenon-emu names a second vertical start phase, 0x65DC,
   `D1SCL_VERT_FILTER_INIT_BOT` (XenosRegisters.h:935).

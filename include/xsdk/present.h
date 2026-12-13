@@ -36,8 +36,8 @@ typedef struct {
 
 // Opens the display in this mode with buffer_count front buffers, 2 to 4; each frame shows for swap_interval vblanks.
 // A 720p display the splash holds (xsdk_splash_begin) is taken over, and its logo shows until the first frame. Where
-// the screen is 4:3, the scaler puts each 1280x720 frame in the middle three quarters of the output's lines, black
-// bars above and below, as the splash is too.
+// the screen is narrower than 16:9, the scaler puts each 1280x720 frame across its width in the middle of the output's
+// lines, black bars above and below (three quarters of them on a 4:3 screen), as the splash is too.
 NTSTATUS xsdk_present_open(
 	XsdkDisplayMode mode, uint32_t buffer_count, uint32_t swap_interval, uint32_t *width, uint32_t *height);
 // Waits up to timeout_ms for the next front buffer to come off screen, then gives the address to resolve the frame

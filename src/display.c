@@ -151,6 +151,8 @@ static uint32_t new_scaler[SCALER_REGISTERS];
 // The output the scaler fills, while scaling.
 static uint32_t output_width;
 static uint32_t output_height;
+// The output lines a 16:9 picture takes, while scaling: output_height, or fewer where letterboxed.
+static uint32_t area_lines;
 // The size of the surface shown, while scaling: the front buffer's, or XAM's while the Guide shows.
 static DisplaySize shown_size;
 
@@ -257,32 +259,73 @@ static void plan_values(uint32_t width, uint32_t height, uint32_t *values)
 	plan_area(width, height, output_height, values);
 }
 
-// The lines a 16:9 picture takes on a 4:3 screen: three quarters of the output's, whatever its pixels' shape (360 of
-// 480, 432 of 576), on an even line.
+// The lines a 16:9 picture takes on the output, from area_lines.
 static uint32_t letterbox_lines(void)
 {
-	return output_height * 3 / 4 & ~1u;
+	return area_lines;
 }
 
-// The front buffer a scaling mode gives on the output planned: 1920x1080 for the 1080p mode on a 1920x1080 widescreen
-// output, not letterboxed; 1280x720 otherwise.
-static void size_on(XsdkDisplayMode mode, bool letterbox, uint32_t width_out, uint32_t height_out, uint32_t *width,
-	uint32_t *height)
+// Whether a size is a TV's, its screen 16:9 or 4:3 as the widescreen setting says, its pixels any shape (720x480 is
+// both); any other is a monitor's, its pixels square, its screen the size's shape (1280x1024 is 5:4, 1440x900 16:10).
+static bool tv_size(uint32_t width, uint32_t height)
 {
-	const bool full = mode == XSDK_DISPLAY_1080P && !letterbox && width_out == WIDTH_1080P && height_out == HEIGHT_1080P;
+	return (height == 480 || height == 576) ? width <= 720
+											: (width == 1280 && height == 720) || (width == 1920 && height == 1080);
+}
+
+// The lines of the output a picture of this shape takes, across its width, on an even line; all of them where it's
+// at least as wide, or the bars would be under 1% of the lines (1366x768, 1360x768).
+static uint32_t lines_at(const VIDEO_MODE *video, uint32_t screen_across, uint32_t screen_down)
+{
+	const uint32_t height = video->display_height;
+	const uint32_t lines = (uint32_t)((uint64_t)height * screen_across * 9 / ((uint64_t)screen_down * 16));
+	return lines * 100 >= height * 99 ? height : lines & ~1u;
+}
+
+// The lines of the output a 16:9 picture takes: every line of a 16:9 screen; on a narrower one, as many as its width
+// gives at 16:9, the rest bars above and below (360 of 480 on 4:3, 810 of 900 on 16:10, 720 of 1024 on 5:4). Forced, no
+// more than on a 4:3 screen.
+static uint32_t picture_lines(const VIDEO_MODE *video, bool forced)
+{
+	const bool tv = tv_size(video->display_width, video->display_height);
+	uint32_t lines = tv ? lines_at(video, video->is_widescreen ? 16 : 4, video->is_widescreen ? 9 : 3)
+						: lines_at(video, video->display_width, video->display_height);
+	const uint32_t boxed = lines_at(video, 4, 3);
+	return forced && boxed < lines ? boxed : lines;
+}
+
+// The output's mode: its own size where VdQueryVideoMode gives 1280x720 for it (1440x900, 1680x1050); VdQueryVideoMode's
+// where the real one has no size.
+static void query_mode(VIDEO_MODE *video)
+{
+	memset(video, 0, sizeof *video);
+	VdQueryRealVideoMode(video);
+	if (!video->display_width || !video->display_height) {
+		memset(video, 0, sizeof *video);
+		VdQueryVideoMode(video);
+	}
+}
+
+// The front buffer a scaling mode gives on the output planned: 1920x1080 for the 1080p mode on a progressive 1920x1080
+// widescreen output, not letterboxed; 1280x720 otherwise.
+static void size_on(XsdkDisplayMode mode, const VIDEO_MODE *video, bool letterbox, uint32_t *width, uint32_t *height)
+{
+	const bool full = mode == XSDK_DISPLAY_1080P && !letterbox && !video->is_interlaced &&
+		video->display_width == WIDTH_1080P && video->display_height == HEIGHT_1080P;
 	*width = full ? WIDTH_1080P : WIDTH_720P;
 	*height = full ? HEIGHT_1080P : HEIGHT_720P;
 }
 
 static void size_for(XsdkDisplayMode mode, uint32_t *width, uint32_t *height)
 {
-	size_on(mode, letterboxed, output_width, output_height, width, height);
+	size_on(mode, &opened_mode, letterboxed, width, height);
 }
 
-// Whether the SDK scales its front buffer to this output; otherwise the kernel's mode.
+// Whether the SDK scales its front buffer to this output: progressive, or 1080i; otherwise the kernel's mode. 480i and
+// 576i, which only the composite and component cables give, stay on the kernel's mode, untried.
 static bool scales_to(const VIDEO_MODE *video)
 {
-	return !video->is_interlaced && video->display_width && video->display_height;
+	return video->display_width && video->display_height && (!video->is_interlaced || video->display_height >= 720);
 }
 
 // The kernel works out its mode from the settings and a title's mode override, and forgets the override when a title
@@ -317,7 +360,7 @@ bool xsdk_display_mode_changed(void)
 {
 	assert(is_open);
 	VIDEO_MODE now;
-	VdQueryVideoMode(&now);
+	query_mode(&now);
 	return !same_mode(&now, &opened_mode);
 }
 
@@ -326,15 +369,14 @@ void xsdk_display_planned_size(XsdkDisplayMode mode, uint32_t *width, uint32_t *
 	take_kernel_mode();
 	const uint32_t viewport = gpu_registers[AVIVO_D1MODE_VIEWPORT_SIZE];
 	VIDEO_MODE video;
-	VdQueryVideoMode(&video);
+	query_mode(&video);
 	if (!viewport) {
 		*width = *height = 0;
 	} else if (mode == XSDK_DISPLAY_KERNEL || !scales_to(&video)) {
 		*width = viewport >> 16;
 		*height = viewport & 0xFFFF;
 	} else {
-		size_on(mode, !video.is_widescreen || letterbox_forced, video.display_width, video.display_height, width,
-			height);
+		size_on(mode, &video, picture_lines(&video, letterbox_forced) < video.display_height, width, height);
 	}
 }
 
@@ -359,8 +401,8 @@ static void save_scaler(void)
 	old_vline_height = old_scaler[VIEWPORT_SIZE] & 0xFFFF;
 }
 
-// The output the kernel's scaler fills, size times its scale's inverse: the kernel's window inside the CRTC's active area,
-// 1920x1080 at 1080i (docs/HARDWARE.md, "XAM's UI on interlaced outputs").
+// The output the kernel's scaler fills, size times its scale's inverse: the kernel's window inside the CRTC's active
+// area, 1920x1080 at 1080i (docs/HARDWARE.md, "XAM's UI on interlaced outputs").
 static uint32_t scaled_size(uint32_t size, uint32_t scale_8_24)
 {
 	if (!old_scaler[SCALER_ENABLE] || !scale_8_24)
@@ -382,30 +424,30 @@ static void plan_kernel(uint32_t viewport)
 		interlaced ? ", interlaced" : "");
 }
 
-// Plans the mode's front buffer filling the output.
+// Plans the mode's front buffer on the output: across its width, and down the lines a 16:9 picture takes there.
 static bool plan_scaler(XsdkDisplayMode mode)
 {
-	VIDEO_MODE video;
-	VdQueryVideoMode(&video);
+	const VIDEO_MODE video = opened_mode;
 	if (!scales_to(&video)) {
-		xsdk_log_write("display: the output is %ux%u, interlaced %u, which 1280x720 isn't tried on; the kernel's mode",
+		xsdk_log_write("display: the output is %ux%u, interlaced %u, which xsdk doesn't scale to; the kernel's mode",
 			(unsigned)video.display_width, (unsigned)video.display_height, (unsigned)video.is_interlaced);
 		return false;
 	}
 	save_scaler();
 	output_width = video.display_width;
 	output_height = video.display_height;
-	letterboxed = !video.is_widescreen || letterbox_forced;
+	area_lines = picture_lines(&video, letterbox_forced);
+	letterboxed = area_lines < output_height;
 	size_for(mode, &mode_width, &mode_height);
-	// What xsdk_display_show shows the mode's surface with, the splash and present's frames: at its shape on a 4:3
-	// screen.
+	// What xsdk_display_show shows the mode's surface with, the splash and present's frames: at its shape on a screen
+	// narrower than 16:9.
 	plan_area(mode_width, mode_height, letterboxed ? letterbox_lines() : output_height, new_scaler);
-	xsdk_log_write("display: %ux%u %s to the %ux%u output", (unsigned)mode_width, (unsigned)mode_height,
+	xsdk_log_write("display: %ux%u %s to the %ux%u%s output", (unsigned)mode_width, (unsigned)mode_height,
 		new_scaler[SCALER_ENABLE] ? "scaled" : "shown 1:1", (unsigned)video.display_width,
-		(unsigned)video.display_height);
+		(unsigned)video.display_height, video.is_interlaced ? " interlaced" : "");
 	if (letterboxed)
-		xsdk_log_write("display: xsdk_present letterboxes its frames, as %s",
-			video.is_widescreen ? "the title asks" : "the screen is 4:3");
+		xsdk_log_write("display: xsdk_present letterboxes its frames into %u lines, as %s", (unsigned)area_lines,
+			letterbox_forced ? "the title asks" : "the screen is narrower than 16:9");
 	return true;
 }
 
@@ -502,7 +544,8 @@ NTSTATUS xsdk_display_open(XsdkDisplayMode mode, uint32_t *width, uint32_t *heig
 {
 	assert(!is_open);
 	take_kernel_mode();
-	VdQueryVideoMode(&opened_mode);
+	// The output's own mode, 1440x900 where VdQueryVideoMode gives 1280x720.
+	query_mode(&opened_mode);
 	// The size the display scales up, width high (xenia:src/xenia/gpu/graphics_system.cc:191-194; docs/HARDWARE.md).
 	const uint32_t viewport = gpu_registers[AVIVO_D1MODE_VIEWPORT_SIZE];
 	if (!viewport) {

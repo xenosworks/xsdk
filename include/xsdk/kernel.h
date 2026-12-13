@@ -492,6 +492,10 @@ uint32_t VdInitializeEngines(
 // size_log2 is log2 of the ring's size in 8-byte units (xenia:src/xenia/gpu/command_processor.cc:312).
 void VdInitializeRingBuffer(uint32_t physical_address, uint32_t size_log2);
 void VdQueryVideoMode(VIDEO_MODE *mode);
+// As VdQueryVideoMode, but the output's own size where VdQueryVideoMode gives 1280x720 for it: 1440x900 and 1680x1050,
+// which the kernel letterboxes a 1280x720 front buffer into itself (VdpIsVideoResolutionDriverInternal; debug kernel
+// 2.0.17489.0, VdpQueryVideoMode 0x800f6c60 with its second argument 1).
+void VdQueryRealVideoMode(VIDEO_MODE *mode);
 // Bit 30 always set, bits 28-29 the colour space (xenia:src/xenia/kernel/xboxkrnl/xboxkrnl_video.cc:166-183).
 uint32_t VdSetDisplayMode(uint32_t flags);
 // The kernel keeps one callback and calls it with source 0 at vblank (xenia:src/xenia/gpu/graphics_system.cc:234-272).

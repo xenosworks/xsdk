@@ -1,12 +1,12 @@
 --- a/src/display.c
 +++ b/src/display.c
-@@ -399,7 +399,8 @@ static bool plan_scaler(XsdkDisplayMode mode)
+@@ -441,7 +441,8 @@
  	size_for(mode, &mode_width, &mode_height);
- 	// What xsdk_display_show shows the mode's surface with, the splash and present's frames: at its shape on a 4:3
- 	// screen.
+ 	// What xsdk_display_show shows the mode's surface with, the splash and present's frames: at its shape on a screen
+ 	// narrower than 16:9.
 -	plan_area(mode_width, mode_height, letterboxed ? letterbox_lines() : output_height, new_scaler);
-+	// Broken on purpose: the frame scaled to every line of a 4:3 output, stretched.
++	// Broken on purpose: the frame scaled to every line of a narrower output, stretched.
 +	plan_area(mode_width, mode_height, output_height, new_scaler);
- 	xsdk_log_write("display: %ux%u %s to the %ux%u output", (unsigned)mode_width, (unsigned)mode_height,
+ 	xsdk_log_write("display: %ux%u %s to the %ux%u%s output", (unsigned)mode_width, (unsigned)mode_height,
  		new_scaler[SCALER_ENABLE] ? "scaled" : "shown 1:1", (unsigned)video.display_width,
- 		(unsigned)video.display_height);
+ 		(unsigned)video.display_height, video.is_interlaced ? " interlaced" : "");

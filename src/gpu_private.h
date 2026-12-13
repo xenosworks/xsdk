@@ -316,7 +316,7 @@ typedef struct {
 } DisplaySize;
 
 // Plans a surface of this size filling the output, as the 720p mode's front buffer does; false where the display isn't
-// on that mode's scaling (the kernel's mode, an interlaced output).
+// on that mode's scaling (the kernel's mode, 480i or 576i).
 bool xsdk_display_plan(uint32_t width, uint32_t height, uint32_t pitch, DisplaySize *size);
 // What xsdk_display_show shows a surface of the mode's size with: letterboxed where the display is, the output's
 // window holding the bars, for the splash and xsdk_present's frames alike.

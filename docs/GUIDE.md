@@ -40,7 +40,7 @@ out once it returns, and at exit, as one left in place froze the console as the 
 | `xsdk_gpu_open()` | the GPU taken from XAM's D3D device, its ring and xsdk's set-up; opened again while open, only one more open to close | `xsdk_gpu_close` for each open, `xsdk_gpu_close_all`, or exit | drawing |
 | `xsdk_splash_set_image(pixels, w, h)` | the title's own image, up to 1280x720, for the next begin in place of the logo; NULL for the logo | itself, with NULL | one, before `xsdk_splash_begin` |
 | `xsdk_splash_begin()` | the logo, or the title's image, up on a 1280x720 display, the GPU open first (before it, the boot animation draws over the splash); a second begin leaves it as it is. It returns at once: the half-second fade, from black or from the boot animation's last frame when the title starts while it plays, runs on hardware thread 3, and the first frame (`xsdk_present_begin`) waits for it. After the fade, that thread hands the splash to `VdSwap` every frame while the title has released the GPU, so XAM's notifications show over it; begin releases it | `xsdk_splash_end`, or `xsdk_present_open` taking the display over, the logo staying until its first frame | drawing |
-| `xsdk_present_open(mode, buffers, interval, &w, &h)` | the display at `w` by `h`, 1280x720 in `XSDK_DISPLAY_720P`, scaled to the output; 2 to 4 front buffers, the frame in the middle three quarters of a 4:3 screen's lines between black bars; frames paced to vblank, each shown `interval` vblanks | `xsdk_present_close`, or exit | drawing |
+| `xsdk_present_open(mode, buffers, interval, &w, &h)` | the display at `w` by `h`, 1280x720 in `XSDK_DISPLAY_720P`, scaled to the output; 2 to 4 front buffers, the frame letterboxed between black bars on a screen narrower than 16:9; frames paced to vblank, each shown `interval` vblanks | `xsdk_present_close`, or exit | drawing |
 | `xsdk_gpu_release()` | while the splash is up, the GPU lent to the splash's frames: the title's GPU work is at a boundary, and XAM's drawing in those frames may change any GPU state; nothing without the splash | the title's next GPU call, which waits out a frame under way | drawing |
 | `xsdk_present_begin(&address, ms)` | the GPU address to resolve the next frame into, once its buffer is off screen | `xsdk_present_end` | drawing |
 | `xsdk_present_end()` | the frame queued, shown at a vblank once the GPU has finished it | | drawing |
@@ -62,9 +62,11 @@ by itself, `xsdk_present_stats`'s `system_frames` counting them, and keeps Back 
 Guide, milestone 37"). `xsdk_present_stats` and `xsdk_gpu_stats` count flips, missed vblanks and the ring's waits, to
 measure a title by. `display.h` is the display without the pacing, for a title that shows buffers itself.
 
-On a 4:3 screen the frame is letterboxed: the scaler puts the 1280x720 front buffer in the middle three quarters of
-the output's lines, 360 of 480 at 480p, and the display's window holds even black bars above and below, as the
-kernel's own letterboxing does, so the frame keeps its shape. The splash is letterboxed the same way. The title draws
+On a screen narrower than 16:9 the frame is letterboxed: the scaler puts the 1280x720 front buffer across the output's
+width in the middle of its lines, 360 of 480 at 480p 4:3, 810 of 900 on a 1440x900 monitor, 720 of 1024 at 1280x1024,
+and the display's window holds even black bars above and below, as the kernel's own letterboxing does, so the frame
+keeps its shape. A TV's sizes (480p, 576p, 720p, 1080i, 1080p) take their shape from the widescreen setting, a
+monitor's from the size itself. The splash is letterboxed the same way. The title draws
 1280x720 as on any screen. `xsdk_display_force_letterbox` is a test hook that letterboxes on any screen, which squashes
 the picture on a widescreen one (docs/HARDWARE.md, "Letterboxing in the output's window").
 

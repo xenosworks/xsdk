@@ -6136,3 +6136,40 @@ shown as it was, filled the screen, stretched. Logs in
   1080i, 720p, 1080p and 480p 4:3, the Guide opened and closed by autoinput. At 480p 4:3 the splash itself, the
   present's hand-over and its frames all showed the 1280x720 surface at scale 2 in the window, 60 lines above and below;
   on the widescreen outputs the window read 0.
+
+## Monitor sizes and 1080i (2026-12-14)
+
+Logs in results/2026-12-14-monitor-sizes.
+
+- **`VdQueryVideoMode` gives 1280x720 for 1440x900 and 1680x1050:** `VdpQueryVideoMode` (debug kernel 2.0.17489.0,
+  0x800f6c60) swaps a size in its two-entry table of the driver's internal resolutions
+  (`VdpIsVideoResolutionDriverInternal`, 0x80049ba0: 1440x900 and 1680x1050, each to 1280x720) unless its second
+  argument is 1, which only `VdQueryRealVideoMode` (#0x2D2, also in the retail 17559 kernel) passes. So xsdk planned
+  1280x720 on a 16:10 monitor and the picture filled only its top left. xsdk now reads the mode with
+  `VdQueryRealVideoMode`, zeroed first, and falls back to `VdQueryVideoMode` where that gives no size (src/display.c,
+  `query_mode`).
+- **The letterbox follows the screen's shape:** a TV's sizes (480 or 576 lines up to 720 wide, 1280x720, 1920x1080) take
+  their shape from the widescreen setting, 16:9 or 4:3; a monitor's take the size's own shape, its pixels square. A
+  1280x720 picture fills the output's width and the lines that width gives at 16:9, on an even line, between even bars;
+  where the bars would be under 1% of the lines (1360x768, 1366x768) it fills every line. A forced letterbox takes no
+  more lines than 4:3 would. Before, every monitor size counted as 16:9 by the widescreen setting, so 1280x1024 and
+  1024x768 were stretched.
+- **On the devkit over HDMI:** at 1280x1024 the splash, present's hand-over and its frames showed 1280x720 1:1 with 152
+  lines above and below (window 0x98/0x98); at 1024x768 scaled by 1.25 both ways (scale 0x01400000) with 96 lines above
+  and below. Before xsdk opened, the kernel's scaler stretched its 640x480 over all of either output (vertical scale
+  0x00780000 at 1024 lines) (`probe_splash_lb_1280x1024.log`, `probe_splash_lb_1024x768.log`). `xsdk_test` at 1024x768
+  passed all but `net_host.txt` (`xsdk_test_1024x768.log`). The TV went black as the output changed to 1024x768 and
+  showed the picture once a title ran there. The devkit's HDMI listing has no 1440x900 or 1680x1050, so those ran in no
+  test: planned only.
+- **1080i is scaled:** the scaler's interlaced path (each field's phase, 0x1977 a scale step below 0x1972), written for
+  XAM's surface on the kernel's mode, now also scales xsdk's 1280x720 front buffer onto 1920x1080 interlaced, 1.5 both
+  ways, in place of the kernel's 640x480. guide_check passed 8 of 8 with it, and the user saw the Guide show and look
+  right, XAM's 852x480 surface shown while the Guide was open, 0x1977 0x00027E00 at 1.5 and 0x00022A00 under XAM's
+  surface (`guide_check_1080i_scaled.log`, `probe_splash_lb_1080i_scaled.log`). 480i and 576i, which only the composite
+  and component cables give, keep the kernel's mode: no test has run there. To go back to the kernel's mode at 1080i,
+  `scales_to` needs only `!video->is_interlaced` again.
+- **vulkan4xenon's 1920x1080 mode** asks `xsdk_display_planned_size` for the 1080p mode instead of reading the output
+  itself, so it follows a forced letterbox and the real mode.
+- **Nothing else moved:** at 480p 4:3 the bars stayed 60 lines (window 0x3C/0x3C, scale 2) and at 1080p the picture
+  filled the output; guide_check passed 8 of 8 at both, and `xsdk_test` passed all but `net_host.txt` at 1080i and at
+  480p 4:3, with the kernel's own scaling now failing the check at 1080i too.

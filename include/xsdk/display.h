@@ -14,7 +14,7 @@ extern "C" {
 
 typedef enum {
 	// 1280x720, which the display scales to the console's output, through xsdk_present between black bars where the
-	// screen is 4:3; on an interlaced output, the kernel's mode instead.
+	// screen is narrower than 16:9 (4:3, 16:10, 5:4); at 480i and 576i, the kernel's mode instead.
 	XSDK_DISPLAY_720P,
 	// The kernel's own front buffer and scaling, 640x480 on the console tested.
 	XSDK_DISPLAY_KERNEL,
