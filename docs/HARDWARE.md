@@ -6098,7 +6098,8 @@ shown as it was, filled the screen, stretched. Logs in
 - **Moving the viewport instead doesn't keep the bars black:** a 968-row buffer with the viewport from row 8 gave even
   bars too, but it is still a 960-row scan of a buffer, and its bars are rows the title must keep black.
 - **On the devkit at 480p 4:3** the user saw the splash in shape, even bars, and the Guide over the moving bar
-  (guide_check 8 of 8, 0 missed or late flips). At 720p and 1080p the window reads 0 and guide_check passed 8 of 8,
+  (guide_check 8 of 8, 0 missed or late flips), on a build before the fix below: there the splash may have been the
+  kernel's 4:3 crop, not the window. The registers after the fix are in "The final build in each mode". At 720p and 1080p the window reads 0 and guide_check passed 8 of 8,
   the Guide opened and closed by XBDM autoinput (`guide_check_720p.log`, `guide_check_1080p.log`). Those outputs were
   set from the PC by `tests/probe_set_mode.c`, named for the mode, as `probe_set_mode_1920x1080i.xex` or
   `probe_set_mode_640x480p_n.xex` (`_n` for 4:3): it writes the cable's resolution, timing and widescreen settings as
@@ -6119,8 +6120,19 @@ shown as it was, filled the screen, stretched. Logs in
   (`guide_check_480p_fixed.log`); the user saw the tear below there too.
 - **A tear at 480p that every layout has:** a bar moving 8 pixels a frame (`tests/probe_flip480.c`) showed its top
   eighth or so a frame behind, in the 960-row layout from row 0 as much as in the window, and a little less with the
-  viewport from row 8. The probe flips in its own vblank callback as present does; the display took each flip at once
-  (the double-buffer bit clear on the first read) with the line counter at the viewport's end, 0 missed. The CRTC's
-  position couldn't be read: 0x6024 and 0x60A0 read 0 throughout. In a title the user saw it now and then before this
-  change and more often after it; in the probe every layout tore at the same place, the bars only hiding part of it.
-  Not fixed.
+  viewport from row 8 (`probe_flip480.log`). The probe flips in its own vblank callback as present does; the display
+  took each flip at once (the double-buffer bit clear on the first read) with the line counter at the viewport's end, 0
+  missed. The CRTC's position couldn't be read: 0x6024 and 0x60A0 read 0 throughout. In a title the user saw it now and
+  then before this change and more often after it, and steadily in guide_check at 480p 4:3 and 1080i, the Guide open or
+  closed.
+- **How the flip is written matters to the probe, not yet to present:** D3D's vertical blank interrupt and swap callback
+  (XAM, `D3D::VerticalBlankInterrupt`, `D3D::SwapCallback`) write only the surface address, 0x6110, never 0x60EC. In the
+  window layout at 480p 4:3 the user saw the probe's bar tear when flipped as xsdk flips (the address, then 0x60EC to
+  take it at once) and when the address alone was written at the line interrupt before vblank, but not when the address
+  alone was written at vblank (`probe_flip480_methods.log`). With `xsdk_display_flip` writing the address alone,
+  guide_check still tore all the time (`guide_check_480p_address_flip.log`), so that change was taken out: the rest lies
+  in present's path, where the GPU resolves each frame and a fence frees the buffer. Not fixed.
+- **The final build in each mode** (`guide_check_final_*.log`, `probe_splash_lb_*.log`): guide_check passed 8 of 8 at
+  1080i, 720p, 1080p and 480p 4:3, the Guide opened and closed by autoinput. At 480p 4:3 the splash itself, the
+  present's hand-over and its frames all showed the 1280x720 surface at scale 2 in the window, 60 lines above and below;
+  on the widescreen outputs the window read 0.

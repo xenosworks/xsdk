@@ -10,10 +10,11 @@
 #include "xsdk/log.h"
 #include "xsdk/thread.h"
 
-// Whether each letterbox layout tears at a 4:3 output: each variant writes the scaler itself, as src/display.c does,
-// then moves a vertical bar 8 pixels a frame across two buffers, drawn by the CPU into the one off screen, which a
-// vblank callback of the probe's own flips to as xsdk_present does; the bar's colour names the variant for the person
-// watching. The callback records the line counter, the CRTC's position (D1CRTC_STATUS_POSITION) and how long the
+// Whether a flip tears at a 4:3 output, by how it is written: each variant scales a 1280x720 surface into the window's
+// three quarters of the lines, as src/display.c does, then moves a vertical bar 8 pixels a frame across two buffers,
+// drawn by the CPU into the one off screen, which a vblank callback of the probe's own flips to as xsdk_present does;
+// the bar's colour names the variant for the person watching (docs/HARDWARE.md, "Letterboxing in the output's
+// window"). The callback records the line counter, the CRTC's position (D1CRTC_STATUS_POSITION) and how long the
 // display took the flip. The display opens in the kernel's mode, so xsdk itself writes nothing to the scaler; the
 // kernel's values go back at the end.
 
@@ -81,6 +82,11 @@ static const uint32_t written[WRITTEN] = { AVIVO_D1SCL_SCALER_ENABLE, AVIVO_D1SC
 	AVIVO_D1MODE_VIEWPORT_SIZE, UNKNOWN_197A, UNKNOWN_196C, UNKNOWN_196D, UNKNOWN_196E, UNKNOWN_1970, UNKNOWN_1971,
 	UNKNOWN_1972, AVIVO_D1MODE_VIEWPORT_START, UNKNOWN_1811, UNKNOWN_1812, UNKNOWN_1813, UNKNOWN_1814 };
 
+// How a flip is written: forced, the address then D1CRTC_DOUBLE_BUFFER_CONTROL, which the display takes at once, as
+// xsdk_display_flip does; or the address alone, as D3D's vertical blank interrupt and swap callback write it (XAM,
+// D3D::VerticalBlankInterrupt and D3D::SwapCallback), for the display to take as it will.
+typedef enum { FORCED, ADDRESS_ONLY } FlipWrite;
+
 typedef struct {
 	const char *name;
 	uint32_t height;
@@ -88,13 +94,16 @@ typedef struct {
 	uint32_t top;
 	bool boxed;
 	uint32_t colour;
+	FlipWrite write;
+	// Whether the flip is written at the line interrupt before vblank, not at vblank.
+	bool at_line;
 } Variant;
 
 static const Variant variants[] = {
-	{ "white: 960 rows from row 0, the whole output", 960, 0, false, WHITE },
-	{ "red: 960 rows from row 8, the whole output", 960, 8, false, RED },
-	{ "green: 720 rows in the window's three quarters", 720, 0, true, GREEN },
-	{ "blue: 960 rows from row 0 again", 960, 0, false, BLUE },
+	{ "white: window, forced at vblank (xsdk now)", 720, 0, true, WHITE, FORCED, false },
+	{ "red: window, the address alone at vblank (D3D)", 720, 0, true, RED, ADDRESS_ONLY, false },
+	{ "green: window, the address alone at the line before vblank", 720, 0, true, GREEN, ADDRESS_ONLY, true },
+	{ "blue: window, forced at vblank again", 720, 0, true, BLUE, FORCED, false },
 };
 
 static volatile uint32_t *const r = probe_gpu_registers;
@@ -115,6 +124,8 @@ typedef struct {
 	volatile uint32_t active_takes;
 	volatile uint32_t active_line;
 	volatile bool on;
+	FlipWrite write;
+	bool at_line;
 } Flips;
 
 static Flips flips;
@@ -174,7 +185,7 @@ static void on_interrupt(uint32_t source, void *context)
 {
 	(void)source;
 	(void)context;
-	if (!flips.on || !(r[UNKNOWN_1951] & 1) || flips.drawn == flips.shown)
+	if (!flips.on || (bool)(r[UNKNOWN_1951] & 1) == flips.at_line || flips.drawn == flips.shown)
 		return;
 	const uint32_t enter = vertical(r[D1CRTC_STATUS_POSITION]);
 	const uint32_t counter = r[R500_D1MODE_V_COUNTER];
@@ -182,12 +193,14 @@ static void on_interrupt(uint32_t source, void *context)
 	const uint32_t address = flips.addresses[frame & 1];
 	r[UNKNOWN_0A10] = address;
 	r[D1GRPH_PRIMARY_SURFACE_ADDRESS] = address;
-	r[D1CRTC_DOUBLE_BUFFER_CONTROL] = 1;
 	uint32_t polls = 0;
-	while (r[D1CRTC_DOUBLE_BUFFER_CONTROL] && polls < DOUBLE_BUFFER_POLLS)
-		polls++;
+	if (flips.write == FORCED) {
+		r[D1CRTC_DOUBLE_BUFFER_CONTROL] = 1;
+		while (r[D1CRTC_DOUBLE_BUFFER_CONTROL] && polls < DOUBLE_BUFFER_POLLS)
+			polls++;
+		r[D1CRTC_DOUBLE_BUFFER_CONTROL] = 0;
+	}
 	const uint32_t taken = vertical(r[D1CRTC_STATUS_POSITION]);
-	r[D1CRTC_DOUBLE_BUFFER_CONTROL] = 0;
 	flips.enter_low = low(enter, flips.enter_low);
 	flips.enter_high = high(enter, flips.enter_high);
 	flips.taken_low = low(taken, flips.taken_low);
@@ -248,6 +261,8 @@ static void run(const Variant *variant, const uint32_t *start, const VIDEO_MODE 
 	r[D1GRPH_PITCH] = WIDE;
 	r[D1GRPH_X_END] = WIDE;
 	r[D1GRPH_Y_END] = variant->top + variant->height;
+	flips.write = variant->write;
+	flips.at_line = variant->at_line;
 	flips.addresses[0] = xsdk_gpu_address(buffers[0]);
 	flips.addresses[1] = xsdk_gpu_address(buffers[1]);
 	fill(buffers[0]);
