@@ -51,6 +51,8 @@ enum {
 	UNKNOWN_1812 = 0x1812,
 	UNKNOWN_1813 = 0x1813,
 	UNKNOWN_1814 = 0x1814,
+	// Bit 0 interleaves an interlaced output's fields; clear while the scaler makes them (src/display.c).
+	D1MODE_DATA_FORMAT = 0x194A,
 	AVIVO_D1MODE_DESKTOP_HEIGHT = 0x194B,
 	AVIVO_D1MODE_VIEWPORT_START = 0x1960,
 	AVIVO_D1SCL_SCALER_TAP_CONTROL = 0x1965,
@@ -142,18 +144,19 @@ static uint32_t picture_lines(const VIDEO_MODE *video, bool forced)
 {
 	const uint32_t width = video->display_width;
 	const uint32_t height = video->display_height;
-	const bool tv = height == 480 || height == 576 ? width <= 720
-												   : (width == 1280 && height == 720) || (width == 1920 && height == 1080);
+	const bool tv = height == 480 || height == 576
+		? width <= 720
+		: (width == 1280 && height == 720) || (width == 1920 && height == 1080);
 	const uint32_t lines =
 		lines_for(height, tv ? (video->is_widescreen ? 16.0 / 9.0 : 4.0 / 3.0) : (double)width / height);
 	const uint32_t boxed = lines_for(height, 4.0 / 3.0);
 	return forced && boxed < lines ? boxed : lines;
 }
 
-// Whether xsdk scales to the output: progressive, or 1080i; 480i and 576i keep the kernel's mode (src/display.c).
+// Whether xsdk scales to the output: any the kernel reports a size for (src/display.c, scales_to).
 static bool xsdk_scales(const VIDEO_MODE *video)
 {
-	return !video->is_interlaced || video->display_height >= 720;
+	return video->display_width && video->display_height;
 }
 
 // What the scaler should read back for a 1280-wide surface this high on this output, scaled into lines of the output
@@ -162,8 +165,11 @@ static void expect_scaler(
 	const VIDEO_MODE *video, uint32_t height, uint32_t lines, const uint32_t *start, uint32_t *expected)
 {
 	const uint32_t horizontal = (uint32_t)(((uint64_t)WIDTH << SCALE_ONE_LOG2) / video->display_width);
-	const uint32_t vertical = (uint32_t)(((uint64_t)height << SCALE_ONE_LOG2) / lines);
-	expected[SCALER_ENABLE] = video->display_width != WIDTH || lines != height;
+	uint32_t vertical = (uint32_t)(((uint64_t)height << SCALE_ONE_LOG2) / lines);
+	// Interlaced, a scale of 2 stops the display; src/display.c takes it a step under.
+	if (video->is_interlaced && vertical >= 2u << SCALE_ONE_LOG2)
+		vertical = (2u << SCALE_ONE_LOG2) - 0x20;
+	expected[SCALER_ENABLE] = video->is_interlaced || video->display_width != WIDTH || lines != height;
 	expected[SCALER_TAP_CONTROL] = TWO_TAPS;
 	expected[VIEWPORT_SIZE] = WIDTH << 16 | height;
 	expected[VIEWPORT_WIDTH_QUARTER] = WIDTH / 4 - 1;
@@ -335,6 +341,7 @@ void test_scale(void)
 	const bool has_display =
 		NT_SUCCESS(xsdk_display_open(XSDK_DISPLAY_720P, &width, &height)) && width == WIDTH && height == HEIGHT;
 	check("scale: display open at 1280x720", has_display);
+	const uint32_t data_format = probe_gpu_registers[D1MODE_DATA_FORMAT];
 	volatile uint32_t *const pixels = has_display ? xsdk_gpu_alloc(xsdk_gpu_resolve_bytes(WIDTH, HEIGHT)) : NULL;
 	if (pixels) {
 		draw_image(pixels);
@@ -344,6 +351,9 @@ void test_scale(void)
 		read_scaler(values);
 		check("scale: the scaler holds 2 taps, the built-in filter and the output's scale factors",
 			scaler_matches(values, expected, "shown", true));
+		if (video.is_interlaced)
+			check("scale: interlaced, the scaler makes the fields, not interleaved from the surface",
+				!(probe_gpu_registers[D1MODE_DATA_FORMAT] & 1));
 		xsdk_log_write("scale: 1280x720 on the %ux%u output, desktop height %u; showing it for %u ms for a capture",
 			(unsigned)video.display_width, (unsigned)video.display_height,
 			(unsigned)probe_gpu_registers[AVIVO_D1MODE_DESKTOP_HEIGHT], (unsigned)TEST_SHOW_MS);
@@ -355,6 +365,7 @@ void test_scale(void)
 		uint32_t values[SCALER_REGISTERS];
 		read_scaler(values);
 		check("scale: the kernel's scaler settings are back", scaler_matches(values, start, "closed", true));
+		check("scale: the kernel's interleaving is back", probe_gpu_registers[D1MODE_DATA_FORMAT] == data_format);
 	}
 	xsdk_gpu_free(pixels);
 	if (has_display) {

@@ -5,8 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "xsdk/gpu.h"
 #include "xsdk/display.h"
+#include "xsdk/gpu.h"
 
 // Register indices (xenia:src/xenia/gpu/register_table.inc), else Xenia's style for ones it doesn't name.
 enum {
@@ -316,7 +316,7 @@ typedef struct {
 } DisplaySize;
 
 // Plans a surface of this size filling the output, as the 720p mode's front buffer does; false where the display isn't
-// on that mode's scaling (the kernel's mode, 480i or 576i).
+// on that mode's scaling (the kernel's mode).
 bool xsdk_display_plan(uint32_t width, uint32_t height, uint32_t pitch, DisplaySize *size);
 // What xsdk_display_show shows a surface of the mode's size with: letterboxed where the display is, the output's
 // window holding the bars, for the splash and xsdk_present's frames alike.
@@ -325,6 +325,7 @@ void xsdk_display_mode_plan(uint32_t pitch, DisplaySize *size);
 bool xsdk_display_output(uint32_t *width, uint32_t *height);
 // Whether the 720p mode's frames are letterboxed: the screen is 4:3, or the title forced it.
 bool xsdk_display_letterboxed(void);
+volatile const uint32_t *xsdk_gpu_debug_ring(uint32_t *dwords);
 // The front buffer's size a mode gives on the open display's output: for xsdk_present_open, which takes over a display
 // the splash opened in the 720p mode.
 void xsdk_display_mode_size(XsdkDisplayMode mode, uint32_t *width, uint32_t *height);

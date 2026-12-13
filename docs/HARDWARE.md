@@ -6174,29 +6174,64 @@ Logs in results/2026-12-14-monitor-sizes.
   filled the output; guide_check passed 8 of 8 at both, and `xsdk_test` passed all but `net_host.txt` at 1080i and at
   480p 4:3, with the kernel's own scaling now failing the check at 1080i too.
 
-## Composite 480i (2026-12-14)
+## Composite 480i and 576i (2026-12-14)
 
 Logs in results/2026-12-14-composite-480i.
 
 - **The setup:** a composite cable in the AV port beside HDMI, nothing on its other end; the console took it (AV pack 5)
-  and gave 640x480 interlaced at 59.94 Hz. Read by registers and logs only, nobody watching.
+  and gave 640x480 interlaced at 59.94 Hz. Read by registers and logs only, nobody watching. PAL60 is this 480i timing
+  with PAL colour; to the display it is the same mode.
 - **The kernel letterboxes 4:3 at 480i too:** 640x480 squashed to 360 lines (vertical scale 0x01555540), window 60/60,
   10 and 6 taps (0x905), with the letterbox setting cleared, as at 480p (`probe_splash_lb_480i_4x3_kernel.log`).
   Widescreen, its front buffer was 1280x720 on the whole output, 2 across and 1.5 down, while the output had just come
   from HDMI 1080i (`probe_splash_lb_480i_wide_after_hdmi.log`).
-- **xsdk's GPU stalls at 480i, on any aspect, from a cold boot:** guide_check on 0899bbe, the kernel's mode, presented 2
-  frames in 5 s at 4:3 with 0 flips, the first frame's fence not landed (`guide_check_480i_4x3_0899bbe.log`);
-  widescreen, 1 flip and 299 missed vblanks (`guide_check_480i_wide_0899bbe.log`). Each time the title then hung on its
-  way out, the kernel printing "VD: Time out in VdBlockUntilGUIIdle()!" and "GPU is not idle during engines shutdown!"
-  every second until a DemoN restart. Only the run straight after the cable went in, the front buffer still 1280x720,
-  flipped. Not found yet.
-- **Not the vblank:** the graphics interrupt callback ran 240 times in 2 s at 480i 4:3, a field's two calls 60 times a
-  second, and 0x1951's bit 0 was set in 120 of them (0x00000011, the line counter at 721), the others 0x00010000 and
-  0x00110000 near line 677 (`probe_vblank_bits_480i_4x3.log`). XAM's own write pointer moved 124 times in 2 s with its
-  callback in place (`probe_interrupt_480i_4x3.log`), as on HDMI. `tests/probe_vblank_bits.c` takes XAM's callback for
-  good, so a GPU opened after it hangs XAM's device: XAM's D3D printed "The GPU is hung!" with `D3D::SwapCallback` never
-  returning (`xam_gpu_hung_debug.txt`), which says nothing about 480i.
-- **Scaling there wasn't kept:** xsdk's 1280x720 into 360 lines at 480i 4:3 stalled the same way
-  (`probe_splash_lb_480i_4x3_scaled_tried.log`), and so did a 640x480 buffer shown 1:1 with the scaler off
-  (`guide_check_480i_4x3_one_to_one_tried.log`). With the stall in the way neither says anything about the scaler, so
-  480i and 576i keep the kernel's mode.
+- **No GPU stall at 480i:** an earlier version of this section had xsdk's GPU stalling there. It was the test:
+  guide_check's bar scene draws and resolves 1280x720 whatever the display, and on the kernel's 640x480 mode, which 480i
+  kept then, present's buffers were 640x480, so every frame wrote past them. The runs followed one another without a
+  reboot, and the next title inherited the wrecked GPU, hanging on its way out with "VD: Time out in
+  VdBlockUntilGUIIdle()!". Taken a step at a time at 480i, every fence landed and the GPU closed cleanly
+  (`probe_gpu_steps_480i.log`); with present on 1280x720 buffers scaled to 480i widescreen, probe_stall gave 30 frames,
+  28 flips, 0 missed (`probe_stall_480i_wide.log`). The stalled runs stay in the folder for the record
+  (`guide_check_480i_*_0899bbe.log`, `probe_splash_lb_480i_4x3_scaled_tried.log`,
+  `guide_check_480i_4x3_one_to_one_tried.log`, `xam_gpu_hung_debug.txt`, the last a GPU opened after
+  `tests/probe_vblank_bits.c` had taken XAM's interrupt callback for good).
+- **The interleave bit decides whether an interlaced output reaches its vblank:** bit 0 of 0x194A
+  (`D1MODE_DATA_FORMAT`, 0x6528 in xf86-video-radeonhd) has the display interleave the two fields from the surface's
+  lines. The kernel sets it for an interlaced mode in VdpInitializePrimarySurface and writes 0 with its scaler on in
+  VdInitializeScaler (kernel 2.0.17559.0), the scaler making the fields itself (`D1SCL_VERT_FILTER_INIT_BOT`, 0x1977,
+  being the bottom field's start). The kernel's 576i has the scaler off and the bit set; xsdk's scaler on with the bit
+  left set wrapped the line counter at 432 of the 720 viewport lines, and no vblank came in 200 ms, at every vertical
+  scale from 1.25 to 2. Cleared, 10 vblanks in 200 ms (50 Hz) and the counter up to 745
+  (`probe_downscale_576i_interleaved.log`, `probe_downscale_576i_cleared.log`). The kernel's 4:3 letterbox at 480i is
+  the other way round, scaler on and the bit clear, and xsdk turning the scaler off there for XAM's 640x480 surface,
+  1:1, stopped XAM: 3 frames of the Guide in 5 s, against 517 with the scaler kept on (`guide_check_480i_4x3_off.log`,
+  `guide_check_480i_4x3.log`). xsdk keeps the scaler on for an interlaced output, at 1:1 too, clears the bit while it
+  shows, and puts the kernel's value back at close.
+- **A vertical scale of exactly 2 stops an interlaced output:** 1280x720 letterboxed into 480i 4:3's 360 lines is 2, a
+  field's step 4 source lines; the line counter stayed at its first few lines. 0x01FFFFE0, one step under, ran, as did
+  every scale tried from 1.5 to 0x01FF0000 (`probe_downscale_480i_4x3.log`). xsdk takes a scale of 2 one step under on
+  an interlaced output, a picture 1/65536 of a line taller.
+- **The system's line works as placed:** at 480i 4:3 the kernel's line, moved into xsdk's 720-line viewport
+  (0x2A6), raised its interrupt 60 times a second, the two fields alternating between lines 678 and 680
+  (`probe_downscale_480i_vline.log`).
+- **576i:** composite stores no size setting, and the kernel picks 576 lines itself only for a PAL AV region without
+  the PAL60 flag (VdpGetPreferredVideoModeIndex), so on this devkit 576i was set from inside each test, through
+  VdSetDisplayModeOverride at 50 Hz and VdSetDisplayMode (`tests/mode_from_name.h`: `probe_stall_640x576i.xex`). XAM
+  isn't told: its D3D kept its 640x480 device, refused XAM's 640x576 surface ("Scaled width (640) or height (576)
+  bigger than display size(640x480)") and the Guide never drew (`guide_check_576i_mid_title.log`,
+  `guide_check_576i_mid_title_debug.txt`). A switch to the mode already set did the same at 480i
+  (`guide_check_480i_mid_title.log`), the Guide drawing as usual once the mode was set by a title of its own first, so
+  the Guide at 576i waits for a console whose region boots there (TODO.md).
+- **After:**
+
+  | Output | Plan | probe_stall | guide_check | xsdk_test |
+  | --- | --- | --- | --- | --- |
+  | 480i widescreen | 1280x720 on 640x480, 2 across, 1.5 down | 28 flips, 0 missed | 8 of 8 | not run |
+  | 480i 4:3 | letterboxed into 360 lines, 0x01FFFFE0, window 60/60 | 28 flips, 0 missed | 8 of 8 | 687 of 688 |
+  | 576i widescreen | 1280x720 on 640x576, 2 across, 1.25 down | 28 flips, 0 missed | not tried (above) | 687 of 688 |
+  | 576i 4:3 | letterboxed into 432 lines, 1.67 down, window 72/72 | 28 flips, 0 missed | not tried (above) | 689 of 690 |
+
+  The 576i 4:3 run had test_scale's two checks of the interleave bit, cleared while shown and the kernel's back at
+  close; the others ran before them. xsdk_test's one failure is `net_host.txt` naming the PC, as on every output (`xsdk_test_480i_4x3.log`,
+  `xsdk_test_576i_wide.log`, `xsdk_test_576i_4x3.log`; probe_stall and guide_check: `probe_stall_*.log`,
+  `guide_check_480i_wide.log`, `guide_check_480i_4x3.log`).

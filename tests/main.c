@@ -1,3 +1,4 @@
+#include "mode_from_name.h"
 #include "tests.h"
 
 #include <stdint.h>
@@ -30,6 +31,7 @@ void check(const char *name, bool passed)
 int main(int argc, char **argv)
 {
 	xsdk_log_write("xsdk test title");
+	test_mode_from_name();
 	check("splash: the vulkan4xenon logo shown", NT_SUCCESS(xsdk_splash_show(SPLASH_MS)));
 	// The command line holds only the .xex's name, in quotes: xsdk_test's on the console, default.xex in Xenia.
 	const size_t name_length = argv[0] ? strlen(argv[0]) : 0;

@@ -399,7 +399,8 @@ Each is proven on the user's console, as xost's milestones were.
 10. **720p**, agreed after milestone 9. Done when titles get a 1280x720 front buffer by default, which the display's
     scaler fits to the console's output (1:1 at 720p, 1.5x at 1080), and can still ask for the kernel's 640x480; the
     GPU tests pass at 1280x720 on hardware, a capture shows the scaled test image whole, and the console goes back to
-    Aurora. 480i and 576i keep the kernel's mode until scaling there is tried; 1080i is scaled.
+    Aurora. Interlaced outputs are scaled too: 1080i, and 480i and 576i over composite (docs/HARDWARE.md, "Composite
+    480i and 576i").
 
 After milestone 9, the SDK and the GPU layer are a complete base. A later translation layer can build on them: render
 passes on eDRAM and resolves, descriptors on fetch and shader constants, and shaders from xost's GLSL path. That layer

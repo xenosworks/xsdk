@@ -33,8 +33,8 @@ enum {
 	NOTIFY_MAX_VERSION = 10,
 };
 
-// The display's registers as seen through the GPU's register window (tests/probe_gpu.h): the scaler, the output's window
-// and the surface shown, logged as the Guide opens and closes, to see what XAM's surface is shown with.
+// The display's registers as seen through the GPU's register window (tests/probe_gpu.h): the scaler, the output's
+// window and the surface shown, logged as the Guide opens and closes, to see what XAM's surface is shown with.
 static volatile const uint32_t *const display_registers = (volatile const uint32_t *)0x7FC80000;
 
 static void log_display(const char *what)
@@ -45,8 +45,8 @@ static void log_display(const char *what)
 	int length = 0;
 	for (uint32_t r = 0; r < sizeof ranges / sizeof ranges[0]; r++) {
 		for (uint32_t i = 0; i < ranges[r][1] && length < (int)sizeof line - 20; i++)
-			length += snprintf(line + length, sizeof line - (size_t)length, " %04X=%08X",
-				(unsigned)(ranges[r][0] + i), (unsigned)display_registers[ranges[r][0] + i]);
+			length += snprintf(line + length, sizeof line - (size_t)length, " %04X=%08X", (unsigned)(ranges[r][0] + i),
+				(unsigned)display_registers[ranges[r][0] + i]);
 	}
 	xsdk_log_write("guide: display %s:%s", what, line);
 }
@@ -75,8 +75,8 @@ static void log_state(const char *what, uint32_t ms, uint32_t frame)
 	XsdkGpuStats gpu;
 	xsdk_gpu_stats(&gpu);
 	xsdk_log_write(
-		"guide: %s at %u ms, frame %u: XAM drew %u frames, its surface showed %u; %u flips, %u missed, %u late (first at "
-		"line %u), longest wait %u us",
+		"guide: %s at %u ms, frame %u: XAM drew %u frames, its surface showed %u; %u flips, %u missed, %u late (first "
+		"at line %u), longest wait %u us",
 		what, (unsigned)ms, (unsigned)frame, (unsigned)gpu.system_draws, (unsigned)present.system_frames,
 		(unsigned)present.flips, (unsigned)present.missed, (unsigned)present.late, (unsigned)present.first_late_line,
 		(unsigned)present.longest_wait_us);

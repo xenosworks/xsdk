@@ -47,21 +47,27 @@ static uint16_t size_setting(uint32_t pack)
 	}
 }
 
+// 576-line modes run at 50 Hz, every other at 60 (59.94).
+static float refresh_for(uint32_t height)
+{
+	return height == 576 ? 50.0f : 59.94f;
+}
+
 static bool override(uint32_t width, uint32_t height, bool interlaced, uint32_t timing)
 {
 	uint8_t options[16] = { 0 };
 	options[3] = 0x10;
 	options[0x0C] = (uint8_t)timing;
-	return VdSetDisplayModeOverride(width, height, 59.94f, interlaced ? 1 : 2, options) != 0;
+	return VdSetDisplayModeOverride(width, height, refresh_for(height), interlaced ? 1 : 2, options) != 0;
 }
 
 static void log_mode(const char *when)
 {
 	VIDEO_MODE mode;
 	VdQueryVideoMode(&mode);
-	xsdk_log_write("set_mode: %s: %ux%u%s, widescreen %u, %.3f Hz", when, (unsigned)mode.display_width,
+	xsdk_log_write("set_mode: %s: %ux%u%s, widescreen %u, %.3f Hz, standard %u", when, (unsigned)mode.display_width,
 		(unsigned)mode.display_height, mode.is_interlaced ? "i" : "p", (unsigned)mode.is_widescreen,
-		(double)mode.refresh_rate);
+		(double)mode.refresh_rate, (unsigned)mode.video_standard);
 }
 
 int main(void)
@@ -84,15 +90,16 @@ int main(void)
 	for (uint32_t t = 0; t < TIMINGS_TRIED && override(width, height, interlaced, t); t++) {
 		VIDEO_MODE mode;
 		VdQueryVideoMode(&mode);
-		if (mode.refresh_rate > 59.0f && mode.refresh_rate < 61.0f) {
+		const float wanted = refresh_for(height);
+		if (mode.refresh_rate > wanted - 1.0f && mode.refresh_rate < wanted + 1.0f) {
 			timing = (int)t;
 			break;
 		}
 	}
 	if (timing < 0) {
 		(void)VdSetDisplayModeOverride(0, 0, 0.0f, 0, NULL);
-		xsdk_log_write("set_mode: FAILED: the kernel has no 60 Hz timing for %ux%u%c on AV pack %u", width, height,
-			scan, (unsigned)pack);
+		xsdk_log_write("set_mode: FAILED: the kernel has no %s Hz timing for %ux%u%c on AV pack %u",
+			height == 576 ? "50" : "60", width, height, scan, (unsigned)pack);
 		return 1;
 	}
 	const uint16_t setting = size_setting(pack);
@@ -109,12 +116,13 @@ int main(void)
 		USER, VIDEO_FLAGS, ~(uint32_t)(WIDESCREEN | LETTERBOX), wide ? WIDESCREEN : 0);
 	(void)VdSetDisplayModeOverride(0, 0, 0.0f, 0, NULL);
 	log_mode("the settings alone");
-	(void)override(width, height, interlaced, (uint32_t)timing);
+	(void) override(width, height, interlaced, (uint32_t)timing);
 	const uint32_t result = VdSetDisplayMode(0);
 	(void)xsdk_thread_sleep(1000);
 	log_mode("after");
-	xsdk_log_write("set_mode: %ux%u%c %s on AV pack %u: timing %d, size 0x%08X, timings 0x%08X, flags 0x%08X, "
-				   "VdSetDisplayMode 0x%08X",
+	xsdk_log_write(
+		"set_mode: %ux%u%c %s on AV pack %u: timing %d, size 0x%08X, timings 0x%08X, flags 0x%08X, "
+		"VdSetDisplayMode 0x%08X",
 		width, height, scan, wide ? "widescreen" : "4:3", (unsigned)pack, timing, (unsigned)size_status,
 		(unsigned)timing_status, (unsigned)flags_status, (unsigned)result);
 	return 0;

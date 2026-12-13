@@ -391,6 +391,13 @@ void xsdk_gpu_free(volatile uint32_t *memory)
 		MmFreePhysicalMemory(0, (void *)memory);
 }
 
+// The ring and its size, for probes that dump it where the command processor stops.
+volatile const uint32_t *xsdk_gpu_debug_ring(uint32_t *dwords)
+{
+	*dwords = RING_DWORDS;
+	return ring;
+}
+
 uint32_t xsdk_gpu_address(volatile const uint32_t *memory)
 {
 	return MmGetPhysicalAddress((const void *)memory);

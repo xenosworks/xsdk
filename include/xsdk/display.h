@@ -13,8 +13,8 @@ extern "C" {
 // The display controller, which scans a front buffer out to the screen. Take the GPU first (docs/HARDWARE.md).
 
 typedef enum {
-	// 1280x720, which the display scales to the console's output, through xsdk_present between black bars where the
-	// screen is narrower than 16:9 (4:3, 16:10, 5:4); at 480i and 576i, the kernel's mode instead.
+	// 1280x720, which the display scales to the console's output, interlaced ones too (480i, 576i, 1080i), through
+	// xsdk_present between black bars where the screen is narrower than 16:9 (4:3, 16:10, 5:4).
 	XSDK_DISPLAY_720P,
 	// The kernel's own front buffer and scaling, 640x480 on the console tested.
 	XSDK_DISPLAY_KERNEL,

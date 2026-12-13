@@ -22,15 +22,10 @@ work begins.
 - **A native TLS model.** `thread_local` uses GCC's emulated TLS over `KeTlsGetValue`. A GCC change that loads
   `tls_ptr` from `0(r13)` first would reach static TLS directly, if emulated TLS proves too slow (SCOPE.md section
   2.5).
-- **The GPU stalls at composite 480i.** From a cold boot at 480i (4:3 or widescreen) xsdk's frames never finish: no
-  flips, the fence not landed, and the title hangs on exit with the GPU not idle (docs/HARDWARE.md, "Composite
-  480i"). Find why before trying the scaler there.
-- **720p on standard-definition interlaced outputs (480i, 576i).** 1080i is scaled; at 480i and 576i, which only the
-  composite and component cables give, `XSDK_DISPLAY_720P` keeps the kernel's front buffer (640x480, 704x480, 640x576
-  or 704x576), as scaling there isn't tried on hardware;
-  `xsdk_display_planned_size` says which, before the display is open, and a title scales its frame onto it itself. Likely pieces: libxenon writes `AVIVO_D1MODE_DATA_FORMAT` 1 for interlaced modes
-  (libxenon:drivers/xenos/xenos.c:391), and xenon-emu names a second vertical start phase, 0x65DC,
-  `D1SCL_VERT_FILTER_INIT_BOT` (XenosRegisters.h:935).
+- **The Guide at 576i.** xsdk's frames scale to 576i (50 Hz) widescreen and 4:3 (docs/HARDWARE.md, "Composite 480i
+  and 576i"), but this devkit's AV region boots at 480i, and the mode set from inside a title (`tests/mode_from_name.h`)
+  leaves XAM's D3D on its 640x480 device: it refused 640x576 ("Scaled width (640) or height (576) bigger than display
+  size") and the Guide never drew. Try guide_check on a console whose region starts at 576i.
 - **Mutexes holding their critical section.** A `pthread_mutex_t` is newlib's 32-bit word, which xsdk makes a pointer
   to a critical section `malloc`ed on first lock (src/pthread.c, `mutex_section`). Keeping the critical section in the
   mutex, with a newlib patch making `pthread_mutex_t` that big and every C++ library rebuilt again, would end two costs:

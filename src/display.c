@@ -36,6 +36,11 @@ enum {
 	DC_LUT_WRITE_EN_MASK = 0x1927,
 	DC_LUT_AUTOFILL = 0x1928,
 	DC_LUTA_CONTROL = 0x1930,
+	// Bit 0 interleaves an interlaced output's two fields from the surface's lines; the kernel sets it on an interlaced
+	// mode with its scaler off and writes 0 with the scaler on (VdpInitializePrimarySurface, VdInitializeScaler;
+	// kernel 2.0.17559.0), as the scaler makes the fields itself (xf86-video-radeonhd:src/rhd_regs.h,
+	// D1MODE_DATA_FORMAT at 0x6528; docs/HARDWARE.md, "Composite 480i and 576i").
+	D1MODE_DATA_FORMAT = 0x194A,
 	// The line being scanned, in viewport lines (xenia:src/xenia/gpu/graphics_system.cc:189-192; docs/HARDWARE.md).
 	R500_D1MODE_V_COUNTER = 0x194C,
 	// The line, in viewport lines, whose interrupt gives XAM and the system their time on hardware threads 2 to 5,
@@ -83,8 +88,14 @@ enum {
 	TWO_TAPS = 0x101,
 	TAPS = 2,
 	BUILT_IN_FILTER = 0x100,
+	// The highest vertical scale an interlaced output takes is below this, in 8.24 (plan_area); the scaler keeps steps
+	// of 0x20 (docs/HARDWARE.md).
+	INTERLACED_SCALE_LIMIT = 2u << 24,
+	SCALE_STEP = 0x20,
 	// Holds the scaler's registers until it's released (xf86-video-radeonhd:src/rhd_regs.h:412-413).
 	SCALER_UPDATE_LOCK = 0x10000,
+	// D1MODE_DATA_FORMAT's interleave bit.
+	INTERLEAVE_FIELDS = 1,
 	// Three frames at 60 Hz.
 	SCALER_TAKE_TIMEOUT_US = 50000,
 	MICROSECONDS_PER_SECOND = 1000000,
@@ -146,6 +157,7 @@ static bool scaler_applied;
 static uint32_t old_scaler[SCALER_REGISTERS];
 // The kernel's line for the system's time, and the viewport height it was placed in.
 static uint32_t old_vline;
+static uint32_t old_data_format;
 static uint32_t old_vline_height;
 static uint32_t new_scaler[SCALER_REGISTERS];
 // The output the scaler fills, while scaling.
@@ -233,8 +245,16 @@ static void plan_area(uint32_t width, uint32_t height, uint32_t area_height, uin
 		return;
 	}
 	const uint32_t horizontal = scale(width, output_width);
-	const uint32_t vertical = scale(height, area_height);
-	values[SCALER_ENABLE] = horizontal != 1u << SCALE_ONE_LOG2 || vertical != 1u << SCALE_ONE_LOG2;
+	uint32_t vertical = scale(height, area_height);
+	// On an interlaced output a vertical scale of 2, each field's step 4 source lines, stopped the display at 480i, the
+	// line counter held at its first lines; a step under it ran (docs/HARDWARE.md, "Composite 480i and 576i"). 1280x720
+	// letterboxed into 360 lines is the only plan that reaches 2.
+	if (interlaced && vertical >= INTERLACED_SCALE_LIMIT)
+		vertical = INTERLACED_SCALE_LIMIT - SCALE_STEP;
+	// On an interlaced output the scaler stays on, at 1:1 too, so the fields stay the scaler's to make (write_scaler);
+	// XAM's 640x480 surface shown with it off at 480i, the fields not interleaved, stopped the display
+	// (docs/HARDWARE.md, "Composite 480i and 576i").
+	values[SCALER_ENABLE] = interlaced || horizontal != 1u << SCALE_ONE_LOG2 || vertical != 1u << SCALE_ONE_LOG2;
 	values[SCALER_TAP_CONTROL] = TWO_TAPS;
 	values[VIEWPORT_SIZE] = width << 16 | height;
 	values[VIEWPORT_WIDTH_QUARTER] = width / 4 - 1;
@@ -294,8 +314,8 @@ static uint32_t picture_lines(const VIDEO_MODE *video, bool forced)
 	return forced && boxed < lines ? boxed : lines;
 }
 
-// The output's mode: its own size where VdQueryVideoMode gives 1280x720 for it (1440x900, 1680x1050); VdQueryVideoMode's
-// where the real one has no size.
+// The output's mode: its own size where VdQueryVideoMode gives 1280x720 for it (1440x900, 1680x1050);
+// VdQueryVideoMode's where the real one has no size.
 static void query_mode(VIDEO_MODE *video)
 {
 	memset(video, 0, sizeof *video);
@@ -321,11 +341,11 @@ static void size_for(XsdkDisplayMode mode, uint32_t *width, uint32_t *height)
 	size_on(mode, &opened_mode, letterboxed, width, height);
 }
 
-// Whether the SDK scales its front buffer to this output: progressive, or 1080i; otherwise the kernel's mode. 480i and
-// 576i, which only the composite and component cables give, stay on the kernel's mode, untried.
+// Whether the SDK scales its front buffer to this output, any the kernel reports a size for; otherwise the kernel's
+// mode.
 static bool scales_to(const VIDEO_MODE *video)
 {
-	return video->display_width && video->display_height && (!video->is_interlaced || video->display_height >= 720);
+	return video->display_width && video->display_height;
 }
 
 // The kernel works out its mode from the settings and a title's mode override, and forgets the override when a title
@@ -398,6 +418,7 @@ static void save_scaler(void)
 	for (uint32_t i = 0; i < SCALER_REGISTERS; i++)
 		old_scaler[i] = gpu_registers[scaler_registers[i]];
 	old_vline = gpu_registers[D1MODE_VLINE_START_END];
+	old_data_format = gpu_registers[D1MODE_DATA_FORMAT];
 	old_vline_height = old_scaler[VIEWPORT_SIZE] & 0xFFFF;
 }
 
@@ -595,6 +616,12 @@ static void write_scaler(const uint32_t *values)
 	gpu_registers[AVIVO_D1SCL_UPDATE] = SCALER_UPDATE_LOCK;
 	for (uint32_t i = 0; i < SCALER_REGISTERS; i++)
 		gpu_registers[scaler_registers[i]] = values[i];
+	// An interlaced output with the scaler on and the fields interleaved too, or neither, never reached its vblank:
+	// the line counter wrapped short of the viewport's end (docs/HARDWARE.md, "Composite 480i and 576i").
+	if (interlaced)
+		gpu_registers[D1MODE_DATA_FORMAT] = values == old_scaler ? old_data_format
+			: values[SCALER_ENABLE]                              ? old_data_format & ~INTERLEAVE_FIELDS
+																 : old_data_format | INTERLEAVE_FIELDS;
 	gpu_registers[AVIVO_D1SCL_UPDATE] = 0;
 	place_vline(values[VIEWPORT_SIZE] & 0xFFFF);
 }
