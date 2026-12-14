@@ -6409,4 +6409,8 @@ changes the size: from 1080i to 1080p, from 1080p to 720p and from 1080p to the 
 0xC0000184 with the new size, and the frames ran on at the old one, 148 of 150 flipped and none missed, until the
 present was closed and opened at the new size (`mode_check.log`, 12/12). Asked for 1080p at 59.94 Hz, the kernel set
 60 Hz.
+Watched on the TV, every step showed its frames, the moving bar in the 1280x720 ones and grey in the 1920x1080 ones,
+the screen black only for a moment at each change; 1080p, 720p and 1080i showed the bar too when switched between
+with the 720p mode. A first run left the 1080p mode's frames undrawn, and the screen stayed black from its first
+change on with every register read as for a good picture: black in the buffers, not the reset.
 

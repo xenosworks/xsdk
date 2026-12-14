@@ -29,6 +29,8 @@ enum {
 	MIN_STEP_FLIPS = 100,
 	MAX_WRONG_LOGGED = 4,
 	UNKNOWN_1E4E = 0x1E4E,
+	// Opaque mid-grey, as the display reads a word.
+	GREY = 0x808080FF,
 };
 
 typedef struct {
@@ -90,6 +92,12 @@ static bool same_registers(const uint32_t *before, const uint32_t *after)
 	return same;
 }
 
+// What the 1080p mode's frames show, so the screen tells they're up: the moving bar in 1280x720 ones; 1920x1080 ones,
+// which the bar doesn't fit, filled grey as they open.
+static const BarScene *bar;
+static uint32_t bar_frame;
+static bool grey_frames;
+
 // Presents frames frames at the open present's size, without checking them; false if one timed out.
 static bool run_frames(uint32_t frames)
 {
@@ -99,6 +107,8 @@ static bool run_frames(uint32_t frames)
 			xsdk_log_write("mode: a frame timed out");
 			return false;
 		}
+		if (!grey_frames)
+			bar_scene_draw(bar, bar_frame++, address);
 		xsdk_present_end();
 	}
 	return true;
@@ -130,6 +140,13 @@ static bool open_1080p_mode(uint32_t expected_width)
 	uint32_t height = 0;
 	const NTSTATUS status = xsdk_present_open(XSDK_DISPLAY_1080P, BUFFERS, SWAP_INTERVAL, &width, &height);
 	xsdk_log_write("mode: the 1080p mode opened: 0x%08X, %ux%u", (unsigned)status, (unsigned)width, (unsigned)height);
+	grey_frames = NT_SUCCESS(status) && width != BAR_FRAME_WIDTH;
+	for (uint32_t b = 0; grey_frames && b < BUFFERS; b++) {
+		volatile uint32_t *const pixels = xsdk_present_pixels(xsdk_present_buffer_address(b));
+		for (uint32_t i = 0; i < xsdk_gpu_resolve_bytes(width, height) / 4; i++)
+			pixels[i] = GREY;
+	}
+	__asm__ volatile("sync" ::: "memory");
 	return NT_SUCCESS(status) && width == expected_width;
 }
 
@@ -154,6 +171,7 @@ int main(void)
 	xsdk_log_write("mode: changing the output's mode while presenting, unattended");
 	const NTSTATUS status = xsdk_gpu_open();
 	BarScene scene;
+	bar = &scene;
 	const bool opened = NT_SUCCESS(status) && bar_scene_open(&scene, BAR_ARGB);
 	uint32_t width = 0;
 	uint32_t height = 0;
