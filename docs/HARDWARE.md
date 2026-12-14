@@ -6277,7 +6277,7 @@ From the 17559 kernel's decompile and the debug kernel's symbols (`VdpInternalSc
   and a vertical ratio from 2 needs 3, from 3 needs 4. So 1280x720 into 480i 4:3's 360 lines, a ratio of 4 per field
   with 5 taps, is within what it takes.
 - **What it writes,** under the scaler's update lock and the ANA lock: the scaler's enable, taps, scales and phases
-  (both fields' the same), the viewport, the window (left and top from the output's corner, right and bottom what is
+  (the bottom field's one output line below the top's, as xsdk writes it), the viewport, the window (left and top from the output's corner, right and bottom what is
   left of the active area, the height doubled on an interlaced output), `D1GRPH` pitch and ends from the front
   buffer's size (width rounded up to 32, height to 2), 0x194A set to 0, and the coefficient tables through 0x195E
   and 0x195F. It moves the system's line (`VdpInitializeScanlineInterrupt`, from the refresh rate and the source's
@@ -6289,5 +6289,22 @@ From the 17559 kernel's decompile and the debug kernel's symbols (`VdpInternalSc
   one filled with a marker, it read the marker as a tap count and never returned ("The kernel's scaler builder ends
   the title"). Its arguments weren't wrong; the block was.
 
-Not yet run: whether xsdk calling `VdInitializeScaler` shows 480i and 576i right, and how its changed line and window
-sit with xsdk's own.
+### The kernel's setup on screen
+
+`tests/calibration.c`'s variant 1 calls `VdInitializeScaler` over xsdk's open display for the whole 1280x720 frame
+from (0, 0), on the whole output widescreen and letterboxed to 3/4 of the lines on 4:3, filter type 0 and zeroed
+settings. On the TV, each was the whole frame, clean, no copy and no band:
+
+| Output | Lines | Scale down | Taps | Phases top, bottom | Log |
+| --- | --- | --- | --- | --- | --- |
+| 576i widescreen | 576 | 1.25 (0x01400000) | 0x904 | 0x3A000, 0x4E000 | `calibration_576i_wide_kernel_setup.log` |
+| 576i 4:3 | 432, window 72/72 | 0x01AAAAA0 | 0x904 | 0x3D600, 0x58000 | `calibration_576i_4x3_kernel_setup.log` |
+| 480i 4:3 | 360, window 60/60 | 0x01FFFFE0 | 0x904 | 0x40000, 0x60000 | `calibration_480i_4x3_kernel_setup.log` |
+| 480i widescreen | 480 | 1.5 (0x01800000) | 0x904 | 0x3C000, 0x54000 | `calibration_480i_wide_kernel_setup.log` |
+
+Every case returned "set", and present kept up: 0 missed over about 1800 frames each. 2.0 across in every case. The
+kernel's 480i 4:3 scale is 0x01FFFFE0, the value xsdk clamps to, and its windows are xsdk's; what differs is 10 taps
+across and 5 down with coefficients loaded, where xsdk had 2 and 2 with none. The system's line (0x194E) stayed where
+xsdk had put it. The variants before it are in `calibration_576i_wide_variants_*.log`.
+
+Not yet done: xsdk calling `VdInitializeScaler` itself on interlaced outputs, and the Guide over it.

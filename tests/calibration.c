@@ -242,7 +242,24 @@ static void set_area(uint32_t *v, uint32_t width, uint32_t source, uint32_t line
 static const uint16_t areas[][3] = { { 1280, 600, 480 }, { 1280, 720, 540 }, { 1280, 720, 514 },
 	{ 1280, 720, 496 }, { 1280, 720, 464 }, { 1280, 720, 450 }, { 960, 720, 432 }, { 960, 720, 360 },
 	{ 1280, 576, 576 }, { 1280, 540, 540 } };
-enum { VARIANTS = 1 + sizeof areas / sizeof areas[0] };
+enum { VARIANTS = 3 + sizeof areas / sizeof areas[0] };
+
+static VIDEO_MODE shown_mode;
+
+// The kernel's own scaler setup for the whole 1280x720 frame: the whole output widescreen, letterboxed on 4:3.
+static void kernel_setup(uint32_t filter)
+{
+	const uint32_t width = shown_mode.display_width;
+	const uint32_t height = shown_mode.display_height;
+	const uint32_t lines = shown_mode.is_widescreen ? height : height * 3 / 4;
+	static const D3DFILTER_PARAMETERS settings;
+	const uint32_t result = VdInitializeScaler(0, 1280u << 16 | 720, (height - lines) / 2, width << 16 | lines,
+		1280u << 16 | 720, filter, &settings, filter, &settings);
+	(void)snprintf(variant_label, sizeof variant_label, "kernel setup, filter %u, %u lines: %s", (unsigned)filter,
+		(unsigned)lines, result ? "set" : "REFUSED");
+	xsdk_log_write("calibration: %s", variant_label);
+	log_registers("kernel setup");
+}
 
 static void apply_variant(uint32_t n)
 {
@@ -251,15 +268,20 @@ static void apply_variant(uint32_t n)
 	gpu_registers[R_UPDATE] = 0x10000;
 	gpu_registers[0x1811] = window_top;
 	gpu_registers[0x1812] = window_bottom;
+	if (n == 1 || n == 2) {
+		gpu_registers[R_UPDATE] = 0;
+		kernel_setup(n == 1 ? 0 : 3);
+		return;
+	}
 	if (n)
-		set_area(v, areas[n - 1][0], areas[n - 1][1], areas[n - 1][2]);
+		set_area(v, areas[n - 3][0], areas[n - 3][1], areas[n - 3][2]);
 	for (uint32_t i = 0; i < VARIANT_REGISTERS; i++)
 		gpu_registers[variant_registers[i]] = v[i];
 	gpu_registers[R_UPDATE] = 0;
 	if (n)
 		(void)snprintf(variant_label, sizeof variant_label, "variant %u: %ux%u to %u lines, %.2f down", (unsigned)n,
-			(unsigned)areas[n - 1][0], (unsigned)areas[n - 1][1], (unsigned)areas[n - 1][2],
-			(double)areas[n - 1][1] / areas[n - 1][2]);
+			(unsigned)areas[n - 3][0], (unsigned)areas[n - 3][1], (unsigned)areas[n - 3][2],
+			(double)areas[n - 3][1] / areas[n - 3][2]);
 	else
 		(void)snprintf(variant_label, sizeof variant_label, "variant 0: xsdk's settings");
 	xsdk_log_write("calibration: %s: 194A=%X 1960=%08X 1961=%08X 1965=%03X 196D=%08X 196E=%05X 1971=%08X 1972=%05X "
@@ -274,6 +296,7 @@ int main(void)
 	test_mode_from_name();
 	VIDEO_MODE mode;
 	VdQueryVideoMode(&mode);
+	shown_mode = mode;
 	xsdk_log_write("calibration: VdQueryVideoMode %ux%u, interlaced %u, widescreen %u, %.3f Hz",
 		(unsigned)mode.display_width, (unsigned)mode.display_height, (unsigned)mode.is_interlaced,
 		(unsigned)mode.is_widescreen, (double)mode.refresh_rate);
