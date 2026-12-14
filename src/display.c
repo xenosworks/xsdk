@@ -98,6 +98,9 @@ enum {
 	INTERLEAVE_FIELDS = 1,
 	// Three frames at 60 Hz.
 	SCALER_TAKE_TIMEOUT_US = 50000,
+	// The smallest source the kernel's scaler setup takes; a smaller one stops the console (VdpInternalScalerSetup).
+	KERNEL_SCALER_MIN_WIDTH = 320,
+	KERNEL_SCALER_MIN_HEIGHT = 200,
 	MICROSECONDS_PER_SECOND = 1000000,
 };
 
@@ -160,6 +163,10 @@ static uint32_t old_vline;
 static uint32_t old_data_format;
 static uint32_t old_vline_height;
 static uint32_t new_scaler[SCALER_REGISTERS];
+// The scaler as the kernel's setup last left it, filter tables loaded for it, while the display is open: written again
+// from the vblank interrupt, where the kernel can't be called, when the same picture comes back after the Guide.
+static bool kernel_scaler_valid;
+static uint32_t kernel_scaler[SCALER_REGISTERS];
 // The output the scaler fills, while scaling.
 static uint32_t output_width;
 static uint32_t output_height;
@@ -583,6 +590,7 @@ NTSTATUS xsdk_display_open(XsdkDisplayMode mode, uint32_t *width, uint32_t *heig
 	};
 	interlaced = opened_mode.is_interlaced != 0;
 	kernel_planned = false;
+	kernel_scaler_valid = false;
 	// plan_area plans for the open being made: before the plan, scaling still held the last open's, false at a
 	// title's first open and after the kernel's mode, and the plan became the kernel's scaler, with no window.
 	scaling = mode != XSDK_DISPLAY_KERNEL;
@@ -611,18 +619,75 @@ static void place_vline(uint32_t height)
 	gpu_registers[D1MODE_VLINE_START_END] = (placed + 1) << 16 | placed;
 }
 
-static void write_scaler(const uint32_t *values)
+// Whether two plans show the same part of a surface in the same part of the output.
+static bool same_picture(const uint32_t *a, const uint32_t *b)
 {
+	static const uint32_t placing[] = { SCALER_ENABLE, VIEWPORT_SIZE, VIEWPORT_START, WINDOW_1811, WINDOW_1812,
+		WINDOW_1813, WINDOW_1814 };
+	for (uint32_t i = 0; i < sizeof placing / sizeof placing[0]; i++)
+		if (a[placing[i]] != b[placing[i]])
+			return false;
+	return true;
+}
+
+// Has the kernel set the scaler for the plan's picture, as a D3D title's display is set: its filters, taps and phases
+// for the scales, and their coefficient tables, which xsdk's own two taps go without. Without them 576i showed a faint
+// copy of the picture and 480i 4:3 only a band of it (docs/HARDWARE.md, "480i and 576i on screen, and the kernel's
+// scaler setup"). Not from the vblank interrupt: it takes the kernel's locks.
+static bool kernel_setup(const uint32_t *values)
+{
+	const uint32_t top = values[WINDOW_1811];
+	const uint32_t bottom = values[WINDOW_1812];
+	const uint32_t left = values[WINDOW_1813];
+	const uint32_t right = values[WINDOW_1814];
+	const uint32_t source = values[VIEWPORT_SIZE];
+	if (output_width <= left + right || output_height <= top + bottom || source >> 16 < KERNEL_SCALER_MIN_WIDTH ||
+		(source & 0xFFFF) < KERNEL_SCALER_MIN_HEIGHT)
+		return false;
+	// All 0: the kernel's own settings for each filter it picks.
+	static const D3DFILTER_PARAMETERS kernel_filter;
+	const uint32_t output = (output_width - left - right) << 16 | (output_height - top - bottom);
+	if (!VdInitializeScaler(
+			values[VIEWPORT_START], source, left << 16 | top, output, source, 0, &kernel_filter, 0, &kernel_filter)) {
+		xsdk_log_write("display: the kernel's scaler setup refused %ux%u to %ux%u; xsdk's own",
+			(unsigned)(source >> 16), (unsigned)(source & 0xFFFF), (unsigned)(output >> 16),
+			(unsigned)(output & 0xFFFF));
+		return false;
+	}
+	for (uint32_t i = 0; i < SCALER_REGISTERS; i++)
+		kernel_scaler[i] = gpu_registers[scaler_registers[i]];
+	kernel_scaler_valid = true;
+	xsdk_log_write("display: the kernel's scaler setup for %ux%u to %ux%u: taps 0x%03X", (unsigned)(source >> 16),
+		(unsigned)(source & 0xFFFF), (unsigned)(output >> 16), (unsigned)(output & 0xFFFF),
+		(unsigned)kernel_scaler[SCALER_TAP_CONTROL]);
+	return true;
+}
+
+// may_call_kernel is false from the vblank interrupt.
+static void write_scaler(const uint32_t *values, bool may_call_kernel)
+{
+	const bool restoring = values == old_scaler;
+	// The kernel's setup on the SDK's scaling to a TV's size; a monitor's keeps xsdk's own, as the kernel works its
+	// window out from its own mode's size, which isn't the output's there.
+	const bool kernel_plan = scaling && !restoring && values[SCALER_ENABLE] && tv_size(output_width, output_height);
+	if (kernel_plan && kernel_scaler_valid && same_picture(values, kernel_scaler))
+		values = kernel_scaler;
+	else if (kernel_plan && may_call_kernel && kernel_setup(values))
+		values = kernel_scaler;
 	gpu_registers[AVIVO_D1SCL_UPDATE] = SCALER_UPDATE_LOCK;
 	for (uint32_t i = 0; i < SCALER_REGISTERS; i++)
 		gpu_registers[scaler_registers[i]] = values[i];
 	// An interlaced output with the scaler on and the fields interleaved too, or neither, never reached its vblank:
-	// the line counter wrapped short of the viewport's end (docs/HARDWARE.md, "Composite 480i and 576i").
+	// the line counter wrapped short of the viewport's end (docs/HARDWARE.md, "Composite 480i and 576i"). The kernel's
+	// setup clears the bit; a progressive output keeps its own.
 	if (interlaced)
-		gpu_registers[D1MODE_DATA_FORMAT] = values == old_scaler ? old_data_format
-			: values[SCALER_ENABLE]                              ? old_data_format & ~INTERLEAVE_FIELDS
-																 : old_data_format | INTERLEAVE_FIELDS;
+		gpu_registers[D1MODE_DATA_FORMAT] = restoring ? old_data_format
+			: values[SCALER_ENABLE]                   ? old_data_format & ~INTERLEAVE_FIELDS
+													  : old_data_format | INTERLEAVE_FIELDS;
+	else if (values == kernel_scaler)
+		gpu_registers[D1MODE_DATA_FORMAT] = old_data_format;
 	gpu_registers[AVIVO_D1SCL_UPDATE] = 0;
+	// The kernel's setup moves the line too.
 	place_vline(values[VIEWPORT_SIZE] & 0xFFFF);
 }
 
@@ -694,12 +759,12 @@ NTSTATUS xsdk_display_show_sized(uint32_t address, const DisplaySize *size)
 	const Surface surface = { .address = address, .pitch = size->pitch, .x_end = size->pitch, .y_end = size->height };
 	// After XAM's surface, the mode's scaling comes back with the buffer.
 	if (scaler_applied && memcmp(&shown_size, size, sizeof *size))
-		write_scaler(size->scaler);
+		write_scaler(size->scaler, true);
 	shown_size = *size;
 	if (scaler_applied)
 		return fill_lut_once(apply(&surface));
 	// Not at open, while XAM's 640x480 surface still shows: the scaler changes with the first 1280x720 surface.
-	write_scaler(size->scaler);
+	write_scaler(size->scaler, true);
 	scaler_applied = true;
 	const NTSTATUS status = apply(&surface);
 	// So a vblank callback set next doesn't read the line counter on the old scale (docs/HARDWARE.md).
@@ -710,7 +775,7 @@ NTSTATUS xsdk_display_show_sized(uint32_t address, const DisplaySize *size)
 void xsdk_display_flip_sized(uint32_t address, const DisplaySize *size)
 {
 	if (memcmp(&shown_size, size, sizeof *size)) {
-		write_scaler(size->scaler);
+		write_scaler(size->scaler, false);
 		scaler_applied = true;
 		gpu_registers[UNKNOWN_0A11] = size->pitch;
 		gpu_registers[D1GRPH_PITCH] = size->pitch;
@@ -739,9 +804,13 @@ void xsdk_display_close(void)
 	if (!is_open)
 		return;
 	if (scaler_applied) {
-		write_scaler(old_scaler);
+		// The kernel's tables back for the system's own scaling, then its registers as they were.
+		if (kernel_scaler_valid && old_scaler[SCALER_ENABLE])
+			(void)kernel_setup(old_scaler);
+		write_scaler(old_scaler, false);
 		gpu_registers[D1MODE_VLINE_START_END] = old_vline;
 	}
+	kernel_scaler_valid = false;
 	// Black before the surface from before is back, as XAM gave the LUT at the start.
 	if (lut_filled)
 		blank_lut();

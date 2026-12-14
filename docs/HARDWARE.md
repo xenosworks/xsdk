@@ -6307,4 +6307,31 @@ kernel's 480i 4:3 scale is 0x01FFFFE0, the value xsdk clamps to, and its windows
 across and 5 down with coefficients loaded, where xsdk had 2 and 2 with none. The system's line (0x194E) stayed where
 xsdk had put it. The variants before it are in `calibration_576i_wide_variants_*.log`.
 
-Not yet done: xsdk calling `VdInitializeScaler` itself on interlaced outputs, and the Guide over it.
+### xsdk's display on the kernel's setup
+
+`src/display.c` now has the kernel set the scaler whenever xsdk scales to a TV's size (`kernel_setup`), interlaced
+or progressive: source from the plan's viewport, output from its windows, the source's size as the front buffer, filter
+type 0 and zeroed settings. It keeps the registers the kernel left, and `apply` then writes the surface's pitch and
+ends as before. Where the kernel refuses (it returns 0), or where the source is under 320x200 (the kernel would stop
+the console), or on a monitor's size (the kernel works its window out from its own mode, not the output's), xsdk
+writes its own two taps as before. On a progressive output the kernel clears `D1MODE_DATA_FORMAT`; xsdk puts the
+system's value back.
+
+The kernel takes its locks (`HalAcquireAnaLock`, a critical section), so it isn't called from the vblank interrupt,
+where `xsdk_display_flip_sized` switches between the title's plan and XAM's surface while the Guide is up. There xsdk
+writes the registers it kept from the kernel's last setup when the picture is the same (the title's own frames after
+the Guide), or its own two taps (XAM's 640x480 surface); the coefficient tables loaded for the title stay. On close
+the kernel sets the system's own scaling again, so its tables are back for the dashboard, then the old registers go
+back.
+
+On the TV (composite, 2026-12-14), through `xsdk_present` with no calibration variant:
+
+- 576i widescreen: the whole frame, clean, no copy; the kernel's setup for 1280x720 to 640x576, taps 0x904.
+- 480i 4:3: letterboxed to 360 lines, clean, the whole frame (the case that showed only a band).
+- The Guide over `guide_check` at 480i 4:3: 8/8 checks; on the TV the Guide was clean and the title's frames came back
+  right. XAM's surface showed with taps 0x101 on the title's tables; closing, the kernel's setup for 640x480 to 640x360
+  (taps 0x905), the system's own.
+
+`tests/test_scale.c` takes the kernel's taps, filter controls and phases as they are when they aren't xsdk's two
+taps, and still checks the scales, viewport and windows. HDMI (1080i, 1080p, 720p, 480p) on the kernel's setup is
+not yet checked on screen.

@@ -194,6 +194,21 @@ static void expect_scaler(
 		: start[VERTICAL_PHASE_BOTTOM];
 }
 
+// Where the kernel's scaler setup set the filters (src/display.c, kernel_setup), its taps, filter controls and phases
+// are its own: the picture's place and scales are still checked. Under 2 taps each way is xsdk's own.
+static void take_kernel_filters(const uint32_t *values, uint32_t *expected)
+{
+	if (values[SCALER_TAP_CONTROL] == TWO_TAPS)
+		return;
+	static const uint32_t filters[] = { SCALER_TAP_CONTROL, HORIZONTAL_FILTER, HORIZONTAL_PHASE, VERTICAL_FILTER,
+		VERTICAL_PHASE, VERTICAL_PHASE_BOTTOM };
+	for (uint32_t i = 0; i < sizeof filters / sizeof filters[0]; i++)
+		expected[filters[i]] = values[filters[i]];
+	xsdk_log_write("scale: the kernel's filters: taps 0x%03X, phases 0x%05X, 0x%05X, bottom 0x%05X",
+		(unsigned)values[SCALER_TAP_CONTROL], (unsigned)values[HORIZONTAL_PHASE], (unsigned)values[VERTICAL_PHASE],
+		(unsigned)values[VERTICAL_PHASE_BOTTOM]);
+}
+
 // Compares each register, logging the ones that differ when asked to.
 static bool scaler_matches(const uint32_t *values, const uint32_t *expected, const char *when, bool log)
 {
@@ -289,9 +304,10 @@ static void check_letterbox(const VIDEO_MODE *video, const uint32_t *start)
 	uint32_t values[SCALER_REGISTERS];
 	read_scaler(values);
 	uint32_t expected[SCALER_REGISTERS];
-	if (xsdk_scales(video))
+	if (xsdk_scales(video)) {
 		expect_scaler(video, HEIGHT, picture_lines(video, true), start, expected);
-	else
+		take_kernel_filters(values, expected);
+	} else
 		memcpy(expected, start, sizeof expected);
 	const bool surface = probe_gpu_registers[D1GRPH_PITCH] == WIDTH && probe_gpu_registers[D1GRPH_X_END] == WIDTH &&
 		probe_gpu_registers[D1GRPH_Y_END] == HEIGHT;
@@ -349,7 +365,8 @@ void test_scale(void)
 		(void)xsdk_thread_sleep(SETTLE_MS);
 		uint32_t values[SCALER_REGISTERS];
 		read_scaler(values);
-		check("scale: the scaler holds 2 taps, the built-in filter and the output's scale factors",
+		take_kernel_filters(values, expected);
+		check("scale: the scaler holds its filters and the output's scale factors",
 			scaler_matches(values, expected, "shown", true));
 		if (video.is_interlaced)
 			check("scale: interlaced, the scaler makes the fields, not interleaved from the surface",
