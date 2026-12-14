@@ -168,6 +168,13 @@ typedef struct {
 	uint16_t actual_display_width;
 } DISPLAY_INFO;
 
+// A scaler filter's settings; all 0 asks for the kernel's own (D3D passes 0 for both of its filter profiles).
+typedef struct {
+	float nyquist;
+	float flicker_filter;
+	float beta;
+} D3DFILTER_PARAMETERS;
+
 // Pages are 4 KB here (xenia:src/xenia/kernel/xboxkrnl/xboxkrnl_memory.cc:451-473, 496).
 typedef struct {
 	uint32_t available_pages;
@@ -491,6 +498,13 @@ uint32_t VdInitializeEngines(
 	uint32_t flags, void *callback, void *context, const uint32_t *pfp_microcode, const uint32_t *me_microcode);
 // size_log2 is log2 of the ring's size in 8-byte units (xenia:src/xenia/gpu/command_processor.cc:312).
 void VdInitializeRingBuffer(uint32_t physical_address, uint32_t size_log2);
+// Sets the display's scaler at once, its filter coefficients included, to show source_wh of the front buffer from
+// source_xy in output_wh of the output from output_xy, each position x << 16 | y and each size width << 16 | height,
+// the output's height in a frame's lines; filter type 0 lets the kernel choose. Returns nonzero if it set it, 0 if it
+// refused the scales (docs/HARDWARE.md, "The kernel's scaler setup"). A source under 320x200 stops the console.
+uint32_t VdInitializeScaler(uint32_t source_xy, uint32_t source_wh, uint32_t output_xy, uint32_t output_wh,
+	uint32_t front_buffer_wh, uint32_t vertical_filter_type, const D3DFILTER_PARAMETERS *vertical_filter,
+	uint32_t horizontal_filter_type, const D3DFILTER_PARAMETERS *horizontal_filter);
 void VdQueryVideoMode(VIDEO_MODE *mode);
 // As VdQueryVideoMode, but the output's own size where VdQueryVideoMode gives 1280x720 for it: 1440x900 and 1680x1050,
 // which the kernel letterboxes a 1280x720 front buffer into itself (VdpIsVideoResolutionDriverInternal; debug kernel

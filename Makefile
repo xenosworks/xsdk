@@ -183,8 +183,8 @@ CALIBRATION_BUILD ?= xsdk $(shell git describe --always --dirty 2>/dev/null)
 $(BUILD)/tests/calibration.o: CFLAGS += -Isrc -DCALIBRATION_BUILD='"$(CALIBRATION_BUILD)"'
 $(BUILD)/tests/calibration.o: .FORCE
 
-$(BUILD)/calibration.elf: $(BUILD)/tests/calibration.o $(BUILD)/libxsdk.a src/xsdk.ld
-	$(CC) $(LDFLAGS) -o $@ $< $(LIBS)
+$(BUILD)/calibration.elf: $(BUILD)/tests/calibration.o $(BUILD)/tests/mode_from_name.o $(BUILD)/libxsdk.a src/xsdk.ld
+	$(CC) $(LDFLAGS) -o $@ $(BUILD)/tests/calibration.o $(BUILD)/tests/mode_from_name.o $(LIBS)
 
 $(BUILD)/calibration.xex: $(BUILD)/calibration.elf tools/elf2xex.py
 	$(PYTHON) tools/elf2xex.py --title-id 0x58534443 --title-name "xsdk calibration" $< $@

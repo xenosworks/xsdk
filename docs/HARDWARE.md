@@ -6222,7 +6222,8 @@ Logs in results/2026-12-14-composite-480i.
   `guide_check_576i_mid_title_debug.txt`). A switch to the mode already set did the same at 480i
   (`guide_check_480i_mid_title.log`), the Guide drawing as usual once the mode was set by a title of its own first, so
   the Guide at 576i waits for a console whose region boots there (TODO.md).
-- **After:**
+- **After,** by registers and logs; on screen, only 480i widescreen's 1.5 down turned out right ("480i and 576i on
+  screen, and the kernel's scaler setup"):
 
   | Output | Plan | probe_stall | guide_check | xsdk_test |
   | --- | --- | --- | --- | --- |
@@ -6235,3 +6236,58 @@ Logs in results/2026-12-14-composite-480i.
   close; the others ran before them. xsdk_test's one failure is `net_host.txt` naming the PC, as on every output (`xsdk_test_480i_4x3.log`,
   `xsdk_test_576i_wide.log`, `xsdk_test_576i_4x3.log`; probe_stall and guide_check: `probe_stall_*.log`,
   `guide_check_480i_wide.log`, `guide_check_480i_4x3.log`).
+
+## 480i and 576i on screen, and the kernel's scaler setup (2026-12-14)
+
+The previous section's runs were read from registers and logs. On a TV over composite, with `tests/calibration.c`
+stepping through scaler settings on A (the user's photos; logs in `results/2026-12-14-composite-480i/`), the picture
+wasn't right:
+
+- **576i widescreen, 1.25 down, showed a faint copy of the picture on alternate lines,** shifted right by about 0.4 of
+  a line. The devkit's menu over the same cable was clean, so it is xsdk's scaler. Setting the bottom field's phase
+  equal to the top's, as the kernel does, or half a line apart left it.
+- **480i 4:3 at 0x01FFFFE0 showed only a band at the top,** the frame squeezed into it and the rest black, although
+  the vblanks kept coming.
+- **At 576i, from 1280 wide, by vertical scale:** 1.0 stopped the display (the title's present timed out and it
+  exited), as did 1.0 across with 1.25 down; 1.25, 1.40 and 1.45 showed the copy, fainter towards 1.5; 1.33 and 1.5
+  were clean, the whole frame in view; 1.55, 1.6, 1.67 and 2.0 collapsed into the band, from 960 wide as from 1280.
+  More than two taps without filter coefficients loaded gave a solid green screen.
+
+xsdk writes two taps and never loads the scaler's filter coefficients, so the scaler filters with whatever table it
+holds; which phases land on usable coefficients would explain a copy that comes and goes with the scale. A title
+built with D3D doesn't write the scaler itself: the kernel builds the filters.
+
+### The kernel's scaler setup
+
+From the 17559 kernel's decompile and the debug kernel's symbols (`VdpInternalScalerSetup`, typed as taking five
+`ULONG`s, a filter type, filter settings, a filter type, filter settings and a hardware scaler block), and from D3D's
+`SetupScaler` as linked into the debug XAM:
+
+- **`VdInitializeScaler` (xboxkrnl 0x1C4) takes nine arguments:** the source rectangle's corner and size, the
+  output's corner and size, the front buffer's size, then the vertical filter's type and settings and the horizontal
+  filter's type and settings. Positions are x << 16 | y, sizes width << 16 | height. The ninth goes in the caller's
+  slot at 0x54, as xsdk's GCC passes it. It builds the hardware block itself on its stack, so it needs no buffer.
+  D3D centres the output: x is half of the display's width less the output's, y the same for height.
+- **Filter types:** 0 lets the kernel choose, 7 at 1:1 (5 vertically on an interlaced output), 1 to enlarge and 5 to
+  shrink. D3D's filter profile 1 asks for 3 both ways, profile 0 for 0; it passes all-zero settings with both.
+- **What it checks:** a source under 320x200 traps (the console stops). It refuses, printing why and returning 0, a
+  horizontal ratio (source width over output width) over 4, a vertical ratio over 4, counted per field on an
+  interlaced output (source lines times 2 over output lines), a product of the two over the GPU clock over the
+  output's pixel rate, and too few vertical taps for the ratio: taps are 7680 over the source width less 1, at most 6,
+  and a vertical ratio from 2 needs 3, from 3 needs 4. So 1280x720 into 480i 4:3's 360 lines, a ratio of 4 per field
+  with 5 taps, is within what it takes.
+- **What it writes,** under the scaler's update lock and the ANA lock: the scaler's enable, taps, scales and phases
+  (both fields' the same), the viewport, the window (left and top from the output's corner, right and bottom what is
+  left of the active area, the height doubled on an interlaced output), `D1GRPH` pitch and ends from the front
+  buffer's size (width rounded up to 32, height to 2), 0x194A set to 0, and the coefficient tables through 0x195E
+  and 0x195F. It moves the system's line (`VdpInitializeScanlineInterrupt`, from the refresh rate and the source's
+  height), and records the source, output, sizes and filters in its globals, under the lock XAM reads them with. It
+  leaves the surface's address alone.
+- **`VdInitializeScalerCommandBuffer` (0x1C5) only writes out a block that is already built:** its tenth argument is
+  the hardware block, which D3D builds with its own copy of the setup first, then the ring buffer and its size in
+  words (at least 200). Given a zeroed block, it wrote 43 words of register writes carrying zeros (2026-10-10); given
+  one filled with a marker, it read the marker as a tap count and never returned ("The kernel's scaler builder ends
+  the title"). Its arguments weren't wrong; the block was.
+
+Not yet run: whether xsdk calling `VdInitializeScaler` shows 480i and 576i right, and how its changed line and window
+sit with xsdk's own.

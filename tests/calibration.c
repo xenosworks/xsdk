@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "gpu_private.h"
+#include "mode_from_name.h"
 #include "text_font.h"
 #include "tiled_index.h"
 #include "xsdk/display.h"
@@ -53,6 +54,7 @@ enum {
 };
 
 static volatile uint32_t *frame_pixels;
+static char variant_label[LINE_BYTES] = "A: next scaler variant";
 static uint32_t frame_width;
 static uint32_t frame_height;
 
@@ -133,6 +135,7 @@ static void draw(const VIDEO_MODE *mode, bool letterboxed)
 		letterboxed ? "letterboxed by xsdk_present" : "not letterboxed");
 	text(left, below + line, scale, WHITE, label);
 	text(left, below + 2 * line, scale, WHITE, "Back on controller 1 ends it");
+	text(left, below + 3 * line, scale, GREEN, variant_label);
 	__asm__ volatile("sync" ::: "memory");
 }
 
@@ -175,15 +178,100 @@ static void log_stats(uint32_t frame)
 		(unsigned)stats.flips, (unsigned)stats.vblanks, (unsigned)stats.missed, (unsigned)stats.late);
 }
 
-static bool back_pressed(void)
+static uint16_t buttons(void)
 {
 	INPUT_STATE input;
-	return XamInputGetState(0, 0, &input) == ERROR_SUCCESS && input.gamepad.buttons & INPUT_GAMEPAD_BACK;
+	return XamInputGetState(0, 0, &input) == ERROR_SUCCESS ? input.gamepad.buttons : 0;
+}
+
+// Scaler settings A steps through on top of xsdk's, to compare on the screen; the label is drawn on the frame.
+enum {
+	R_DATA_FORMAT = 0x194A,
+	R_START = 0x1960,
+	R_SIZE = 0x1961,
+	R_TAPS = 0x1965,
+	R_H_SCALE = 0x196D,
+	R_H_PHASE = 0x196E,
+	R_V_SCALE = 0x1971,
+	R_V_PHASE = 0x1972,
+	R_UPDATE = 0x1973,
+	R_V_PHASE_BOTTOM = 0x1977,
+	R_WIDTH_QUARTER = 0x197A,
+	VARIANT_REGISTERS = 11,
+};
+
+static const uint32_t variant_registers[VARIANT_REGISTERS] = { R_DATA_FORMAT, R_START, R_SIZE, R_TAPS, R_H_SCALE,
+	R_H_PHASE, R_V_SCALE, R_V_PHASE, R_V_PHASE_BOTTOM, R_WIDTH_QUARTER, 0x1964 };
+static uint32_t base[VARIANT_REGISTERS];
+
+static uint32_t reg_index(uint32_t r)
+{
+	for (uint32_t i = 0; i < VARIANT_REGISTERS; i++)
+		if (variant_registers[i] == r)
+			return i;
+	return 0;
+}
+
+static uint32_t phase_of(uint32_t taps, uint32_t scale)
+{
+	return (((taps + 1) << 15) + (scale >> 9)) & ~0x1FFu;
+}
+
+static uint32_t window_top;
+static uint32_t window_bottom;
+
+// The middle WIDTH x SOURCE of the surface across the output's 640 and its middle LINES.
+static void set_area(uint32_t *v, uint32_t width, uint32_t source, uint32_t lines)
+{
+	const uint32_t output = (base[reg_index(R_SIZE)] & 0xFFFF) * 0x01000000ull / base[reg_index(R_V_SCALE)] + 0.5;
+	const uint32_t h = (uint32_t)(((uint64_t)width << 24) / 640) & ~0x1Fu;
+	const uint32_t scale = (uint32_t)(((uint64_t)source << 24) / lines) & ~0x1Fu;
+	v[reg_index(R_START)] = ((1280 - width) / 2) << 16 | (720 - source) / 2;
+	v[reg_index(R_SIZE)] = width << 16 | source;
+	v[reg_index(R_H_SCALE)] = h;
+	v[reg_index(R_H_PHASE)] = phase_of(2, h);
+	v[reg_index(R_WIDTH_QUARTER)] = width / 4 - 1;
+	v[reg_index(R_V_SCALE)] = scale;
+	v[reg_index(R_V_PHASE)] = phase_of(2, scale);
+	v[reg_index(R_V_PHASE_BOTTOM)] = (phase_of(2, scale) + (scale >> 8)) & ~0x1FFu;
+	gpu_registers[0x1811] = (output - lines) / 2;
+	gpu_registers[0x1812] = output - lines - (output - lines) / 2;
+}
+
+// Width, source lines and output lines of each variant after xsdk's own (0).
+static const uint16_t areas[][3] = { { 1280, 600, 480 }, { 1280, 720, 540 }, { 1280, 720, 514 },
+	{ 1280, 720, 496 }, { 1280, 720, 464 }, { 1280, 720, 450 }, { 960, 720, 432 }, { 960, 720, 360 },
+	{ 1280, 576, 576 }, { 1280, 540, 540 } };
+enum { VARIANTS = 1 + sizeof areas / sizeof areas[0] };
+
+static void apply_variant(uint32_t n)
+{
+	uint32_t v[VARIANT_REGISTERS];
+	memcpy(v, base, sizeof v);
+	gpu_registers[R_UPDATE] = 0x10000;
+	gpu_registers[0x1811] = window_top;
+	gpu_registers[0x1812] = window_bottom;
+	if (n)
+		set_area(v, areas[n - 1][0], areas[n - 1][1], areas[n - 1][2]);
+	for (uint32_t i = 0; i < VARIANT_REGISTERS; i++)
+		gpu_registers[variant_registers[i]] = v[i];
+	gpu_registers[R_UPDATE] = 0;
+	if (n)
+		(void)snprintf(variant_label, sizeof variant_label, "variant %u: %ux%u to %u lines, %.2f down", (unsigned)n,
+			(unsigned)areas[n - 1][0], (unsigned)areas[n - 1][1], (unsigned)areas[n - 1][2],
+			(double)areas[n - 1][1] / areas[n - 1][2]);
+	else
+		(void)snprintf(variant_label, sizeof variant_label, "variant 0: xsdk's settings");
+	xsdk_log_write("calibration: %s: 194A=%X 1960=%08X 1961=%08X 1965=%03X 196D=%08X 196E=%05X 1971=%08X 1972=%05X "
+				   "1977=%05X 197A=%X",
+		variant_label, (unsigned)v[0], (unsigned)v[1], (unsigned)v[2], (unsigned)v[3], (unsigned)v[4], (unsigned)v[5],
+		(unsigned)v[6], (unsigned)v[7], (unsigned)v[8], (unsigned)v[9]);
 }
 
 int main(void)
 {
 	xsdk_log_write("calibration: %s", CALIBRATION_BUILD);
+	test_mode_from_name();
 	VIDEO_MODE mode;
 	VdQueryVideoMode(&mode);
 	xsdk_log_write("calibration: VdQueryVideoMode %ux%u, interlaced %u, widescreen %u, %.3f Hz",
@@ -206,7 +294,26 @@ int main(void)
 	frame_height = height;
 	const bool letterboxed = xsdk_display_letterboxed();
 	uint32_t frame = 0;
-	for (; !back_pressed(); frame++) {
+	uint32_t variant = 0;
+	uint32_t redraw = BUFFERS;
+	uint16_t held = 0;
+	for (;; frame++) {
+		const uint16_t now = buttons();
+		if (now & INPUT_GAMEPAD_BACK)
+			break;
+		if (frame == LOG_AT_FRAME + 1)
+		{
+			for (uint32_t i = 0; i < VARIANT_REGISTERS; i++)
+				base[i] = gpu_registers[variant_registers[i]];
+			window_top = gpu_registers[0x1811];
+			window_bottom = gpu_registers[0x1812];
+		}
+		if (frame > LOG_AT_FRAME + 1 && now & ~held & INPUT_GAMEPAD_A) {
+			variant = (variant + 1) % VARIANTS;
+			apply_variant(variant);
+			redraw = BUFFERS;
+		}
+		held = now;
 		uint32_t address;
 		status = xsdk_present_begin(&address, BEGIN_TIMEOUT_MS);
 		if (!NT_SUCCESS(status)) {
@@ -215,9 +322,10 @@ int main(void)
 			log_registers("failed");
 			break;
 		}
-		if (frame < BUFFERS) {
+		if (redraw) {
 			frame_pixels = xsdk_present_pixels(address);
 			draw(&mode, letterboxed);
+			redraw--;
 		}
 		xsdk_present_end();
 		if (frame == LOG_AT_FRAME) {
