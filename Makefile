@@ -52,7 +52,7 @@ TEST_SOURCES := tests/main.c tests/test_image.c tests/test_memory.c tests/test_t
 	tests/test_input.c tests/test_audio.c tests/audio_frame.c tests/test_cpp_objects.cpp tests/test_cpp_threads.cpp \
 	tests/test_cpp_atomics.cpp tests/test_cpp_exceptions.cpp tests/test_cpp_unwind.cpp tests/test_fp_align.cpp \
 	tests/test_cpp_chrono.cpp tests/test_cpp_filesystem.cpp \
-	tests/test_cpp_format.cpp tests/test_gpu.c tests/test_present.c tests/test_triangle.c tests/test_texture.c \
+	tests/test_cpp_format.cpp tests/test_gpu.c tests/test_present.c tests/test_splash.c tests/test_triangle.c tests/test_texture.c \
 	tests/test_render.c tests/test_pacing.c tests/bar_scene.c tests/test_scale.c tests/test_constants.c \
 	tests/test_indexed.c tests/test_depth.c tests/test_depth_clamp.c tests/test_raster.c tests/test_sampling.c \
 	tests/test_anisotropy.c \
@@ -105,7 +105,7 @@ UNROLL_LOOPS_OBJECTS := $(BUILD)/tests/unroll_loops_o2.o $(BUILD)/tests/unroll_l
 # (step 5, and milestone 78's drive).
 EXFAT_TITLES := exfat_load exfat_check exfat_check_hdd exfat_corrupt exfat_format
 
-all: $(BUILD)/m55_check.xex $(BUILD)/xsdk_test.xex $(BUILD)/host/libxsc.so $(BUILD)/libxsdk_plugin.a \
+all: $(BUILD)/m55_check.xex $(BUILD)/splash_check.xex $(BUILD)/xsdk_test.xex $(BUILD)/host/libxsc.so $(BUILD)/libxsdk_plugin.a \
 	$(BUILD)/audio_check.xex $(BUILD)/pacing_test.xex \
 	$(BUILD)/guide_check.xex $(BUILD)/save_check.xex $(BUILD)/save_check_t2.xex $(BUILD)/terminate_check.xex \
 	$(BUILD)/launch_check.xex $(BUILD)/launch_target.xex $(PROBES:%=$(BUILD)/%.xex) \
@@ -538,6 +538,10 @@ $(BUILD)/host/exfat_host: $(EXFAT_HOST_SOURCES) include/xsdk/exfat.h src/exfat_p
 .PHONY: exfat_check
 exfat_check: $(BUILD)/host/exfat_host
 	$(PYTHON) tests/exfat_host/run.py $<
+
+# The splash's frames under XAM's notifications, held long enough to see and screenshot on the console.
+$(BUILD)/splash_check.elf: $(BUILD)/tests/splash_check.o $(BUILD)/libxsdk.a src/xsdk.ld
+	$(CC) $(LDFLAGS) -o $@ $(BUILD)/tests/splash_check.o $(LIBS)
 
 # The same M55 checks without the GPU suite, for quick console and deliberate-break runs.
 M55_OBJECTS := $(addprefix $(BUILD)/tests/,m55_check.o test_pthread.o test_objects.o test_thread_control.o \
