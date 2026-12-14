@@ -6332,8 +6332,11 @@ On the TV (composite, 2026-12-14), through `xsdk_present` with no calibration va
 - The Guide over `guide_check` at 480i 4:3: 8/8 checks; on the TV the Guide was clean and the title's frames came back
   right. XAM's surface showed with taps 0x101 on the title's tables; closing, the kernel's setup for 640x480 to 640x360
   (taps 0x905), the system's own.
+- The Guide over `guide_check` with the console set to PAL-50 (576i): 8/8 checks in both aspects, and on the TV the
+  Guide and the devkit menu after it were clean. 4:3: the title letterboxed into 432 lines. Widescreen: XAM's surface
+  is 852x480, stretched to 576 lines on xsdk's two taps (vertical scale 0.83) over the title's tables. Closing, the
+  kernel's setup for the system's 640x480 (to 640x360 in 4:3, to 640x576 widescreen).
 
 `tests/test_scale.c` takes the kernel's taps, filter controls and phases as they are when they aren't xsdk's two
-taps, and still checks the scales, viewport and windows. The Guide at 576i is not checked: a mode set
-from the file name doesn't reach XAM, and the devkit's own settings offer no 576i. HDMI (1080i, 1080p, 720p, 480p)
+taps, and still checks the scales, viewport and windows. HDMI (1080i, 1080p, 720p, 480p)
 on the kernel's setup is not yet checked on screen.
