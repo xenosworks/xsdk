@@ -6352,3 +6352,41 @@ On HDMI (2026-12-14), widescreen, every case on the TV whole and clean (logs `*_
 480p 4:3 couldn't be set from the name: over HDMI the kernel reported widescreen whatever the setting. The name's
 4:3 writes the console's widescreen setting (`tests/mode_from_name.c`), which stays after the title. Run a
 widescreen-named copy to put it back.
+
+## Changing the mode while a title runs (2026-12-14)
+
+The dashboard changes the resolution, and runs its 50 Hz test, without a restart, and the Guide follows each
+change. On the devkit, with breakpoints on the kernel's mode, scaler and settings calls while the resolution was
+changed in its display settings (`results/2026-12-14-live-mode/dashboard_mode_calls.txt`):
+
+- **A resolution:** `VdSetDisplayModeOverride` with the new width, height, 59.94 Hz and the scan (2 progressive, 1
+  interlaced), then `ExSetXConfigSetting` (category 3, setting 0x13: width << 16 | height), then its D3D device set
+  up again: `VdSetDisplayMode(0x40000000)` and `VdInitializeScalerCommandBuffer` for its own 1280x720 frames and
+  again for XAM's 852x480 surface.
+- **The 50 Hz test:** `ExSetXConfigSetting` (3, 0x2B, 0), `ExReadModifyWriteXConfigSettingUlong` (3, 0x0C) clearing
+  0x400, the override at 50 Hz, and the device set up again. Kept: 0x400 set again, the override cleared (0, 0, 0)
+  and the device set up again, so the kernel's mode comes from the settings.
+- The dashboard never calls anything to tell XAM. `VdSetDisplayMode` does: last of all it calls
+  `VdCallGraphicsNotificationRoutines(3, ...)` with the kernel's display information (the 0x58 bytes
+  `VdGetCurrentDisplayInformation` copies). XAM's notification routine copies it and marks the mode changed, and
+  XAM's render thread then takes the new display size for its D3D device, sets its scaler parameters again and
+  resizes its UI. Event 1, which a title's D3D sends with its scaler plan for XAM's surface (and xsdk sends from
+  `xsdk_display_describe`), marks the mode changed too. Event 8 comes every frame.
+
+`tests/probe_live_mode.c` does the same from an xsdk title at 1080i on HDMI: it closes `xsdk_present`, sets the
+override and calls `VdSetDisplayMode`, and opens `xsdk_present` again, which plans the scaler for the new output
+and describes it to XAM. Steps: 720p, 1080i, 720p at 50 Hz, the override cleared.
+
+- **With 0x40000000, as D3D passes it, the screen went black** after the first switch, the title's frames and the
+  Guide alike, though the title presented every frame and XAM drew the Guide and its surface was shown
+  (`probe_live_mode_flag_set.log`). Every switch set bit 0 of register 0x1E4E (0x700 to 0x701); nothing else
+  stayed changed when the mode came back (`probe_live_mode_flag_set_registers.log`). D3D sets that flag with a gamma
+  ramp of its own, and xsdk has none.
+- **With the flag as the output has it** (clear here, as xsdk's display opened), 0x1E4E stayed 0x700, and
+  back in the settings' mode every display register read as it did with the first picture, but for xsdk's own line
+  (0x194E) (`probe_live_mode_flag_kept.log`). Not yet seen on the screen.
+- XAM followed every switch: it logged the new mode, drew the Guide in each, and xsdk showed its surface, 0 frames
+  missed. XAM's D3D warned of no size. The earlier mid-title switch (`tests/mode_from_name.c`, "Composite 480i and
+  576i"), where the Guide never drew, set the mode before xsdk had opened the GPU and its display, and isn't
+  explained yet.
+

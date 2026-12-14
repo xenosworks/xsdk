@@ -1,0 +1,47 @@
+log: game:\probe_live_mode.log
+log: named after \Device\Harddisk0\Partition1\DEVKIT\probe_live_mode\probe_live_mode.xex
+log: no net_log.txt beside the .xex, so not over the network
+live: A switches the mode, open the Guide over each, Back ends it
+display: 1280x720 scaled to the 1920x1080 interlaced output
+display: the kernel's scaler setup for 1280x720 to 1920x1080: taps 0x904
+display: the line counter reached 720 after 15870 us
+live: present open 00000000, 1280x720
+live: the Guide closed at frame 0: XAM drew 0, its surface showed 0, 0 missed
+live: the Guide opened at frame 7391: XAM drew 0, its surface showed 0, 0 missed
+live: the Guide closed at frame 7520: XAM drew 126, its surface showed 126, 0 missed
+live: the Guide opened at frame 8808: XAM drew 126, its surface showed 126, 0 missed
+live: the Guide closed at frame 8943: XAM drew 257, its surface showed 257, 0 missed
+display: the kernel's scaler setup for 640x480 to 1920x1080: taps 0x905
+live: 720p 59.94 Hz: override 1, VdSetDisplayMode 00000000; now 1280x720p 59.940 Hz, widescreen 1
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 15560 us
+live: present open 00000000, 1280x720
+live: the Guide opened at frame 9245: XAM drew 257, its surface showed 0, 0 missed
+live: the Guide closed at frame 9383: XAM drew 392, its surface showed 135, 0 missed
+live: 1080i 59.94 Hz: override 1, VdSetDisplayMode 00000000; now 1920x1080i 59.940 Hz, widescreen 1
+display: 1280x720 scaled to the 1920x1080 interlaced output
+display: the kernel's scaler setup for 1280x720 to 1920x1080: taps 0x904
+display: the line counter reached 720 after 16517 us
+live: present open 00000000, 1280x720
+live: the Guide opened at frame 11157: XAM drew 392, its surface showed 0, 0 missed
+live: the Guide closed at frame 11294: XAM drew 524, its surface showed 132, 0 missed
+live: 720p 50 Hz: override 1, VdSetDisplayMode 00000000; now 1280x720p 50.000 Hz, widescreen 1
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 18775 us
+live: present open 00000000, 1280x720
+live: the Guide opened at frame 11930: XAM drew 524, its surface showed 0, 0 missed
+live: the Guide closed at frame 12036: XAM drew 626, its surface showed 102, 0 missed
+live: the settings' mode: override 1, VdSetDisplayMode 00000000; now 1920x1080i 59.940 Hz, widescreen 1
+display: 1280x720 scaled to the 1920x1080 interlaced output
+display: the kernel's scaler setup for 1280x720 to 1920x1080: taps 0x904
+display: the line counter reached 720 after 15009 us
+live: present open 00000000, 1280x720
+live: the Guide opened at frame 12296: XAM drew 626, its surface showed 0, 0 missed
+live: the Guide closed at frame 12411: XAM drew 737, its surface showed 111, 0 missed
+live: 720p 59.94 Hz: override 1, VdSetDisplayMode 00000000; now 1280x720p 59.940 Hz, widescreen 1
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 14800 us
+live: present open 00000000, 1280x720
+live: the settings' mode: override 1, VdSetDisplayMode 00000000; now 1920x1080i 59.940 Hz, widescreen 1
+live: done after 12839 frames
+exit: status 0
