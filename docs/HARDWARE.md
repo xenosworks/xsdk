@@ -6399,9 +6399,14 @@ shown again, and XAM is described the front buffer; the front buffers aren't tou
 1080i, unattended, 150 frames a step: the settings' mode again, 720p from between a frame's begin and end, 1080i, 720p
 at 50 Hz and the settings' mode back. Each reset returned at once with the front buffers where they were; the kernel
 reported each mode; 148 or 149 of each step's frames flipped, none missed or late; every frame kept its bar; 0x1E4E
-stayed 0x700; and the display's registers in the settings' mode came back as before the first change (11/11,
+stayed 0x700; and the display's registers in the settings' mode came back as before the first change (11/11 then,
 `results/2026-12-14-live-mode/mode_check.log`). With the Guide opened by XBDM autoinput over the 720p step, then over
 the 1080i step and left open through the change to 720p at 50 Hz, XAM's surface showed in each (352 frames), none
 missed (`mode_check_guide.log`). vulkan4xenon's test_mode_reset changes the mode twice under a three-image swapchain,
 once between an acquire and its present: the images stayed at the same addresses and all 180 frames showed.
+The 1080p mode's front buffer is 1920x1080 only on a 1920x1080 progressive output, so its reset there and back
+changes the size: from 1080i to 1080p, from 1080p to 720p and from 1080p to the settings' 1080i, each reset returned
+0xC0000184 with the new size, and the frames ran on at the old one, 148 of 150 flipped and none missed, until the
+present was closed and opened at the new size (`mode_check.log`, 12/12). Asked for 1080p at 59.94 Hz, the kernel set
+60 Hz.
 

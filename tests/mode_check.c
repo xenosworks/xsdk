@@ -15,7 +15,9 @@
 // settings' mode back, each for STEP_FRAMES frames. The front buffers stay where they were, the frames run on and
 // keep their bar, the kernel reports each mode, and the display's registers come back as they were
 // (docs/HARDWARE.md, "Changing the mode while a title runs"). For an HDMI output whose settings' mode is 1080i or
-// 720p at 60 Hz; the Guide can be opened over any step.
+// 720p at 60 Hz; the Guide can be opened over any step. Then the 1080p mode, whose front buffer size changes on and
+// off a 1920x1080 progressive output: each reset says so, and the frames run on at the old size until the present
+// opens again.
 
 enum {
 	BUFFERS = 3,
@@ -48,11 +50,11 @@ static const Step steps[] = {
 	{ "the settings' mode back", 0, 0, 0.0f, false, false },
 };
 
-// The display's registers that set the output and the scaler, but for counters and xsdk's own line (0x194E), which
-// probe_live_mode saw change and come back across the modes.
-static const uint16_t compared[] = { 0x1800, 0x1801, 0x1804, 0x1805, 0x180C, 0x1949, 0x194B, 0x1960, 0x1961, 0x1962,
-	0x1963, 0x1964, 0x1965, 0x1966, 0x1967, 0x1968, 0x1969, 0x196A, 0x196B, 0x196C, 0x196D, 0x196E, 0x196F, 0x1970,
-	0x1971, 0x1972, 0x1973, 0x1974, 0x1975, 0x1976, 0x1977, UNKNOWN_1E4E };
+// The display's registers that set the output and the scaler, but for counters, status bits (0x1949 and 0x1974 read
+// 0, 1 or 3 by timing) and xsdk's own line (0x194E), which probe_live_mode saw change and come back across the modes.
+static const uint16_t compared[] = { 0x1800, 0x1801, 0x1804, 0x1805, 0x180C, 0x194B, 0x1960, 0x1961, 0x1962, 0x1963,
+	0x1964, 0x1965, 0x1966, 0x1967, 0x1968, 0x1969, 0x196A, 0x196B, 0x196C, 0x196D, 0x196E, 0x196F, 0x1970, 0x1971,
+	0x1972, 0x1973, 0x1975, 0x1976, 0x1977, UNKNOWN_1E4E };
 enum {
 	COMPARED = sizeof compared / sizeof compared[0],
 };
@@ -86,6 +88,49 @@ static bool same_registers(const uint32_t *before, const uint32_t *after)
 		same = false;
 	}
 	return same;
+}
+
+// Presents frames frames at the open present's size, without checking them; false if one timed out.
+static bool run_frames(uint32_t frames)
+{
+	for (uint32_t i = 0; i < frames; i++) {
+		uint32_t address;
+		if (!NT_SUCCESS(xsdk_present_begin(&address, BEGIN_TIMEOUT_MS))) {
+			xsdk_log_write("mode: a frame timed out");
+			return false;
+		}
+		xsdk_present_end();
+	}
+	return true;
+}
+
+// The 1080p mode's reset to an output where its front buffer is another size: 0xC0000184 and the new size, and frames
+// still flip at the old size.
+static bool resized_reset(const char *name, uint32_t width, uint32_t height, float refresh, bool interlaced,
+	uint32_t buffer_width, uint32_t new_width)
+{
+	XsdkPresentStats before;
+	xsdk_present_stats(&before);
+	uint32_t reset_width = 0;
+	uint32_t reset_height = 0;
+	const NTSTATUS reset = xsdk_present_reset(width, height, refresh, interlaced, &reset_width, &reset_height);
+	const bool ran = run_frames(STEP_FRAMES);
+	XsdkPresentStats after;
+	xsdk_present_stats(&after);
+	xsdk_log_write("mode: 1080p mode, %ux%u buffers, reset to %s: 0x%08X, %ux%u; %u flips after, %u missed",
+		(unsigned)buffer_width, buffer_width == 1920 ? 1080u : 720u, name, (unsigned)reset, (unsigned)reset_width,
+		(unsigned)reset_height, (unsigned)(after.flips - before.flips), (unsigned)(after.missed - before.missed));
+	return reset == STATUS_INVALID_DEVICE_STATE && reset_width == new_width && ran &&
+		after.flips - before.flips >= MIN_STEP_FLIPS;
+}
+
+static bool open_1080p_mode(uint32_t expected_width)
+{
+	uint32_t width = 0;
+	uint32_t height = 0;
+	const NTSTATUS status = xsdk_present_open(XSDK_DISPLAY_1080P, BUFFERS, SWAP_INTERVAL, &width, &height);
+	xsdk_log_write("mode: the 1080p mode opened: 0x%08X, %ux%u", (unsigned)status, (unsigned)width, (unsigned)height);
+	return NT_SUCCESS(status) && width == expected_width;
 }
 
 static bool mode_is(const Step *step, const VIDEO_MODE *settings)
@@ -196,6 +241,16 @@ int main(void)
 	check("mode: the display's registers came back in the settings' mode",
 		same_registers(first_registers, last_registers));
 	xsdk_present_close();
+	// The 1080p mode: 1280x720 at 1080i, reset to 1080p; then 1920x1080 at 1080p, reset to 720p; then 1920x1080 again,
+	// reset to the settings' mode; each closed and opened again at the new size as a title would.
+	bool resized = open_1080p_mode(1280) && resized_reset("1080p", 1920, 1080, 59.94f, false, 1280, 1920);
+	xsdk_present_close();
+	resized = resized && open_1080p_mode(1920) && resized_reset("720p", 1280, 720, 59.94f, false, 1920, 1280);
+	xsdk_present_close();
+	resized = resized && NT_SUCCESS(xsdk_display_set_mode(1920, 1080, 59.94f, false)) && open_1080p_mode(1920) &&
+		resized_reset("the settings' mode", 0, 0, 0.0f, false, 1920, 1280);
+	xsdk_present_close();
+	check("mode: the 1080p mode's resets say its size changed, and its frames run on", resized);
 	// Back on the settings' mode already; with the display closed, as a title leaving would.
 	check("mode: the settings' mode with the display closed", NT_SUCCESS(xsdk_display_set_mode(0, 0, 0.0f, false)));
 	bar_scene_close(&scene);
