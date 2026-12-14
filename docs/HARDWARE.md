@@ -6414,3 +6414,8 @@ the screen black only for a moment at each change; 1080p, 720p and 1080i showed 
 with the 720p mode. A first run left the 1080p mode's frames undrawn, and the screen stayed black from its first
 change on with every register read as for a good picture: black in the buffers, not the reset.
 
+A title that sets the override itself, with options of its own (the HDMI timing in byte 0x0C), passes
+`XSDK_DISPLAY_MODE_CURRENT` as the width: the override stays as the title set it, and the output is set to the mode it
+and the settings give. mode_check sets 1080i that way from 720p at 50 Hz, its options 0x10 then zeros, and the kernel
+reported 1080i at 59.94 Hz after the reset (`mode_check.log`, 12/12).
+

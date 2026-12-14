@@ -54,12 +54,13 @@ volatile uint32_t *xsdk_present_pixels(uint32_t address);
 void xsdk_present_end(void);
 void xsdk_present_stats(XsdkPresentStats *stats);
 // Sets the output's mode with the present open (xsdk_display_set_mode: 0 by 0 is the settings' mode) and plans the
-// display for it, keeping the front buffers, their addresses and the order frames use them, so a frame between
-// xsdk_present_begin and xsdk_present_end, or a swapchain's images, stay good. From the thread that presents, or with
-// it held off xsdk_present_begin and xsdk_present_end. Frames queued and not yet shown show afterwards, on the new
-// output; the one on screen shows again once the display is set up. The screen is black for a moment, as the display
-// closes and opens again around the change. width and height give the mode's front buffer size on the new output:
-// where it's another than the buffers' (the 1080p mode on or off a 1920x1080 progressive output), the return is
+// display for it (XSDK_DISPLAY_MODE_CURRENT: the mode the settings and the title's override give now), keeping the
+// front buffers, their addresses and the order frames use them, so a frame between xsdk_present_begin and
+// xsdk_present_end, or a swapchain's images, stay good. From the thread that presents, or with it held off
+// xsdk_present_begin and xsdk_present_end. Frames queued and not yet shown show afterwards, on the new output; the one
+// on screen shows again once the display is set up. The screen is black for a moment, as the display closes and opens
+// again around the change. width and height give the mode's front buffer size on the new output: where it's another
+// than the buffers' (the 1080p mode on or off a 1920x1080 progressive output), the return is
 // STATUS_INVALID_DEVICE_STATE and the buffers show scaled as they are; close and open the present for the new size.
 // STATUS_NOT_SUPPORTED where the kernel doesn't take the mode, the display as before; STATUS_INVALID_DEVICE_STATE too
 // while the splash's logo still shows, before the first frame.

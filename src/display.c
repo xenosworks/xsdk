@@ -389,11 +389,15 @@ NTSTATUS xsdk_display_set_mode(uint32_t width, uint32_t height, float refresh_hz
 	// (docs/HARDWARE.md).
 	const uint32_t flags = gpu_registers[UNKNOWN_1E4E] & 1 ? 0x40000000 : 0;
 	static const uint8_t options[16];
-	const bool cleared = !width || !height;
-	const uint32_t taken = cleared
-		? VdSetDisplayModeOverride(0, 0, 0.0f, 0, NULL)
-		: VdSetDisplayModeOverride(width, height, refresh_hz, interlaced ? SCAN_INTERLACED : SCAN_PROGRESSIVE, options);
-	if (!cleared && !taken) {
+	const bool current = width == XSDK_DISPLAY_MODE_CURRENT;
+	const bool cleared = !current && (!width || !height);
+	uint32_t taken = 1;
+	if (cleared)
+		(void)VdSetDisplayModeOverride(0, 0, 0.0f, 0, NULL);
+	else if (!current)
+		taken = VdSetDisplayModeOverride(
+			width, height, refresh_hz, interlaced ? SCAN_INTERLACED : SCAN_PROGRESSIVE, options);
+	if (!taken) {
 		xsdk_log_write("display: the kernel didn't take %ux%u%s at %u.%02u Hz", (unsigned)width, (unsigned)height,
 			interlaced ? "i" : "p", (unsigned)refresh_hz, (unsigned)(refresh_hz * 100.0f) % 100);
 		return STATUS_NOT_SUPPORTED;
@@ -405,7 +409,10 @@ NTSTATUS xsdk_display_set_mode(uint32_t width, uint32_t height, float refresh_hz
 	query_mode(&now);
 	xsdk_log_write("display: the output set to %ux%u%s at %u.%02u Hz%s", (unsigned)now.display_width,
 		(unsigned)now.display_height, now.is_interlaced ? "i" : "p", (unsigned)now.refresh_rate,
-		(unsigned)(now.refresh_rate * 100.0f) % 100, cleared ? ", the settings' mode" : "");
+		(unsigned)(now.refresh_rate * 100.0f) % 100,
+		cleared       ? ", the settings' mode"
+			: current ? ", the settings' and the title's override"
+					  : "");
 	return STATUS_SUCCESS;
 }
 

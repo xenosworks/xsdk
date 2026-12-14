@@ -41,15 +41,18 @@ typedef struct {
 	bool interlaced;
 	// Reset between the frame's begin and end.
 	bool mid_frame;
+	// The title sets the override itself, with options of its own, and resets to XSDK_DISPLAY_MODE_CURRENT.
+	bool own_override;
 } Step;
 
 // 0 by 0: the settings' mode.
 static const Step steps[] = {
-	{ "the settings' mode, unchanged", 0, 0, 0.0f, false, false },
-	{ "720p 59.94 Hz, mid-frame", 1280, 720, 59.94f, false, true },
-	{ "1080i 59.94 Hz", 1920, 1080, 59.94f, true, false },
-	{ "720p 50 Hz", 1280, 720, 50.0f, false, false },
-	{ "the settings' mode back", 0, 0, 0.0f, false, false },
+	{ "the settings' mode, unchanged", 0, 0, 0.0f, false, false, false },
+	{ "720p 59.94 Hz, mid-frame", 1280, 720, 59.94f, false, true, false },
+	{ "1080i 59.94 Hz", 1920, 1080, 59.94f, true, false, false },
+	{ "720p 50 Hz", 1280, 720, 50.0f, false, false, false },
+	{ "1080i 59.94 Hz, the title's own override", 1920, 1080, 59.94f, true, false, true },
+	{ "the settings' mode back", 0, 0, 0.0f, false, false, false },
 };
 
 // The display's registers that set the output and the scaler, but for counters, status bits (0x1949 and 0x1974 read
@@ -229,8 +232,13 @@ int main(void)
 					read_registers(first_registers);
 				uint32_t reset_width = 0;
 				uint32_t reset_height = 0;
-				const NTSTATUS reset = xsdk_present_reset(
-					next->width, next->height, next->refresh, next->interlaced, &reset_width, &reset_height);
+				// As a title that picks the HDMI timing itself: options dword 0 = 0x10, byte 0x0C the timing, 0 here.
+				static const uint32_t own_options[4] = { 0x10, 0, 0, 0 };
+				if (next->own_override)
+					(void)VdSetDisplayModeOverride(
+						next->width, next->height, next->refresh, next->interlaced ? 1 : 2, own_options);
+				const NTSTATUS reset = xsdk_present_reset(next->own_override ? XSDK_DISPLAY_MODE_CURRENT : next->width,
+					next->height, next->refresh, next->interlaced, &reset_width, &reset_height);
 				xsdk_log_write("mode: reset to %s: 0x%08X, %ux%u", next->name, (unsigned)reset, (unsigned)reset_width,
 					(unsigned)reset_height);
 				resets_ok = resets_ok && NT_SUCCESS(reset) && reset_width == width && reset_height == height;

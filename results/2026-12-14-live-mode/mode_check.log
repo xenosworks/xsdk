@@ -4,41 +4,48 @@ log: no net_log.txt beside the .xex, so not over the network
 mode: changing the output's mode while presenting, unattended
 display: 1280x720 scaled to the 1920x1080 interlaced output
 display: the kernel's scaler setup for 1280x720 to 1920x1080: taps 0x904
-display: the line counter reached 720 after 15660 us
+display: the line counter reached 720 after 15073 us
 PASS: mode: GPU, scene and present open
 mode: frame 149: 148 flips in the step before (148 in all, 148 vblanks), 0 missed, 0 late, XAM's surface 0 times so far
 display: the kernel's scaler setup for 640x480 to 1920x1080: taps 0x905
 display: the output set to 1920x1080i at 59.94 Hz, the settings' mode
 display: 1280x720 scaled to the 1920x1080 interlaced output
 display: the kernel's scaler setup for 1280x720 to 1920x1080: taps 0x904
-display: the line counter reached 720 after 15260 us
+display: the line counter reached 720 after 15673 us
 mode: reset to the settings' mode, unchanged: 0x00000000, 1280x720
 mode: the settings' mode, unchanged: the kernel reports 1920x1080i at 59.940 Hz
 mode: frame 299: 148 flips in the step before (298 in all, 298 vblanks), 0 missed, 0 late, XAM's surface 0 times so far
 display: the kernel's scaler setup for 640x480 to 1920x1080: taps 0x905
 display: the output set to 1280x720p at 59.94 Hz
 display: 1280x720 shown 1:1 to the 1280x720 output
-display: the line counter reached 720 after 15703 us
+display: the line counter reached 720 after 14668 us
 mode: reset to 720p 59.94 Hz, mid-frame: 0x00000000, 1280x720
 mode: 720p 59.94 Hz, mid-frame: the kernel reports 1280x720p at 59.940 Hz
 mode: frame 449: 149 flips in the step before (448 in all, 448 vblanks), 0 missed, 0 late, XAM's surface 0 times so far
 display: the output set to 1920x1080i at 59.94 Hz
 display: 1280x720 scaled to the 1920x1080 interlaced output
 display: the kernel's scaler setup for 1280x720 to 1920x1080: taps 0x904
-display: the line counter reached 720 after 16225 us
+display: the line counter reached 720 after 15318 us
 mode: reset to 1080i 59.94 Hz: 0x00000000, 1280x720
 mode: 1080i 59.94 Hz: the kernel reports 1920x1080i at 59.940 Hz
 mode: frame 599: 148 flips in the step before (598 in all, 598 vblanks), 0 missed, 0 late, XAM's surface 0 times so far
 display: the output set to 1280x720p at 50.00 Hz
 display: 1280x720 shown 1:1 to the 1280x720 output
-display: the line counter reached 720 after 18805 us
+display: the line counter reached 720 after 18087 us
 mode: reset to 720p 50 Hz: 0x00000000, 1280x720
 mode: 720p 50 Hz: the kernel reports 1280x720p at 50.000 Hz
 mode: frame 749: 148 flips in the step before (748 in all, 748 vblanks), 0 missed, 0 late, XAM's surface 0 times so far
+display: the output set to 1920x1080i at 59.94 Hz, the settings' and the title's override
+display: 1280x720 scaled to the 1920x1080 interlaced output
+display: the kernel's scaler setup for 1280x720 to 1920x1080: taps 0x904
+display: the line counter reached 720 after 16516 us
+mode: reset to 1080i 59.94 Hz, the title's own override: 0x00000000, 1280x720
+mode: 1080i 59.94 Hz, the title's own override: the kernel reports 1920x1080i at 59.940 Hz
+mode: frame 899: 148 flips in the step before (898 in all, 898 vblanks), 0 missed, 0 late, XAM's surface 0 times so far
 display: the output set to 1920x1080i at 59.94 Hz, the settings' mode
 display: 1280x720 scaled to the 1920x1080 interlaced output
 display: the kernel's scaler setup for 1280x720 to 1920x1080: taps 0x904
-display: the line counter reached 720 after 16181 us
+display: the line counter reached 720 after 15116 us
 mode: reset to the settings' mode back: 0x00000000, 1280x720
 mode: the settings' mode back: the kernel reports 1920x1080i at 59.940 Hz
 PASS: mode: every reset succeeded at the buffers' size
@@ -51,31 +58,31 @@ PASS: mode: 0x1E4E's bit 0 stayed as the output had it
 PASS: mode: the display's registers came back in the settings' mode
 display: 1280x720 scaled to the 1920x1080 interlaced output
 display: the kernel's scaler setup for 1280x720 to 1920x1080: taps 0x904
-display: the line counter reached 720 after 14746 us
+display: the line counter reached 720 after 14681 us
 mode: the 1080p mode opened: 0x00000000, 1280x720
 display: the output set to 1920x1080p at 60.00 Hz
 display: 1920x1080 shown 1:1 to the 1920x1080 output
 display: the kernel's scaler setup for 1280x720 to 1920x1080: taps 0x504
-display: the line counter reached 1101 after 0 us
+display: the line counter reached 720 after 15363 us
 present: the mode's front buffer is 1920x1080 on the new output, the buffers 1280x720
 mode: 1080p mode, 1280x720 buffers, reset to 1080p: 0xC0000184, 1920x1080; 148 flips after, 0 missed
 display: 1920x1080 shown 1:1 to the 1920x1080 output
-display: the line counter reached 1080 after 14678 us
+display: the line counter reached 1080 after 15421 us
 mode: the 1080p mode opened: 0x00000000, 1920x1080
 display: the output set to 1280x720p at 59.94 Hz
 display: 1280x720 shown 1:1 to the 1280x720 output
 display: the kernel's scaler setup for 1920x1080 to 1280x720: taps 0x902
-display: the line counter reached 1080 after 15847 us
+display: the line counter reached 1080 after 14545 us
 present: the mode's front buffer is 1280x720 on the new output, the buffers 1920x1080
 mode: 1080p mode, 1920x1080 buffers, reset to 720p: 0xC0000184, 1280x720; 148 flips after, 0 missed
 display: the output set to 1920x1080p at 60.00 Hz
 display: 1920x1080 shown 1:1 to the 1920x1080 output
-display: the line counter reached 1080 after 15197 us
+display: the line counter reached 1113 after 0 us
 mode: the 1080p mode opened: 0x00000000, 1920x1080
 display: the output set to 1920x1080i at 59.94 Hz, the settings' mode
 display: 1280x720 scaled to the 1920x1080 interlaced output
 display: the kernel's scaler setup for 1920x1080 to 1920x1080: taps 0x902
-display: the line counter reached 1080 after 15864 us
+display: the line counter reached 1080 after 16388 us
 present: the mode's front buffer is 1280x720 on the new output, the buffers 1920x1080
 mode: 1080p mode, 1920x1080 buffers, reset to the settings' mode: 0xC0000184, 1280x720; 148 flips after, 0 missed
 PASS: mode: the 1080p mode's resets say its size changed, and its frames run on
