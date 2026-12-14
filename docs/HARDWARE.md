@@ -6338,5 +6338,17 @@ On the TV (composite, 2026-12-14), through `xsdk_present` with no calibration va
   kernel's setup for the system's 640x480 (to 640x360 in 4:3, to 640x576 widescreen).
 
 `tests/test_scale.c` takes the kernel's taps, filter controls and phases as they are when they aren't xsdk's two
-taps, and still checks the scales, viewport and windows. HDMI (1080i, 1080p, 720p, 480p)
-on the kernel's setup is not yet checked on screen.
+taps, and still checks the scales, viewport and windows.
+
+On HDMI (2026-12-14), widescreen, every case on the TV whole and clean (logs `*_kernel_scaler.log` in
+`results/2026-12-14-composite-480i`):
+
+- 1080i, the console's own mode: the kernel's setup for 1280x720 to 1920x1080, taps 0x904. The Guide over
+  `guide_check` 8/8 and clean, XAM's 852x480 surface on xsdk's two taps; the devkit menu right after it.
+- 1080p from the file name: taps 0x504.
+- 480p from the file name: 1280x720 to 640x480, taps 0x904.
+- 720p doesn't scale, so it never calls the kernel.
+
+480p 4:3 couldn't be set from the name: over HDMI the kernel reported widescreen whatever the setting. The name's
+4:3 writes the console's widescreen setting (`tests/mode_from_name.c`), which stays after the title. Run a
+widescreen-named copy to put it back.
