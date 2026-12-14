@@ -6384,7 +6384,9 @@ and describes it to XAM. Steps: 720p, 1080i, 720p at 50 Hz, the override cleared
   ramp of its own, and xsdk has none.
 - **With the flag as the output has it** (clear here, as xsdk's display opened), 0x1E4E stayed 0x700, and
   back in the settings' mode every display register read as it did with the first picture, but for xsdk's own line
-  (0x194E) (`probe_live_mode_flag_kept.log`). Not yet seen on the screen.
+  (0x194E) (`probe_live_mode_flag_kept.log`). On the TV the picture came back after every switch and the Guide drew
+  over each mode at its size (`probe_live_mode_flag_kept_screen.log`). `probe_live_mode.xex` steps on A; named
+  `probe_live_mode_auto.xex` it steps by itself and logs the registers.
 - XAM followed every switch: it logged the new mode, drew the Guide in each, and xsdk showed its surface, 0 frames
   missed. XAM's D3D warned of no size. The earlier mid-title switch (`tests/mode_from_name.c`, "Composite 480i and
   576i"), where the Guide never drew, set the mode before xsdk had opened the GPU and its display, and isn't

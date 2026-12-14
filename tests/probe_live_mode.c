@@ -1,6 +1,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "bar_scene.h"
 #include "xsdk/display.h"
@@ -97,6 +98,8 @@ int main(void)
 	if (!NT_SUCCESS(xsdk_gpu_open()) || !bar_scene_open(&scene, BAR_ARGB) || !open_present())
 		return 1;
 	const HANDLE listener = XamNotifyCreateListener(UINT64_MAX, NOTIFY_MAX_VERSION);
+	// probe_live_mode_auto.xex runs its steps by itself and logs the registers; otherwise A steps.
+	const bool automatic = ExLoadedImageName && strstr(ExLoadedImageName, "_auto");
 	uint32_t frame = 0;
 	uint32_t next = 0;
 	bool a_down = false;
@@ -106,23 +109,24 @@ int main(void)
 		if (got && input.gamepad.buttons & INPUT_GAMEPAD_BACK)
 			break;
 		// Unattended: a good picture, the present opened again without a mode change, then two changes.
-		if (frame == 180)
+		if (automatic && frame == 180)
 			dump_display("shown at the start");
-		if (frame == 200) {
+		if (automatic && frame == 200) {
 			xsdk_present_close();
 			if (!open_present())
 				break;
 		}
-		if (frame == 380)
+		if (automatic && frame == 380)
 			dump_display("after opening again");
-		if (frame == 580)
+		if (automatic && frame == 580)
 			dump_display("after 720p");
-		if (frame == 780)
+		if (automatic && frame == 780)
 			dump_display("after the settings' mode");
-		if (frame == 800)
+		if (automatic && frame == 800)
 			break;
-		const bool a = (got && (input.gamepad.buttons & INPUT_GAMEPAD_A)) || frame == 400 || frame == 600;
-		if (frame == 600)
+		const bool a =
+			(got && (input.gamepad.buttons & INPUT_GAMEPAD_A)) || (automatic && (frame == 400 || frame == 600));
+		if (automatic && frame == 600)
 			next = sizeof modes / sizeof modes[0] - 1;
 		if (a && !a_down) {
 			xsdk_present_close();
