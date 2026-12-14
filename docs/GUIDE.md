@@ -44,6 +44,7 @@ out once it returns, and at exit, as one left in place froze the console as the 
 | `xsdk_gpu_release()` | while the splash is up, the GPU lent to the splash's frames: the title's GPU work is at a boundary, and XAM's drawing in those frames may change any GPU state; nothing without the splash | the title's next GPU call, which waits out a frame under way | drawing |
 | `xsdk_present_begin(&address, ms)` | the GPU address to resolve the next frame into, once its buffer is off screen | `xsdk_present_end` | drawing |
 | `xsdk_present_end()` | the frame queued, shown at a vblank once the GPU has finished it | | drawing |
+| `xsdk_present_reset(w, h, hz, interlaced, &fw, &fh)` | the output in another mode while the title runs, 0 by 0 the settings' mode, the display set up for it; the front buffers, their addresses and order kept | itself, or exit (the kernel's mode for the title ends with it) | drawing |
 | `xsdk_present_close()` | nothing: waits for the queued frames, closes the display, frees the buffers | | drawing |
 | `xsdk_gpu_close()` | nothing: the registers xsdk changed written back, the GPU XAM's again | | drawing |
 
@@ -69,6 +70,16 @@ keeps its shape. A TV's sizes (480p, 576p, 720p, 1080i, 1080p) take their shape 
 monitor's from the size itself. The splash is letterboxed the same way. The title draws
 1280x720 as on any screen. `xsdk_display_force_letterbox` is a test hook that letterboxes on any screen, which squashes
 the picture on a widescreen one (docs/HARDWARE.md, "Letterboxing in the output's window").
+
+A title changes the output's resolution or refresh rate without a restart, as the dashboard's display settings do,
+with `xsdk_present_reset`, or with `xsdk_display_set_mode` while no display is open. XAM follows: the Guide draws over
+the new mode at its size. The reset comes from the thread that presents (or with it held off `xsdk_present_begin` and
+`xsdk_present_end`), even between a frame's begin and end; the frames queued show, those left on the new output, and
+the screen is black for a moment as the display closes and opens again around the change. The front buffers stay, so
+a Vulkan swapchain on them stays good; only the 1080p mode's size changes, on or off a 1920x1080 progressive output,
+where the reset returns `0xC0000184` and the present has to be closed and opened again. The mode lasts until the title
+ends or sets another: writing the console's settings for it, so the next title gets it too, is the title's own
+(tests/mode_check.c; docs/HARDWARE.md, "Changing the mode while a title runs").
 
 ## Memory the GPU reads
 

@@ -32,6 +32,13 @@ void xsdk_display_planned_size(XsdkDisplayMode mode, uint32_t *width, uint32_t *
 // Whether the kernel's mode is another than when the display opened: a title set one of its own since
 // (VdSetDisplayModeOverride, then VdSetDisplayMode). The display then opens again for it.
 bool xsdk_display_mode_changed(void);
+// Sets the console's output to width x height at refresh_hz, interlaced or progressive, while the title runs, as the
+// dashboard's display settings do: no restart, and XAM and the Guide follow it (docs/HARDWARE.md, "Changing the mode
+// while a title runs"). 0 by 0 puts the settings' mode back. The title's mode lasts until it ends; the settings are the
+// caller's to write. Only with the display closed: with xsdk_present open, xsdk_present_reset does it. The screen is
+// black for a moment where the output's timing changes. STATUS_NOT_SUPPORTED where the kernel doesn't take the mode
+// for this output (its mode then stays as it was), STATUS_INVALID_DEVICE_STATE with the display open.
+NTSTATUS xsdk_display_set_mode(uint32_t width, uint32_t height, float refresh_hz, bool interlaced);
 // A test hook: has xsdk_present letterbox 1280x720 from the next open on any screen, as on a 4:3 one; on a
 // widescreen screen the picture shows squashed.
 void xsdk_display_force_letterbox(bool force);

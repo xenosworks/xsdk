@@ -195,7 +195,9 @@ static void expect_scaler(
 }
 
 // Where the kernel's scaler setup set the filters (src/display.c, kernel_setup), its taps, filter controls and phases
-// are its own: the picture's place and scales are still checked. Under 2 taps each way is xsdk's own.
+// are its own: the picture's place and scales are still checked, each scale to a step either way, as the kernel rounds
+// it to the nearest step where xsdk truncates (720 to 810 lines at 1080i: 0xE38E40, not 0xE38E20). Under 2 taps each
+// way is xsdk's own.
 static void take_kernel_filters(const uint32_t *values, uint32_t *expected)
 {
 	if (values[SCALER_TAP_CONTROL] == TWO_TAPS)
@@ -204,6 +206,13 @@ static void take_kernel_filters(const uint32_t *values, uint32_t *expected)
 		VERTICAL_PHASE, VERTICAL_PHASE_BOTTOM };
 	for (uint32_t i = 0; i < sizeof filters / sizeof filters[0]; i++)
 		expected[filters[i]] = values[filters[i]];
+	static const uint32_t scales[] = { HORIZONTAL_SCALE, VERTICAL_SCALE };
+	for (uint32_t i = 0; i < sizeof scales / sizeof scales[0]; i++) {
+		const uint32_t step = ~SCALE_KEPT + 1;
+		const uint32_t kernel = values[scales[i]];
+		if (kernel == expected[scales[i]] + step || kernel + step == expected[scales[i]])
+			expected[scales[i]] = kernel;
+	}
 	xsdk_log_write("scale: the kernel's filters: taps 0x%03X, phases 0x%05X, 0x%05X, bottom 0x%05X",
 		(unsigned)values[SCALER_TAP_CONTROL], (unsigned)values[HORIZONTAL_PHASE], (unsigned)values[VERTICAL_PHASE],
 		(unsigned)values[VERTICAL_PHASE_BOTTOM]);

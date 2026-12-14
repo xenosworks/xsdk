@@ -6392,3 +6392,16 @@ and describes it to XAM. Steps: 720p, 1080i, 720p at 50 Hz, the override cleared
   576i"), where the Guide never drew, set the mode before xsdk had opened the GPU and its display, and isn't
   explained yet.
 
+`xsdk_present_reset` and `xsdk_display_set_mode` do it for a title: the present's frames finish showing, the display
+closes (the system's scaler, line and LUT back), the override is set or cleared and `VdSetDisplayMode` called with the
+flag kept, the display opens for the new output, the frames still queued are planned on it and the frame on screen
+shown again, and XAM is described the front buffer; the front buffers aren't touched. `tests/mode_check.c` on HDMI at
+1080i, unattended, 150 frames a step: the settings' mode again, 720p from between a frame's begin and end, 1080i, 720p
+at 50 Hz and the settings' mode back. Each reset returned at once with the front buffers where they were; the kernel
+reported each mode; 148 or 149 of each step's frames flipped, none missed or late; every frame kept its bar; 0x1E4E
+stayed 0x700; and the display's registers in the settings' mode came back as before the first change (11/11,
+`results/2026-12-14-live-mode/mode_check.log`). With the Guide opened by XBDM autoinput over the 720p step, then over
+the 1080i step and left open through the change to 720p at 50 Hz, XAM's surface showed in each (352 frames), none
+missed (`mode_check_guide.log`). vulkan4xenon's test_mode_reset changes the mode twice under a three-image swapchain,
+once between an acquire and its present: the images stayed at the same addresses and all 180 frames showed.
+

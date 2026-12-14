@@ -243,6 +243,7 @@ enum {
 	STATUS_DISK_FULL = (int32_t)0xC000007F,
 	STATUS_OBJECT_PATH_NOT_FOUND = (int32_t)0xC000003A,
 	STATUS_SHARING_VIOLATION = (int32_t)0xC0000043,
+	STATUS_INVALID_DEVICE_STATE = (int32_t)0xC0000184,
 	STATUS_DIRECTORY_NOT_EMPTY = (int32_t)0xC0000101,
 	STATUS_NOT_A_DIRECTORY = (int32_t)0xC0000103,
 	// A drive with nothing in it: a USB port or memory unit slot (results/2026-10-20-milestone-54/probe_drives.log).
@@ -512,6 +513,9 @@ void VdQueryVideoMode(VIDEO_MODE *mode);
 void VdQueryRealVideoMode(VIDEO_MODE *mode);
 // Bit 30 always set, bits 28-29 the colour space (xenia:src/xenia/kernel/xboxkrnl/xboxkrnl_video.cc:166-183).
 uint32_t VdSetDisplayMode(uint32_t flags);
+// The mode the kernel sets the output to next, over the settings' one, until the title ends: refresh in Hz, scan 1
+// interlaced or 2 progressive, options NULL or 16 bytes of 0; 0 by 0 clears it. Nonzero where it took the mode.
+uint32_t VdSetDisplayModeOverride(uint32_t width, uint32_t height, float refresh, uint32_t scan, const void *options);
 // The kernel keeps one callback and calls it with source 0 at vblank (xenia:src/xenia/gpu/graphics_system.cc:234-272).
 typedef void (*VdGraphicsInterruptCallback)(uint32_t source, void *context);
 void VdSetGraphicsInterruptCallback(VdGraphicsInterruptCallback callback, void *context);

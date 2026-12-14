@@ -43,6 +43,7 @@ typedef struct {
 typedef struct {
 	volatile uint32_t *buffers[XSDK_PRESENT_MAX_BUFFERS];
 	uint32_t addresses[XSDK_PRESENT_MAX_BUFFERS];
+	XsdkDisplayMode mode;
 	uint32_t buffer_count;
 	uint32_t swap_interval;
 	// The front buffers' size.
@@ -142,13 +143,14 @@ NTSTATUS xsdk_present_open(
 	const NTSTATUS status = splash_held ? STATUS_SUCCESS : xsdk_display_open(mode, width, height);
 	if (!NT_SUCCESS(status))
 		return status;
-	present = (Present){ .buffer_count = buffer_count,
+	present = (Present){ .mode = mode,
+		.buffer_count = buffer_count,
 		.swap_interval = swap_interval,
 		.width = *width,
 		.height = *height,
 		.splash_held = splash_held,
-		// The splash's logo shows at 1280x720, so the first flip changes the scale where the frames are another size, as
-		// after XAM's surface.
+		// The splash's logo shows at 1280x720, so the first flip changes the scale where the frames are another size,
+		// as after XAM's surface.
 		.showed_system = splash_held && *width != SPLASH_FRAME_WIDTH };
 	// Letterboxed on a 4:3 screen, the frames scale into the output's window with the bars around it, as the splash
 	// does (docs/HARDWARE.md, "Letterboxing in the output's window").
@@ -277,6 +279,66 @@ void xsdk_present_stats(XsdkPresentStats *stats)
 		.last_flip_vblank = present.last_flip_vblank,
 		.longest_wait_us = present.longest_wait_us,
 		.system_frames = present.system_frames };
+}
+
+// The frames' plans on the display just opened: the front buffers', and the queued frames' as theirs, XAM's surface
+// they would have shown having been planned for the old output.
+static void plan_frames(void)
+{
+	present.sized = xsdk_display_plan(present.width, present.height, present.width, &present.own_size);
+	uint32_t width = 0;
+	uint32_t height = 0;
+	xsdk_display_mode_size(present.mode, &width, &height);
+	if (present.sized && width == present.width && height == present.height)
+		xsdk_display_mode_plan(present.width, &present.own_size);
+	for (uint32_t frame = present.flipped; frame != present.queued; frame++)
+		present.shown[frame % QUEUE_SLOTS] =
+			(Shown){ .address = present.addresses[frame % present.buffer_count], .size = present.own_size };
+	present.showed_system = false;
+}
+
+NTSTATUS xsdk_present_reset(
+	uint32_t mode_width, uint32_t mode_height, float refresh_hz, bool interlaced, uint32_t *width, uint32_t *height)
+{
+	assert(present.open);
+	release_splash();
+	if (present.splash_held)
+		return STATUS_INVALID_DEVICE_STATE;
+	// The frames queued show on the old output where they can, as at close; those left show on the new one.
+	present.stopping = true;
+	for (uint32_t waited_ms = 0; present.flipped != present.queued && waited_ms < CLOSE_TIMEOUT_MS; waited_ms++)
+		(void)xsdk_thread_sleep(1);
+	VdSetGraphicsInterruptCallback(0, 0);
+	// The front buffer on screen: the last flipped, or the one open showed.
+	const uint32_t on_screen = present.addresses[(present.flipped + present.buffer_count - 1) % present.buffer_count];
+	// The kernel sets its mode from its own scaler and line, as the display gave them at open (docs/HARDWARE.md,
+	// "Changing the mode while a title runs").
+	xsdk_display_close();
+	const NTSTATUS set = xsdk_display_set_mode(mode_width, mode_height, refresh_hz, interlaced);
+	NTSTATUS status = xsdk_display_open(present.mode, width, height);
+	if (!NT_SUCCESS(status)) {
+		// No display to show on: the callback stays off and xsdk_present_begin times out.
+		xsdk_log_write("present: the display didn't open again after the mode change: 0x%08X", (unsigned)status);
+		return status;
+	}
+	plan_frames();
+	if (present.sized)
+		status = xsdk_display_show_sized(on_screen, &present.own_size);
+	else
+		status = xsdk_display_show(on_screen, present.width);
+	if (!NT_SUCCESS(status))
+		xsdk_log_write("present: the frame on screen didn't show again: 0x%08X", (unsigned)status);
+	describe_front();
+	present.stopping = false;
+	VdSetGraphicsInterruptCallback(on_interrupt, NULL);
+	if (!NT_SUCCESS(set))
+		return set;
+	if (*width != present.width || *height != present.height) {
+		xsdk_log_write("present: the mode's front buffer is %ux%u on the new output, the buffers %ux%u",
+			(unsigned)*width, (unsigned)*height, (unsigned)present.width, (unsigned)present.height);
+		return STATUS_INVALID_DEVICE_STATE;
+	}
+	return STATUS_SUCCESS;
 }
 
 void xsdk_present_close(void)
