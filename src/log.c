@@ -9,10 +9,10 @@
 #include <string.h>
 #include <sys/socket.h>
 
+#include "log_round.h"
 #include "xsdk/kernel.h"
 
 enum {
-	LOG_LINE_BYTES = 512,
 	// The log's name, the title's with .log, and the folder before it.
 	LOG_NAME_BYTES = 64,
 	LOG_PATH_BYTES = 128,
@@ -22,10 +22,15 @@ enum {
 	// The room the file is made with. Growing into each new 16 KB unit stalled the line's write, and so the thread that
 	// logged, for up to 370 ms in Starship; inside room made at the start it doesn't (docs/HARDWARE.md, "The log's file
 	// grows a unit at a time, milestone 61"). The kernel keeps the room after the file closes, until a run overwrites
-	// it. shortcut: past the room the file grows a unit at a time again; reserve more as it fills if a title logs past
-	// 1 MB.
-	LOG_RESERVE_BYTES = 1024 * 1024,
+	// it. The file never grows past it: the newest lines then go over the oldest (log_round.h).
+	LOG_RESERVE_BYTES = LOG_FILE_BYTES,
+	// The newest of the log kept in memory, for xsdk_log_tail.
+	LOG_TAIL_BYTES = 4096,
+	// FATX's longest name.
+	FILE_NAME_CHARACTERS = 42,
 };
+// The previous run's log is kept under the log's name with this after it.
+#define LOG_PREVIOUS_SUFFIX ".last"
 
 typedef struct {
 	HANDLE root_directory;
@@ -43,7 +48,12 @@ static const LogFolder log_folders[] = {
 // Guards log_line and the file; threads log concurrently.
 static RTL_CRITICAL_SECTION log_lock;
 static HANDLE log_file;
-static char log_line[LOG_LINE_BYTES];
+static char log_line[LOG_LINE_BYTES + LOG_MARK_BYTES];
+static LogRound log_round;
+static char log_pad[LOG_PAD_BYTES];
+// A ring, its next byte at log_tail_count modulo its size.
+static char log_tail[LOG_TAIL_BYTES];
+static size_t log_tail_count;
 static char log_path[LOG_PATH_BYTES];
 // Each line to DbgPrint as well; off unless dbgprint.txt or xsdk_log_set_dbgprint turns it on.
 static bool log_dbgprint;
@@ -91,8 +101,45 @@ static NTSTATUS create_file(HANDLE *handle, HANDLE root_directory, const char *p
 		FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE);
 }
 
-static void write_line(const char *line, size_t length_bytes)
+// Renames the previous run's log at path to path.last, over the one before it, so that a title started again after a bad
+// end still has that run's. Where there's none, or it can't be, the new log takes its place as it would have.
+static void keep_previous(HANDLE root_directory, const char *path, const char *name)
 {
+	if (strlen(name) + strlen(LOG_PREVIOUS_SUFFIX) > FILE_NAME_CHARACTERS)
+		return;
+	char previous[LOG_PATH_BYTES];
+	const int length = snprintf(previous, sizeof previous, "%s" LOG_PREVIOUS_SUFFIX, path);
+	if (length < 0 || (size_t)length >= sizeof previous)
+		return;
+	const ANSI_STRING from = {
+		.length = (uint16_t)strlen(path),
+		.maximum_length = (uint16_t)(strlen(path) + 1),
+		.pointer = path,
+	};
+	const OBJECT_ATTRIBUTES attributes = { .root_directory = root_directory, .name = &from };
+	IO_STATUS_BLOCK io_status;
+	HANDLE handle;
+	if (!NT_SUCCESS(NtCreateFile(&handle, DELETE | SYNCHRONIZE, &attributes, &io_status, NULL, FILE_ATTRIBUTE_NORMAL,
+			0, FILE_OPEN, FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE)))
+		return;
+	// As rename gives it (src/path.c).
+	const FILE_RENAME_INFORMATION information = { .replace_if_exists = 1,
+		.name = { .length = (uint16_t)length, .maximum_length = (uint16_t)(length + 1), .pointer = previous } };
+	(void)NtSetInformationFile(handle, &io_status, &information, sizeof information, FILE_RENAME_INFORMATION_CLASS);
+	(void)NtClose(handle);
+}
+
+static void write_file(const char *bytes, size_t length_bytes, uint64_t offset_bytes)
+{
+	IO_STATUS_BLOCK io_status;
+	(void)NtWriteFile(log_file, 0, NULL, NULL, &io_status, bytes, (uint32_t)length_bytes, &offset_bytes);
+}
+
+// line has LOG_MARK_BYTES of room after length_bytes, which the mark fills last.
+static void write_line(char *line, size_t length_bytes)
+{
+	for (size_t i = 0; i < length_bytes; i++)
+		log_tail[log_tail_count++ % LOG_TAIL_BYTES] = line[i];
 	if (log_dbgprint)
 		(void)DbgPrint("%s", line);
 	if (net_fd >= 0) {
@@ -106,8 +153,12 @@ static void write_line(const char *line, size_t length_bytes)
 	}
 	if (!log_file)
 		return;
-	IO_STATUS_BLOCK io_status;
-	(void)NtWriteFile(log_file, 0, NULL, NULL, &io_status, line, (uint32_t)length_bytes, NULL);
+	if (xsdk_log_round_full(&log_round, length_bytes)) {
+		const uint64_t end = log_round.offset_bytes;
+		write_file(log_pad, xsdk_log_round_start(&log_round, log_pad), end);
+	}
+	const uint64_t offset = log_round.offset_bytes;
+	write_file(line, xsdk_log_round_add(&log_round, line, length_bytes), offset);
 }
 
 // Opens the network log where net_log.txt names the PC; note says what it found, for the log once the file is open.
@@ -156,6 +207,7 @@ NTSTATUS xsdk_log_open(void)
 		char path[LOG_PATH_BYTES];
 		(void)snprintf(path, sizeof path, "%s%s", log_folders[i].folder, name);
 		HANDLE handle;
+		keep_previous(log_folders[i].root_directory, path, name);
 		status = create_file(&handle, log_folders[i].root_directory, path);
 		if (NT_SUCCESS(status)) {
 			log_file = handle;
@@ -192,11 +244,11 @@ void xsdk_log_write(const char *format, ...)
 	RtlEnterCriticalSection(&log_lock);
 	va_list args;
 	va_start(args, format);
-	int length = vsnprintf(log_line, sizeof(log_line) - 1, format, args);
+	int length = vsnprintf(log_line, LOG_LINE_BYTES - 1, format, args);
 	va_end(args);
 	if (length >= 0) {
-		if ((size_t)length > sizeof(log_line) - 2)
-			length = sizeof(log_line) - 2;
+		if ((size_t)length > LOG_LINE_BYTES - 2)
+			length = LOG_LINE_BYTES - 2;
 		log_line[length] = '\n';
 		log_line[length + 1] = '\0';
 		write_line(log_line, (size_t)length + 1);
@@ -208,7 +260,7 @@ void xsdk_log_write_bytes(const char *bytes, size_t length_bytes)
 {
 	RtlEnterCriticalSection(&log_lock);
 	while (length_bytes) {
-		size_t chunk = length_bytes < sizeof(log_line) - 1 ? length_bytes : sizeof(log_line) - 1;
+		size_t chunk = length_bytes < LOG_LINE_BYTES - 1 ? length_bytes : LOG_LINE_BYTES - 1;
 		memcpy(log_line, bytes, chunk);
 		log_line[chunk] = '\0';
 		write_line(log_line, chunk);
@@ -216,6 +268,21 @@ void xsdk_log_write_bytes(const char *bytes, size_t length_bytes)
 		length_bytes -= chunk;
 	}
 	RtlLeaveCriticalSection(&log_lock);
+}
+
+size_t xsdk_log_tail(char *buffer, size_t buffer_bytes)
+{
+	if (!buffer_bytes)
+		return 0;
+	RtlEnterCriticalSection(&log_lock);
+	size_t bytes = log_tail_count < LOG_TAIL_BYTES ? log_tail_count : LOG_TAIL_BYTES;
+	if (bytes > buffer_bytes - 1)
+		bytes = buffer_bytes - 1;
+	for (size_t i = 0; i < bytes; i++)
+		buffer[i] = log_tail[(log_tail_count - bytes + i) % LOG_TAIL_BYTES];
+	buffer[bytes] = '\0';
+	RtlLeaveCriticalSection(&log_lock);
+	return bytes;
 }
 
 void xsdk_log_close(void)

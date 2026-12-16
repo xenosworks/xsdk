@@ -14,6 +14,7 @@
 #include "xsdk/kernel.h"
 #include "xsdk/log.h"
 #include "xsdk/present.h"
+#include "xsdk/terminate.h"
 #include "xsdk/thread.h"
 
 enum {
@@ -29,6 +30,15 @@ enum {
 // What _exit launches; empty, it goes back to the dashboard.
 static char launch_path[XSDK_PATH_BYTES];
 
+// xsdk_on_exit's, and the signal that ends the title, if one does.
+static void (*exit_routine)(int status, int signal);
+static int exit_signal;
+
+void xsdk_on_exit(void (*routine)(int status, int signal))
+{
+	__atomic_store_n(&exit_routine, routine, __ATOMIC_RELEASE);
+}
+
 void xsdk_exit_launching(const char *xam_path)
 {
 	(void)snprintf(launch_path, sizeof launch_path, "%s", xam_path);
@@ -38,6 +48,10 @@ void xsdk_exit_launching(const char *xam_path)
 // newlib's exit() ends here after running atexit handlers and static destructors.
 void _exit(int status)
 {
+	// Taken out first: a routine that ends the title itself, or another thread ending it meanwhile, doesn't run it again.
+	void (*const routine)(int, int) = __atomic_exchange_n(&exit_routine, NULL, __ATOMIC_ACQ_REL);
+	if (routine)
+		routine(status, exit_signal);
 	// xsdk_on_terminate's routine is for an end from outside, and a registration left in place froze the console.
 	xsdk_terminate_close();
 	// The callback, the display and the GPU go back to XAM before the title ends (docs/HARDWARE.md).
@@ -93,5 +107,6 @@ int kill(pid_t pid, int signal)
 	}
 	log_callers();
 	xsdk_log_write("exit: signal %d", signal);
+	exit_signal = signal;
 	_exit(128 + signal);
 }
