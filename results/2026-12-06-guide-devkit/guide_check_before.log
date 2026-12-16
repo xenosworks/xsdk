@@ -1,0 +1,12 @@
+log: game:\default.log
+log: named after \Device\Harddisk0\Partition1\Apps\GuideCheck\default.xex
+log: no net_log.txt beside the .xex, so not over the network
+guide: open the Guide and close it, twice, then press Back
+display: 1280x720 scaled to the 1920x1080 output
+display: the line counter reached 720 after 14811 us
+display: 1280x720 scaled to the 1920x1080 output
+display: the line counter reached 723 after 0 us
+guide: GPU 0x00000000, display 1280x720, listener F8000004
+PASS: guide: GPU, scene and present open, and a listener
+guide: the Guide closed at 0 ms, frame 0: XAM drew 0 frames, its surface showed 0; 0 flips, 0 missed, longest wait 0 us
+guide: the Guide opened at 17901 ms, frame 1075: XAM drew 0 frames, its surface showed 0; 1074 flips, 0 missed, longest wait 17988 us

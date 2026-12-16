@@ -1,0 +1,20 @@
+log: game:\probe_downscale.log
+log: named after \Device\Harddisk0\Partition1\DEVKIT\probe_downscale\probe_downscale.xex
+log: no net_log.txt beside the .xex, so not over the network
+downscale: 640x480, interlaced 1, widescreen 0
+display: 1280x720 scaled to the 640x480 interlaced output
+display: xsdk_present letterboxes its frames into 360 lines, as the screen is narrower than 16:9
+display: the line counter reached 2 after 50000 us
+downscale: 480 lines, scale 01800000: line counter up to 742, 12 wraps in 200 ms, running
+downscale: 372 lines, scale 01EF7BC0: line counter up to 929, 12 wraps in 200 ms, running
+downscale: 366 lines, scale 01F79B40: line counter up to 928, 12 wraps in 200 ms, running
+downscale: 362 lines, scale 01FD2BC0: line counter up to 929, 12 wraps in 200 ms, running
+downscale: 360 lines, scale 01FFFFE0: line counter up to 930, 12 wraps in 200 ms, running
+downscale: 480 lines, scale 01800000: line counter up to 743, 12 wraps in 200 ms, running
+downscale: 360 lines, scale 01FFF000: line counter up to 931, 12 wraps in 200 ms, running
+downscale: 480 lines, scale 01800000: line counter up to 742, 12 wraps in 200 ms, running
+downscale: 360 lines, scale 01FF0000: line counter up to 931, 12 wraps in 200 ms, running
+downscale: 480 lines, scale 01800000: line counter up to 743, 12 wraps in 200 ms, running
+downscale: 360 lines, scale 02000000: line counter up to 4, 12 wraps in 200 ms, running
+downscale: 480 lines, scale 01800000: line counter up to 743, 12 wraps in 200 ms, running
+exit: status 0
