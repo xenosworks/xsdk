@@ -7,6 +7,8 @@
 #include "xsdk/display.h"
 #include "xsdk/gpu.h"
 #include "xsdk/kernel.h"
+#include "xsdk/log.h"
+#include "xsdk/present.h"
 #include "xsdk/splash.h"
 #include "xsdk/thread.h"
 
@@ -17,7 +19,49 @@ enum {
 	FADE_MS = 500,
 	// Long enough for several of the splash's frames, 20 ms apart.
 	FRAMES_MS = 200,
+	// A title's frames shown over the splash, and the size of front buffer the display reads, width high
+	// (docs/HARDWARE.md).
+	TITLE_FRAMES = 4,
+	TITLE_BUFFERS = 2,
+	TITLE_TIMEOUT_MS = 1000,
+	AVIVO_D1MODE_VIEWPORT_SIZE = 0x1961,
 };
+
+static volatile const uint32_t *const gpu_registers = (volatile const uint32_t *)0x7FC80000;
+
+// A title that presents while the splash is up takes its display over: opened for the splash's 1280x720, it shows the
+// whole of the title's frames, 1920x1080 too, not their top left.
+static void check_hand_over(void)
+{
+	if (!NT_SUCCESS(xsdk_splash_begin())) {
+		check("splash: begins for a title's frames", false);
+		return;
+	}
+	uint32_t width = 0;
+	uint32_t height = 0;
+	const NTSTATUS opened = xsdk_present_open(XSDK_DISPLAY_1080P, TITLE_BUFFERS, 1, &width, &height);
+	check("splash: a title's display opens over it", NT_SUCCESS(opened));
+	if (!NT_SUCCESS(opened)) {
+		xsdk_splash_end();
+		return;
+	}
+	bool presented = true;
+	for (uint32_t frame = 0; frame < TITLE_FRAMES && presented; frame++) {
+		uint32_t address = 0;
+		presented = NT_SUCCESS(xsdk_present_begin(&address, TITLE_TIMEOUT_MS));
+		// The front buffers as they open, black: 1920x1080 is too big to resolve in one go.
+		if (presented)
+			xsdk_present_end();
+	}
+	(void)xsdk_thread_sleep(FRAMES_MS);
+	const uint32_t shown = gpu_registers[AVIVO_D1MODE_VIEWPORT_SIZE];
+	if (shown != (width << 16 | height))
+		xsdk_log_write("splash: the display shows %ux%u of the title's %ux%u", (unsigned)(shown >> 16),
+			(unsigned)(shown & 0xFFFF), (unsigned)width, (unsigned)height);
+	check("splash: the display shows the whole of a title's frames after it",
+		presented && shown == (width << 16 | height));
+	xsdk_present_close();
+}
 
 static uint32_t elapsed_ms(const struct timespec *start)
 {
@@ -76,5 +120,6 @@ void test_splash(void)
 		NT_SUCCESS(xsdk_splash_begin()) && xsdk_display_shown_address() == shown);
 	xsdk_splash_end();
 	check("splash: its end gives the screen back", xsdk_display_shown_address() == before);
+	check_hand_over();
 	check("splash: GPU close", NT_SUCCESS(xsdk_gpu_close()));
 }
