@@ -1,0 +1,56 @@
+log: game:\mode_check.log
+log: named after \Device\Harddisk0\Partition1\DEVKIT\mode_check\mode_check.xex
+log: no net_log.txt beside the .xex, so not over the network
+mode: changing the output's mode while presenting, unattended
+display: 1280x720 scaled to the 1920x1080 interlaced output
+display: the kernel's scaler setup for 1280x720 to 1920x1080: taps 0x904
+display: the line counter reached 720 after 16146 us
+PASS: mode: GPU, scene and present open
+mode: frame 149: 148 flips in the step before (148 in all, 148 vblanks), 0 missed, 0 late, XAM's surface 0 times so far
+display: the kernel's scaler setup for 640x480 to 1920x1080: taps 0x905
+display: the output set to 1920x1080i at 59.94 Hz, the settings' mode
+display: 1280x720 scaled to the 1920x1080 interlaced output
+display: the kernel's scaler setup for 1280x720 to 1920x1080: taps 0x904
+display: the line counter reached 720 after 15746 us
+mode: reset to the settings' mode, unchanged: 0x00000000, 1280x720
+mode: the settings' mode, unchanged: the kernel reports 1920x1080i at 59.940 Hz
+mode: frame 299: 148 flips in the step before (298 in all, 298 vblanks), 0 missed, 0 late, XAM's surface 0 times so far
+display: the kernel's scaler setup for 640x480 to 1920x1080: taps 0x905
+display: the output set to 1280x720p at 59.94 Hz
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 14723 us
+mode: reset to 720p 59.94 Hz, mid-frame: 0x00000000, 1280x720
+mode: 720p 59.94 Hz, mid-frame: the kernel reports 1280x720p at 59.940 Hz
+mode: frame 449: 149 flips in the step before (448 in all, 448 vblanks), 0 missed, 0 late, XAM's surface 103 times so far
+display: the output set to 1920x1080i at 59.94 Hz
+display: 1280x720 scaled to the 1920x1080 interlaced output
+display: the kernel's scaler setup for 1280x720 to 1920x1080: taps 0x904
+display: the line counter reached 720 after 16180 us
+mode: reset to 1080i 59.94 Hz: 0x00000000, 1280x720
+mode: 1080i 59.94 Hz: the kernel reports 1920x1080i at 59.940 Hz
+mode: frame 599: 148 flips in the step before (598 in all, 598 vblanks), 0 missed, 0 late, XAM's surface 202 times so far
+display: the output set to 1280x720p at 50.00 Hz
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 19123 us
+mode: reset to 720p 50 Hz: 0x00000000, 1280x720
+mode: 720p 50 Hz: the kernel reports 1280x720p at 50.000 Hz
+mode: frame 749: 148 flips in the step before (748 in all, 748 vblanks), 0 missed, 0 late, XAM's surface 352 times so far
+display: the output set to 1920x1080i at 59.94 Hz, the settings' mode
+display: 1280x720 scaled to the 1920x1080 interlaced output
+display: the kernel's scaler setup for 1280x720 to 1920x1080: taps 0x904
+display: the line counter reached 720 after 14524 us
+mode: reset to the settings' mode back: 0x00000000, 1280x720
+mode: the settings' mode back: the kernel reports 1920x1080i at 59.940 Hz
+PASS: mode: every reset succeeded at the buffers' size
+PASS: mode: the kernel reports each mode
+PASS: mode: the front buffers stayed where they were
+PASS: mode: every frame queued in time
+PASS: mode: the frames showed in every step
+PASS: mode: every frame resolved with its bar
+PASS: mode: 0x1E4E's bit 0 stayed as the output had it
+PASS: mode: the display's registers came back in the settings' mode
+display: the output set to 1920x1080i at 59.94 Hz, the settings' mode
+PASS: mode: the settings' mode with the display closed
+PASS: mode: GPU close
+mode: 11 passed, 0 failed
+exit: status 0
