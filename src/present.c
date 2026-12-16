@@ -133,6 +133,20 @@ static void describe_front(void)
 	present.described = true;
 }
 
+// The front buffers' place on the output: as the display's mode was planned at open, letterboxed where it is, when
+// they're its size. They aren't at 1920x1080 on a display the splash opened for its 1280x720: with that plan the
+// output showed the frames' top left 1280x720, scaled up.
+static void plan_own_size(void)
+{
+	present.sized = xsdk_display_plan(present.width, present.height, present.width, &present.own_size);
+	if (!present.sized)
+		return;
+	DisplaySize opened;
+	xsdk_display_mode_plan(present.width, &opened);
+	if (opened.width == present.width && opened.height == present.height)
+		present.own_size = opened;
+}
+
 NTSTATUS xsdk_present_open(
 	XsdkDisplayMode mode, uint32_t buffer_count, uint32_t swap_interval, uint32_t *width, uint32_t *height)
 {
@@ -152,9 +166,7 @@ NTSTATUS xsdk_present_open(
 		.showed_system = splash_held && *width != SPLASH_FRAME_WIDTH };
 	// Letterboxed on a 4:3 screen, the frames scale into the output's window with the bars around it, as the splash
 	// does (docs/HARDWARE.md, "Letterboxing in the output's window").
-	present.sized = xsdk_display_plan(present.width, present.height, present.width, &present.own_size);
-	if (present.sized)
-		xsdk_display_mode_plan(present.width, &present.own_size);
+	plan_own_size();
 	// XAM is told of the front buffer and where it's scaled to, as VdSwap hands it over; with the splash held, once its
 	// frames stop (xsdk_present_begin), as XAM draws its notifications over them by what it was told last.
 	if (!splash_held)
