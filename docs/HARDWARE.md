@@ -5445,3 +5445,20 @@ folder on the same boot (logs: `results/2026-11-16-malloc-16/`: `xsdk_test.log` 
   small sizes, calloc's, mapped blocks and realloc's. Of the 22, 4 file checks failed on an exFAT drive, 16 network
   checks on a socket refused 10013 at boot, and 2 controller checks with no pad connected (0x48F). The map, realloc,
   memalign, calloc and fragmentation checks passed in both.
+
+## Drive roots and listings (2026-12-21)
+
+xsdk_test's drive checks on the devkit (kernel 17489), a USB stick in, no disc or memory unit:
+- **A drive's own path is its root's.** `/Device/Harddisk0/Partition1`, `/Device/Harddisk0/SystemAuxPartition` and
+  `/Device/Mass0`, as .NET gives them, without the closing backslash the kernel asks for ("Drives, time zones and Xbox
+  Home, milestone 54"), now open as folders and answer `stat` and `statvfs`, each listing what the kernel lists.
+  `open` without `O_DIRECTORY` still takes such a path as it is, for a device's sectors.
+- **The kernel's own list of drives keeps its names.** `/System??/SysCache0:` resolved to the title's drive
+  `SysCache0:`, which it hasn't got, because a name with a colon started the path over. Under `\??` and `\System??` it
+  no longer does: the drive listed its 5 entries, and a file on it read.
+- **A listing has what `stat` gives, but for the time a file was read.** For the hard disk's 25 entries, the stick's 4
+  and `game:`'s 8, `xsdk_readdir_stat` gave `stat`'s mode, size, identity and times. The exception is `st_atime`, on 10
+  of the hard disk's: the listing had the time each was written. The 25 took 25 us from the listing and 725 us from
+  `stat`.
+- **`NtQueryVolumeInformationFile`'s attribute class names the file system:** `FATX` for the hard disk's partitions and
+  the system cache, `FATW` for the stick, which isn't FATX.

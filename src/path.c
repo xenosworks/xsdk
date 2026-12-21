@@ -16,6 +16,7 @@
 
 #include "file_private.h"
 #include "time_private.h"
+#include "xsdk/file.h"
 #include "xsdk/kernel.h"
 #include "xsdk/log.h"
 
@@ -61,15 +62,37 @@ static const char *drive_device(const char *name, size_t name_bytes)
 	return NULL;
 }
 
-// The bytes up to and including the root's closing separator: a named device's root, "game:\" or "\".
+// The bytes of a kernel path's drive, before its root's separator: "\Device\Mass0", the hard disk's
+// "\Device\Harddisk0\Partition1", or a name in the kernel's list of drives, "\??\D:" and "\System??\SysCache0:".
+// 0 for any other path, and for one that ends before the drive does.
+static size_t kernel_drive_bytes(const char *resolved)
+{
+	static const char *const parents[] = { "\\Device\\Harddisk0\\", "\\Device\\", "\\??\\", "\\System??\\" };
+	if (strcasecmp(resolved, "\\Device\\Harddisk0") == 0)
+		return 0;
+	for (size_t i = 0; i < sizeof(parents) / sizeof(parents[0]); i++) {
+		const size_t parent_bytes = strlen(parents[i]);
+		if (strncasecmp(resolved, parents[i], parent_bytes) == 0) {
+			const size_t name_bytes = strcspn(resolved + parent_bytes, "\\");
+			return name_bytes > 0 ? parent_bytes + name_bytes : 0;
+		}
+	}
+	return 0;
+}
+
+// The bytes up to and including the root's closing separator: a kernel drive's root, "game:\" or "\".
 static size_t root_bytes(const char *resolved)
 {
-	for (size_t i = 0; i < DRIVE_NAMES; i++) {
-		const size_t device_bytes = strlen(drive_names[i].device);
-		if (strncasecmp(resolved, drive_names[i].device, device_bytes) == 0)
-			return device_bytes;
-	}
+	const size_t drive_bytes = kernel_drive_bytes(resolved);
+	if (drive_bytes > 0 && resolved[drive_bytes] == '\\')
+		return drive_bytes + 1;
 	return (size_t)(strchr(resolved, '\\') - resolved) + 1;
+}
+
+// Whether resolved is the kernel's list of drives, where a name with a colon is a drive in it, not one of the title's.
+static bool in_drive_list(const char *resolved)
+{
+	return strcasecmp(resolved, "\\??") == 0 || strcasecmp(resolved, "\\System??") == 0;
 }
 
 // Starts resolved at a drive: "game:" becomes "game:\", and "usb:" its device's root.
@@ -114,7 +137,7 @@ static int append_names(char resolved[XSDK_PATH_BYTES], const char *path)
 		while (*end && !is_separator(*end))
 			end++;
 		const size_t name_bytes = (size_t)(end - path);
-		if (name_bytes > 0 && path[name_bytes - 1] == ':') {
+		if (name_bytes > 0 && path[name_bytes - 1] == ':' && !in_drive_list(resolved)) {
 			// A drive starts over, as in "game:\/game:\file", std::filesystem's absolute() of "game:\file".
 			if (!start_at_drive(resolved, path, name_bytes))
 				return ENAMETOOLONG;
@@ -176,9 +199,23 @@ static int fail_with_status(const char *call, const char *resolved, NTSTATUS sta
 	return -1;
 }
 
+bool xsdk_path_close_root(char resolved[XSDK_PATH_BYTES])
+{
+	const size_t length = strlen(resolved);
+	if (length == 0 || kernel_drive_bytes(resolved) != length)
+		return true;
+	if (length + 2 > XSDK_PATH_BYTES)
+		return false;
+	strcpy(resolved + length, "\\");
+	return true;
+}
+
+// For the calls that take a folder or a file, so that a drive's own path is its root's.
 static int resolve_or_fail(int dir_fd, const char *path, char resolved[XSDK_PATH_BYTES])
 {
-	const int error = xsdk_path_resolve(dir_fd, path, resolved);
+	int error = xsdk_path_resolve(dir_fd, path, resolved);
+	if (!error && !xsdk_path_close_root(resolved))
+		error = ENAMETOOLONG;
 	if (error) {
 		errno = error;
 		return -1;
@@ -480,26 +517,58 @@ int truncate(const char *path, off_t length_bytes)
 }
 
 // A file or folder of the volume, opened shared, as a folder may be open elsewhere.
-int statvfs(const char *path, struct statvfs *info)
+// Opens the volume path is on, to ask about it.
+static int open_volume(const char *call, const char *path, char resolved[XSDK_PATH_BYTES], HANDLE *handle)
 {
-	char resolved[XSDK_PATH_BYTES];
 	if (resolve_or_fail(AT_FDCWD, path, resolved) != 0)
 		return -1;
 	ANSI_STRING name;
 	OBJECT_ATTRIBUTES attributes;
 	xsdk_path_attributes(resolved, &name, &attributes);
 	IO_STATUS_BLOCK io_status;
-	HANDLE handle;
-	NTSTATUS status = NtCreateFile(&handle, GENERIC_READ | SYNCHRONIZE, &attributes, &io_status, NULL,
+	const NTSTATUS status = NtCreateFile(handle, GENERIC_READ | SYNCHRONIZE, &attributes, &io_status, NULL,
 		FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_OPEN, FILE_SYNCHRONOUS_IO_NONALERT);
-	if (!NT_SUCCESS(status))
-		return fail_with_status("statvfs: NtCreateFile", resolved, status);
-	status = xsdk_file_statvfs(handle, info);
+	return NT_SUCCESS(status) ? 0 : fail_with_status(call, resolved, status);
+}
+
+int statvfs(const char *path, struct statvfs *info)
+{
+	char resolved[XSDK_PATH_BYTES];
+	HANDLE handle;
+	if (open_volume("statvfs: NtCreateFile", path, resolved, &handle) != 0)
+		return -1;
+	const NTSTATUS status = xsdk_file_statvfs(handle, info);
 	const NTSTATUS close_status = NtClose(handle);
 	if (!NT_SUCCESS(status))
 		return fail_with_status("statvfs: NtQueryVolumeInformationFile", resolved, status);
 	if (!NT_SUCCESS(close_status))
 		return fail_with_status("statvfs: NtClose", resolved, close_status);
+	return 0;
+}
+
+int xsdk_file_system_name(const char *path, char *name, size_t name_bytes)
+{
+	char resolved[XSDK_PATH_BYTES];
+	HANDLE handle;
+	if (open_volume("xsdk_file_system_name: NtCreateFile", path, resolved, &handle) != 0)
+		return -1;
+	uint32_t buffer[(sizeof(FILE_FS_ATTRIBUTE_INFORMATION) + 32) / sizeof(uint32_t)] = { 0 };
+	IO_STATUS_BLOCK io_status;
+	const NTSTATUS status =
+		NtQueryVolumeInformationFile(handle, &io_status, buffer, sizeof(buffer), FILE_FS_ATTRIBUTE_INFORMATION_CLASS);
+	const NTSTATUS close_status = NtClose(handle);
+	if (!NT_SUCCESS(status))
+		return fail_with_status("xsdk_file_system_name: NtQueryVolumeInformationFile", resolved, status);
+	if (!NT_SUCCESS(close_status))
+		return fail_with_status("xsdk_file_system_name: NtClose", resolved, close_status);
+	const FILE_FS_ATTRIBUTE_INFORMATION *const information = (const FILE_FS_ATTRIBUTE_INFORMATION *)buffer;
+	const size_t length = information->file_system_name_length;
+	if (length >= name_bytes || length > sizeof(buffer) - sizeof(*information)) {
+		errno = ERANGE;
+		return -1;
+	}
+	memcpy(name, information->file_system_name, length);
+	name[length] = '\0';
 	return 0;
 }
 

@@ -80,6 +80,14 @@ typedef struct {
 	uint32_t bytes_per_sector;
 } FILE_FS_SIZE_INFORMATION;
 
+// NtQueryVolumeInformationFile's attribute class; the name is in bytes, with no NUL.
+typedef struct {
+	uint32_t attributes;
+	uint32_t maximum_name_length;
+	uint32_t file_system_name_length;
+	char file_system_name[];
+} FILE_FS_ATTRIBUTE_INFORMATION;
+
 // 16 bytes (xenia:src/xenia/kernel/xboxkrnl/xboxkrnl_io_info.cc:170-172), laid out as the original Xbox kernel's.
 typedef struct {
 	uint8_t replace_if_exists;
@@ -327,6 +335,7 @@ enum {
 // Volume information classes (xenia:src/xenia/kernel/info/volume.h:17-22).
 enum {
 	FILE_FS_SIZE_INFORMATION_CLASS = 3,
+	FILE_FS_ATTRIBUTE_INFORMATION_CLASS = 5,
 };
 
 // ExGetXConfigSetting's user category, its language and its country, one byte

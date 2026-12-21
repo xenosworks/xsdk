@@ -283,7 +283,11 @@ void xsdk_file_stat(const FILE_NETWORK_OPEN_INFORMATION *information, const char
 int openat(int dir_fd, const char *path, int flags, ...)
 {
 	char resolved[XSDK_PATH_BYTES];
-	const int error = xsdk_path_resolve(dir_fd, path, resolved);
+	const bool directory = (flags & O_DIRECTORY) != 0;
+	int error = xsdk_path_resolve(dir_fd, path, resolved);
+	// Without O_DIRECTORY a drive's path stays the device's own, to read its sectors.
+	if (!error && directory && !xsdk_path_close_root(resolved))
+		error = ENAMETOOLONG;
 	if (error) {
 		errno = error;
 		return -1;
@@ -299,7 +303,6 @@ int openat(int dir_fd, const char *path, int flags, ...)
 	ANSI_STRING name;
 	OBJECT_ATTRIBUTES attributes;
 	xsdk_path_attributes(resolved, &name, &attributes);
-	const bool directory = (flags & O_DIRECTORY) != 0;
 	IO_STATUS_BLOCK io_status;
 	HANDLE handle;
 	// POSIX lets a file be open more than once; with no share access a second open fails, 0xC0000043.
