@@ -547,6 +547,9 @@ enum {
 
 // Without it XAM keeps whatever display it was told of before, and draws that much of the frame: 640x480 of 1280x720
 // on the console.
+// What VdQueryVideoMode, which XAM scales by, gave as XAM was last told of the display.
+static VIDEO_MODE described_mode;
+
 void xsdk_display_describe(uint32_t width, uint32_t height)
 {
 	uint32_t output_width = 0;
@@ -565,7 +568,32 @@ void xsdk_display_describe(uint32_t width, uint32_t height)
 		.scaled_width = output_width,
 		.scaled_height = boxed ? letterbox_lines() : output_height,
 	};
+	memset(&described_mode, 0, sizeof described_mode);
+	VdQueryVideoMode(&described_mode);
 	VdCallGraphicsNotificationRoutines(EVENT_DISPLAY, &description);
+}
+
+bool xsdk_display_unscale_changed(uint32_t width, uint32_t height)
+{
+	VIDEO_MODE now;
+	memset(&now, 0, sizeof now);
+	VdQueryVideoMode(&now);
+	const uint32_t shown_width = described_mode.display_width;
+	const uint32_t shown_height = described_mode.display_height;
+	if (!shown_width || !now.display_width || (shown_width >= width && shown_height >= height) ||
+		(now.display_width == shown_width && now.display_height == shown_height &&
+			now.is_interlaced == described_mode.is_interlaced))
+		return false;
+	// XAM goes by the kernel's record of the display from here, which the kernel writes with its scaler alone. Not with
+	// VdInitializeScaler: the kernel has no mode of its own once the display's modes were read again, and it asserts
+	// one there. This one only writes commands, which nothing runs. 7 is the filter D3D passes where nothing is scaled.
+	enum { UNSCALED_FILTER = 7, PLAN_BYTES = 0x580, COMMAND_DWORDS = 256 };
+	static const D3DFILTER_PARAMETERS no_filter;
+	static const uint32_t plan[PLAN_BYTES / sizeof(uint32_t)];
+	static uint32_t commands[COMMAND_DWORDS];
+	const uint32_t size = shown_width << 16 | shown_height;
+	return VdInitializeScalerCommandBuffer(0, size, 0, size, size, UNSCALED_FILTER, &no_filter, UNSCALED_FILTER,
+		&no_filter, plan, commands, COMMAND_DWORDS);
 }
 
 NTSTATUS xsdk_display_open(XsdkDisplayMode mode, uint32_t *width, uint32_t *height)

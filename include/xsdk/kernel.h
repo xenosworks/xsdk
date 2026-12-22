@@ -505,6 +505,13 @@ void VdInitializeRingBuffer(uint32_t physical_address, uint32_t size_log2);
 uint32_t VdInitializeScaler(uint32_t source_xy, uint32_t source_wh, uint32_t output_xy, uint32_t output_wh,
 	uint32_t front_buffer_wh, uint32_t vertical_filter_type, const D3DFILTER_PARAMETERS *vertical_filter,
 	uint32_t horizontal_filter_type, const D3DFILTER_PARAMETERS *horizontal_filter);
+// The same as commands for the ring, written to commands and not run, from the scaler's plan in registers (0x580
+// bytes). Its record of the display, which VdGetCurrentDisplayInformation gives, changes at once. commands_length is in
+// dwords, 200 at least. Gives the dwords written, 0 where it refuses.
+uint32_t VdInitializeScalerCommandBuffer(uint32_t source_xy, uint32_t source_wh, uint32_t output_xy, uint32_t output_wh,
+	uint32_t front_buffer_wh, uint32_t vertical_filter_type, const D3DFILTER_PARAMETERS *vertical_filter,
+	uint32_t horizontal_filter_type, const D3DFILTER_PARAMETERS *horizontal_filter, const void *registers,
+	uint32_t *commands, uint32_t commands_length);
 void VdQueryVideoMode(VIDEO_MODE *mode);
 // As VdQueryVideoMode, but the output's own size where VdQueryVideoMode gives 1280x720 for it: 1440x900 and 1680x1050,
 // which the kernel letterboxes a 1280x720 front buffer into itself (VdpIsVideoResolutionDriverInternal; debug kernel

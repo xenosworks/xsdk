@@ -6,6 +6,7 @@
 #include <time.h>
 
 #include "gpu_private.h"
+#include "terminate_private.h"
 #include "xsdk/display.h"
 #include "xsdk/gpu.h"
 #include "xsdk/kernel.h"
@@ -147,6 +148,21 @@ static void plan_own_size(void)
 		present.own_size = opened;
 }
 
+// The title is ended from outside, its display about to go to XAM, which shows its last frame until the next title,
+// scaled as the kernel's record says. A display that came on since the title opened has the kernel on another mode:
+// started with none, 640x480 at 13.5 MHz, then 1920x1080 at 148.5, where scaling 1280 pixels down to 640 is more than
+// the scaler can do and the console froze (docs/HARDWARE.md, "A display that comes on after the title").
+static void before_display_goes(void)
+{
+	if (!present.open || !present.described || !xsdk_display_unscale_changed(present.width, present.height))
+		return;
+	const uint32_t pixels = present.width * present.height;
+	for (uint32_t i = 0; i < present.buffer_count; i++)
+		for (uint32_t p = 0; p < pixels; p++)
+			present.buffers[i][p] = BLACK;
+	__asm__ volatile("sync" ::: "memory");
+}
+
 NTSTATUS xsdk_present_open(
 	XsdkDisplayMode mode, uint32_t buffer_count, uint32_t swap_interval, uint32_t *width, uint32_t *height)
 {
@@ -194,6 +210,7 @@ NTSTATUS xsdk_present_open(
 	if (!splash_held)
 		(void)xsdk_display_show(present.addresses[buffer_count - 1], *width);
 	present.open = true;
+	xsdk_terminate_before_display(before_display_goes);
 	VdSetGraphicsInterruptCallback(on_interrupt, NULL);
 	return STATUS_SUCCESS;
 }

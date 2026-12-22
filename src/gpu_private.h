@@ -332,6 +332,10 @@ void xsdk_display_mode_size(XsdkDisplayMode mode, uint32_t *width, uint32_t *hei
 // Tells XAM the title's front buffer is width by height (VdCallGraphicsNotificationRoutines' event 1), which it draws
 // the frame under its own UI by (docs/HARDWARE.md, "The Guide shows through VdSwap").
 void xsdk_display_describe(uint32_t width, uint32_t height);
+// As the display is about to go to XAM: where its mode isn't the one XAM was told of any more, and frames of width by
+// height were scaled down to that one, the kernel's scaler and its record of it are set to scale nothing, and it gives
+// true: the frame on screen is then read as the old mode's size, and should be black.
+bool xsdk_display_unscale_changed(uint32_t width, uint32_t height);
 // The surface the display showed when it opened: its address, pitch and height in pixels. For the splash, which fades
 // from it.
 void xsdk_display_opened_on(uint32_t *address, uint32_t *pitch, uint32_t *height);

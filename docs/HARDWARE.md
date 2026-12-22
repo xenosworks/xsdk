@@ -6352,3 +6352,31 @@ On HDMI (2026-12-14), widescreen, every case on the TV whole and clean (logs `*_
 480p 4:3 couldn't be set from the name: over HDMI the kernel reported widescreen whatever the setting. The name's
 4:3 writes the console's widescreen setting (`tests/mode_from_name.c`), which stays after the title. Run a
 widescreen-named copy to put it back.
+
+## A display that comes on after the title (2026-12-22)
+
+A console started with no HDMI display is in 480i. When the display comes on, XAM ends the title and starts the
+dashboard, in the new mode. An xsdk title froze the console there, black, on a retail console and the devkit alike;
+Aurora went back to the dashboard. On the devkit, stopped as it froze, every thread's stack read over XBDM:
+
+- **XAM draws the title's last frame while the next title loads,** scaled as the kernel's record of the display says
+  (`VdGetCurrentDisplayInformation`): 1280x720 scaled to 640x480, from the scaler's setup as the title opened. The
+  mode is 1080p by then, 148.5 MHz against 480i's 13.5, and the scaler can't take 1280 pixels down to 640 at that rate.
+  XAM's debug build asserts in its scaler setup; the retail one goes on and the console hangs.
+- **The kernel's title-terminate routines run from the highest priority down.** The one that shuts the title's engines
+  down and gives the display to XAM is at 0x6D000000, an earlier part of it at 0x6E800000, and `xsdk_on_terminate`'s
+  at 0, so putting the display back from there is too late: XAM is drawing already, and the console froze at the next
+  ordinary start of a title.
+- **What didn't do,** from a routine at 0x6E900000: telling XAM the new size with
+  `VdCallGraphicsNotificationRoutines`, which doesn't change the kernel's record; and `VdInitializeScaler`, which
+  asserts a valid mode, as the kernel has none between reading the new display's modes and the next
+  `VdSetDisplayMode`.
+- **What does:** `VdInitializeScalerCommandBuffer` there, for the old mode's size shown 1:1. It writes the record and
+  commands that nothing runs, and touches no register. The frames are made black first, as XAM reads them at that
+  size for a moment. `present.c` does it only where the mode isn't the one described and the frames were scaled down.
+- That call broke the way back to the dashboard on 2026-10-10 ("0x65BC isn't it, and calling the kernel's scaler
+  builder breaks the way back"). XAM going by the record it left explains that, though it wasn't run again.
+
+Checked with the display turned on over a running title, .NET's host on both: the devkit went to its dashboard, the
+retail console to its default title 7 s later, at 1080p. Ordinary restarts from one title to the next, 7 in a row on
+the retail console, and leaving with the mode faked over XBDM, 3 on the devkit, went as before.
