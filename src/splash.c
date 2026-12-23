@@ -94,9 +94,25 @@ static uint32_t as_stored(uint32_t rgb, uint32_t level)
 
 static void fill_black(volatile uint32_t *pixels)
 {
-	const uint32_t black = as_stored(BLACK_RGB, 0);
-	for (uint32_t i = 0; i < xsdk_gpu_resolve_bytes(SPLASH_WIDTH, SPLASH_HEIGHT) / 4; i++)
-		pixels[i] = black;
+	const vector unsigned int black = vec_splats(as_stored(BLACK_RGB, 0));
+	vector unsigned int *const out = (vector unsigned int *)(uintptr_t)pixels;
+	const uint32_t vectors = xsdk_gpu_resolve_bytes(SPLASH_WIDTH, SPLASH_HEIGHT) / VECTOR_BYTES;
+	for (uint32_t i = 0; i < vectors; i++)
+		out[i] = black;
+}
+
+// Where each of a row's texels is, in words, in the tiled layout's first row: a texel's offset is its column's and its
+// row's added, which share only the tile's number, with the row's pipe bit flipped in, the one field both have a say
+// in (xsdk_tiled_2d). A call and three divisions for each texel of a 1280x720 image took 20 ms.
+enum { PIPE_BITS = 3 << 6 };
+static uint32_t column_offsets[SPLASH_WIDTH];
+
+static void find_columns(void)
+{
+	if (column_offsets[SPLASH_WIDTH - 1])
+		return;
+	for (uint32_t x = 0; x < SPLASH_WIDTH; x++)
+		column_offsets[x] = xsdk_tiled_2d(x, 0, SPLASH_WIDTH, PIXEL_BYTES_LOG2);
 }
 
 // The title's image, centred, at a brightness from 0 to 255; the buffer is black around it already.
@@ -104,11 +120,23 @@ static void draw_image(volatile uint32_t *pixels, uint32_t level)
 {
 	const uint32_t left = (SPLASH_WIDTH - splash.width) / 2;
 	const uint32_t top = (SPLASH_HEIGHT - splash.height) / 2;
+	// Each component at the level, as as_stored scales it.
+	uint8_t scaled[256];
+	for (uint32_t value = 0; value < 256; value++)
+		scaled[value] = (uint8_t)(value * level / 255);
+	find_columns();
+	const uint32_t *const columns = column_offsets + left;
 	for (uint32_t y = 0; y < splash.height; y++) {
 		const uint32_t *row = splash.pixels + y * splash.width;
-		for (uint32_t x = 0; x < splash.width; x++)
-			pixels[xsdk_tiled_2d(left + x, top + y, SPLASH_WIDTH, PIXEL_BYTES_LOG2) >> PIXEL_BYTES_LOG2] =
-				as_stored(row[x] & 0xFFFFFF, level);
+		const uint32_t row_offset = xsdk_tiled_2d(0, top + y, SPLASH_WIDTH, PIXEL_BYTES_LOG2);
+		const uint32_t base = row_offset & ~(uint32_t)PIPE_BITS;
+		const uint32_t pipe = row_offset & PIPE_BITS;
+		for (uint32_t x = 0; x < splash.width; x++) {
+			const uint32_t rgb = row[x];
+			// The bytes B, G, R, A in memory order.
+			pixels[((columns[x] + base) ^ pipe) >> PIXEL_BYTES_LOG2] = (uint32_t)scaled[rgb & 0xFF] << 24 |
+				(uint32_t)scaled[rgb >> 8 & 0xFF] << 16 | (uint32_t)scaled[rgb >> 16 & 0xFF] << 8 | OPAQUE >> 24;
+		}
 	}
 	__asm__ volatile("sync" ::: "memory");
 }
