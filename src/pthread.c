@@ -1,5 +1,7 @@
 #include "pthread_private.h"
 
+#include "lock_private.h"
+
 #include <errno.h>
 #include <pthread.h>
 #include <sched.h>
@@ -460,7 +462,7 @@ int pthread_mutex_lock(pthread_mutex_t *mutex)
 	RTL_CRITICAL_SECTION *section = mutex_section(mutex);
 	if (!section)
 		return ENOMEM;
-	RtlEnterCriticalSection(section);
+	xsdk_lock_enter(section);
 	return 0;
 }
 
