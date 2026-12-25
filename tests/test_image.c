@@ -18,6 +18,13 @@ static bool bss_is_zero(void)
 	return true;
 }
 
+static volatile uint64_t visited;
+
+static void visit(uint64_t value)
+{
+	visited = value;
+}
+
 void test_image(void)
 {
 	check("read-only data", strcmp((const char *)rodata_text, "rodata") == 0);
@@ -25,4 +32,7 @@ void test_image(void)
 	check("zeroed data", bss_is_zero());
 	data_word = 0x9ABCDEF0;
 	check("data is writable", data_word == 0x9ABCDEF0);
+	const uint64_t low_word_zero = (uint64_t)1 << 32;
+	check("64-bit values: one whose low word is zero isn't zero",
+		record_form_check(low_word_zero, visit) == low_word_zero && visited == low_word_zero);
 }

@@ -22,6 +22,8 @@ enum {
 };
 
 void test_image(void);
+// Calls visit with the value unless it's 0, and returns it.
+uint64_t record_form_check(uint64_t value, void (*visit)(uint64_t));
 // The memory the kernel leaves a title (milestone 21).
 void test_memory(void);
 void test_threads(void);

@@ -66,6 +66,9 @@ work begins.
 
 ## Toolchain
 
+- **What the 64-bit test fix still needs** (docs/PITFALLS.md, "64-bit values tested by their low word"): xsdk_test's
+  "64-bit values" check run on the console; the exFAT module in the NAND replaced by one built since, as the one there
+  has the fault in `transfer`; the ports' libraries rebuilt; and GCC told, as with `rs6000_preferred_doloop_mode`.
 - **`__builtin___clear_cache` and libgcc's `__clear_cache` do nothing for this target,** so code a title writes into
   `.jit` must call `xsdk_code_flush` (docs/scope/55-windows-threads-and-memory.md, decision 4). The fix is a
   gcc-xsdk.patch change and a rebuild of the toolchain and everything on it.
