@@ -64,7 +64,7 @@ void __retarget_lock_close_recursive(_LOCK_T lock)
 void __retarget_lock_acquire(_LOCK_T lock)
 {
 	if (lock)
-		RtlEnterCriticalSection(&lock->section);
+		xsdk_lock_enter(&lock->section);
 }
 
 void __retarget_lock_acquire_recursive(_LOCK_T lock)
