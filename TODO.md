@@ -69,8 +69,12 @@ work begins.
 - **What the 64-bit test fix still needs** (docs/PITFALLS.md, "64-bit values tested by their low word"): xsdk_test's
   "64-bit values" check run on the console; the exFAT module in the NAND replaced by one built since, as the one there
   has the fault in `transfer`; the ports' libraries rebuilt; and GCC told, as with `rs6000_preferred_doloop_mode`.
-- **What the vector lane fix still needs** (docs/PITFALLS.md, "Vector lanes sent through the stack"): xsdk_test's "vector
-  lanes" checks run on the console, the time it saves there measured, and GCC told of `vec_splat`.
+- **What the vector work still needs** (docs/GUIDE.md, "Vector code"): xsdk_test's "vector lanes" and "VMX128" checks run
+  on the console, which alone shows that Xenon takes the encodings and how `vmsum3fp128` rounds; the time lanes kept
+  off the stack save; and GCC told of `vec_splat`.
+- **GCC's model of the PPU runs one float or vector instruction at a time** (gcc:config/rs6000/cell.md, `cell-fp` and
+  `cell-vecfloat`), where the console's FPU takes one a clock (docs/HARDWARE.md, "Loop unrolling, milestone 35"). So it
+  orders independent ones badly. Changing it needs a probe on the console first.
 - **`__builtin___clear_cache` and libgcc's `__clear_cache` do nothing for this target,** so code a title writes into
   `.jit` must call `xsdk_code_flush` (docs/scope/55-windows-threads-and-memory.md, decision 4). The fix is a
   gcc-xsdk.patch change and a rebuild of the toolchain and everything on it.

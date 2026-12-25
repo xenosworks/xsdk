@@ -68,7 +68,8 @@ Left out:
 - **VMX128** (128 vector registers and their extra instructions). binutils 2.47 has none. libxenon's
   binutils-2.28-vmx128.diff, 75 mnemonics, would port to it, but GCC already uses VMX's 32 registers, and no workload
   yet is short of them. A milestone of its own when one is: the assembler first, with Xenia's `instr_*128.s` cases as
-  its tests.
+  its tests. (Since 2026-12-25 the assembler and `xsdk/vmx128.h` have the instructions, checked against Xenia's tables;
+  GCC still allocates v0 to v31 only.)
 - **OpenMP** (`--disable-libgomp`) and **a vector maths library,** until a port uses them.
 - **`-fno-gcse`** in the spec, which works around RTL PRE miscompiling 32-bit code with `-mpowerpc64`
   (tools/toolchain/build.sh). Its cost isn't measured; not changed here.

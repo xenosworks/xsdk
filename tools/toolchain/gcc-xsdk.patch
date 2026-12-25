@@ -622,7 +622,7 @@
    /* Store value to stack temp.  Load vector element.  Splat.  However, splat
       of 64-bit items is not supported on Altivec.  */
    if (all_same && GET_MODE_SIZE (inner_mode) <= 4)
-@@ -7515,14 +7661,19 @@
+@@ -7515,14 +7661,27 @@
      }
  
    /* Load single variable value.  */
@@ -647,10 +647,18 @@
 +					      gen_rtx_SET (reg, mem),
 +					      x)));
 +    }
++
++  if (TARGET_VMX128 && width == 4 && altivec_scalar_mode_p (mode))
++    {
++      int n = INTVAL (elt_rtx) % 4;
++      emit_insn (gen_vmx128_vrlimi (mode, target, target, reg,
++				    GEN_INT (8 >> n), GEN_INT ((4 - n) % 4)));
++      return;
++    }
  
    /* Linear sequence.  */
    mask = gen_rtx_PARALLEL (V16QImode, rtvec_alloc (16));
-@@ -7576,6 +7727,29 @@
+@@ -7576,6 +7735,29 @@
    machine_mode inner_mode = GET_MODE_INNER (mode);
    rtx mem;
  
@@ -680,7 +688,7 @@
    if (VECTOR_MEM_VSX_P (mode) && CONST_INT_P (elt))
      {
        switch (mode)
-@@ -9468,6 +9642,78 @@
+@@ -9468,6 +9650,78 @@
    return false;
  }
  
@@ -759,7 +767,7 @@
  /* Implement the TARGET_LEGITIMATE_COMBINED_INSN hook.  */
  
  static bool
-@@ -9508,6 +9754,20 @@
+@@ -9508,6 +9762,20 @@
  	  || icode == CODE_FOR_bdnztf_di))
      return false;
  
@@ -780,7 +788,7 @@
    return true;
  }
  
-@@ -10225,7 +10485,10 @@
+@@ -10225,7 +10493,10 @@
  
    if (TARGET_ALTIVEC_ABI)
      {
@@ -792,7 +800,7 @@
  	call_used_regs[i] = 1;
  
        /* AIX reserves VR20:31 in non-extended ABI mode.  */
-@@ -17044,22 +17307,25 @@
+@@ -17044,22 +17315,25 @@
        emit_unlikely_jump (x, label1);
      }
  
@@ -827,7 +835,7 @@
  }
  
  /* Expand an atomic exchange operation.  */
-@@ -17276,6 +17542,31 @@
+@@ -17276,6 +17550,31 @@
    return TARGET_32BIT ? SImode : DImode;
  }
  
@@ -859,7 +867,7 @@
  /* Implement the TARGET_OFFLOAD_OPTIONS hook.  */
  static char *
  rs6000_offload_options (void)
-@@ -21419,7 +21710,12 @@
+@@ -21419,7 +21718,12 @@
        if (rs6000_passes_vector)
  	fprintf (asm_out_file, "\t.gnu_attribute 8, %d\n",
  		 (TARGET_ALTIVEC_ABI ? 2 : 1));
@@ -873,7 +881,7 @@
  	fprintf (asm_out_file, "\t.gnu_attribute 12, %d\n",
  		 aix_struct_return ? 2 : 1);
      }
-@@ -22312,6 +22608,17 @@
+@@ -22312,6 +22616,17 @@
        *total = 0;
        return true;
  
@@ -891,10 +899,67 @@
      case PLUS:
      case MINUS:
        if (FLOAT_MODE_P (mode))
-@@ -23684,6 +23991,21 @@
+@@ -23428,6 +23743,55 @@
+   emit_move_insn (target, unspec);
+ }
+ 
++/* Xbox 360 SDK: expand a constant permutation of whole words, PERM, with one
++   VMX128 instruction.  Return false if there isn't one.  */
++
++static bool
++vmx128_expand_vec_perm_const (rtx target, rtx op0, rtx op1,
++			      const unsigned char *perm, bool one_vec)
++{
++  int word[4];
++
++  for (int i = 0; i < 4; ++i)
++    {
++      word[i] = perm[4 * i] / 4;
++      for (int j = 0; j < 4; ++j)
++	if (perm[4 * i + j] != 4 * word[i] + j)
++	  return false;
++    }
++
++  op0 = gen_lowpart (V4SImode, op0);
++  op1 = gen_lowpart (V4SImode, op1);
++  rtx x = gen_reg_rtx (V4SImode);
++  if (one_vec)
++    {
++      int imm = word[0] << 6 | word[1] << 4 | word[2] << 2 | word[3];
++      emit_insn (gen_vmx128_vpermwi (x, op0, GEN_INT (imm)));
++      emit_move_insn (target, gen_lowpart (V16QImode, x));
++      return true;
++    }
++
++  /* One operand's words stay in place, the other's are rotated.  */
++  for (int base = 0; base <= 4; base += 4)
++    for (int rotate = 0; rotate < 4; ++rotate)
++      {
++	int mask = 0, i;
++	for (i = 0; i < 4; ++i)
++	  if (word[i] == ((i + rotate) % 4) + 4 - base)
++	    mask |= 8 >> i;
++	  else if (word[i] != i + base)
++	    break;
++	if (i < 4)
++	  continue;
++	emit_insn (gen_vmx128_vrlimi_v4si (x, base ? op1 : op0,
++					   base ? op0 : op1, GEN_INT (mask),
++					   GEN_INT (rotate)));
++	emit_move_insn (target, gen_lowpart (V16QImode, x));
++	return true;
++      }
++  return false;
++}
++
+ /* Expand an Altivec constant permutation.  Return true if we match
+    an efficient implementation; false to fall back to VPERM.
+ 
+@@ -23684,7 +24048,23 @@
        return true;
      }
  
+-  return false;
 +  /* Xbox 360 SDK: 16 bytes in a row are a vsldoi, which needs no selector
 +     from memory.  */
 +  unsigned int first = perm[0], bytes = one_vec ? 16 : 32;
@@ -910,10 +975,12 @@
 +      return true;
 +    }
 +
-   return false;
++  return (TARGET_VMX128
++	  && vmx128_expand_vec_perm_const (target, op0, op1, perm, one_vec));
  }
  
-@@ -23969,8 +24291,9 @@
+ /* Expand a VSX Permute Doubleword constant permutation.
+@@ -23969,8 +24349,9 @@
        return rs6000_parallel_return (mode, n_elts, elt_mode, first_reg, n_regs);
      }
  
@@ -925,7 +992,7 @@
      switch (mode)
        {
        default:
-@@ -23983,9 +24306,11 @@
+@@ -23983,9 +24364,11 @@
  	return rs6000_parallel_return (mode, count, SImode, GP_ARG_RETURN, 1);
        }
  
@@ -940,7 +1007,7 @@
      mode = TARGET_32BIT ? SImode : DImode;
  
    if (DECIMAL_FLOAT_MODE_P (mode) && TARGET_HARD_FLOAT)
-@@ -24018,7 +24343,7 @@
+@@ -24018,7 +24401,7 @@
    unsigned int regno;
  
    /* Long long return value need be split in -mpowerpc64, 32bit ABI.  */
@@ -949,7 +1016,7 @@
      return rs6000_parallel_return (mode, 2, SImode, GP_ARG_RETURN, 1);
  
    if (DECIMAL_FLOAT_MODE_P (mode) && TARGET_HARD_FLOAT)
-@@ -28730,7 +29055,11 @@
+@@ -28730,7 +29113,11 @@
  static machine_mode
  rs6000_preferred_doloop_mode (machine_mode)
  {
@@ -964,7 +1031,18 @@
  /* Implement TARGET_CANNOT_SUBSTITUTE_MEM_EQUIV_P.  */
 --- a/gcc/config/rs6000/rs6000-c.cc
 +++ b/gcc/config/rs6000/rs6000-c.cc
-@@ -743,6 +743,8 @@
+@@ -581,6 +581,10 @@
+   if ((flags & OPTION_MASK_FLOAT128_HW) != 0)
+     rs6000_define_or_undefine_macro (define_p, "__FLOAT128_HARDWARE__");
+ 
++  /* Xbox 360 SDK: tell the user about -mvmx128.  */
++  if (TARGET_VMX128)
++    rs6000_define_or_undefine_macro (define_p, "__VMX128__");
++
+   /* Tell the user if we are targeting CELL.  */
+   if (rs6000_cpu == PROCESSOR_CELL)
+     rs6000_define_or_undefine_macro (define_p, "__PPU__");
+@@ -743,6 +747,8 @@
      {
      case ABI_V4:
        builtin_define ("_CALL_SYSV");
@@ -1467,7 +1545,7 @@
    "@
 --- a/gcc/config/rs6000/rs6000.opt
 +++ b/gcc/config/rs6000/rs6000.opt
-@@ -36,6 +36,16 @@
+@@ -36,6 +36,21 @@
  TargetSave
  HOST_WIDE_INT x_rs6000_isa_flags_explicit
  
@@ -1476,6 +1554,11 @@
 +mcheck-fpr-alignment
 +Target Var(rs6000_check_fpr_align)
 +Report each floating-point register load or store at memory not known to be aligned to its size as an error.
++
++;; Xbox 360 SDK: the console's own vector instructions, on v0 to v31
++mvmx128
++Target Var(TARGET_VMX128) Init(0)
++Generate the Xbox 360's VMX128 instructions: vmulfp128, vpermwi128 and vrlimi128.
 +
 +;; Xbox 360 SDK: -mcall-xsdk, the console's own calling convention
 +Variable
@@ -1615,15 +1698,17 @@
          ac_has_clock_realtime=yes
 --- a/gcc/config/rs6000/altivec.md
 +++ b/gcc/config/rs6000/altivec.md
-@@ -89,6 +89,7 @@
+@@ -89,6 +89,9 @@
     UNSPEC_LVSL
     UNSPEC_LVSR
     UNSPEC_LVE
 +   UNSPEC_ELT0
++   UNSPEC_VPERMWI
++   UNSPEC_VRLIMI
     UNSPEC_STVX
     UNSPEC_STVXL
     UNSPEC_STVE
-@@ -222,6 +223,9 @@
+@@ -222,6 +225,9 @@
  			       V1TI
  			       TI])
  
@@ -1633,7 +1718,44 @@
  (define_mode_attr VI_char [(V2DI "d") (V4SI "w") (V8HI "h") (V16QI "b")])
  (define_mode_attr VI_scalar [(V2DI "DI") (V4SI "SI") (V8HI "HI") (V16QI "QI")])
  (define_mode_attr VI_unit [(V16QI "VECTOR_UNIT_ALTIVEC_P (V16QImode)")
-@@ -3097,6 +3101,55 @@
+@@ -768,6 +774,36 @@
+ 
+ ;; We do multiply as a fused multiply-add with an add of a -0.0 vector.
+ 
++;; Xbox 360 SDK: VMX128 multiplies, permutes one vector's words and inserts
++;; words of a rotated vector, each without a constant in a register.
++(define_insn "vmx128_vmulfp"
++  [(set (match_operand:V4SF 0 "register_operand" "=v")
++	(mult:V4SF (match_operand:V4SF 1 "register_operand" "%v")
++		   (match_operand:V4SF 2 "register_operand" "v")))]
++  "TARGET_VMX128 && VECTOR_UNIT_ALTIVEC_P (V4SFmode)"
++  "vmulfp128 %0,%1,%2"
++  [(set_attr "type" "vecfloat")])
++
++(define_insn "vmx128_vpermwi"
++  [(set (match_operand:V4SI 0 "register_operand" "=v")
++	(unspec:V4SI [(match_operand:V4SI 1 "register_operand" "v")
++		      (match_operand:SI 2 "const_int_operand" "n")]
++		     UNSPEC_VPERMWI))]
++  "TARGET_VMX128 && TARGET_ALTIVEC"
++  "vpermwi128 %0,%1,%2"
++  [(set_attr "type" "vecperm")])
++
++(define_insn "@vmx128_vrlimi_<mode>"
++  [(set (match_operand:VK 0 "register_operand" "=v")
++	(unspec:VK [(match_operand:VK 1 "register_operand" "0")
++		    (match_operand:VK 2 "register_operand" "v")
++		    (match_operand:SI 3 "const_int_operand" "n")
++		    (match_operand:SI 4 "const_0_to_3_operand" "n")]
++		   UNSPEC_VRLIMI))]
++  "TARGET_VMX128 && TARGET_ALTIVEC"
++  "vrlimi128 %0,%2,%3,%4"
++  [(set_attr "type" "vecperm")])
++
+ (define_expand "altivec_mulv4sf3"
+   [(set (match_operand:V4SF 0 "register_operand")
+ 	(fma:V4SF (match_operand:V4SF 1 "register_operand")
+@@ -3097,6 +3133,55 @@
    "lve<VI_char>x %0,%y1"
    [(set_attr "type" "vecload")])
  
@@ -1717,7 +1839,20 @@
  	  splat = VECTOR_CST_ELT (arg0, TREE_INT_CST_LOW (arg1));
 --- a/gcc/config/rs6000/vector.md
 +++ b/gcc/config/rs6000/vector.md
-@@ -1136,7 +1136,7 @@
+@@ -203,7 +203,11 @@
+ {
+   if (<MODE>mode == V4SFmode && VECTOR_UNIT_ALTIVEC_P (<MODE>mode))
+     {
+-      emit_insn (gen_altivec_mulv4sf3 (operands[0], operands[1], operands[2]));
++      if (TARGET_VMX128)
++	emit_insn (gen_vmx128_vmulfp (operands[0], operands[1], operands[2]));
++      else
++	emit_insn (gen_altivec_mulv4sf3 (operands[0], operands[1],
++					 operands[2]));
+       DONE;
+     }
+ })
+@@ -1136,7 +1140,7 @@
  })
  
  (define_expand "vec_extract<mode><VEC_base_l>"

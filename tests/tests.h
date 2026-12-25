@@ -24,7 +24,7 @@ enum {
 void test_image(void);
 // Calls visit with the value unless it's 0, and returns it.
 uint64_t record_form_check(uint64_t value, void (*visit)(uint64_t));
-// Vector lanes.
+// Vector lanes and VMX128's instructions.
 void test_vector(void);
 // Lane 1, 5 or 9 in every lane.
 __vector float lane_check_float(__vector float value);

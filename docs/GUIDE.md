@@ -103,6 +103,22 @@ return is 16-byte aligned, as VMX loads and stores need: `lvx` and `stvx` drop a
 8 bytes off lands 8 bytes low, with no fault (tools/toolchain/newlib-xsdk.patch; tests/test_memory.c). For more,
 ask `aligned_alloc`, `posix_memalign` or `memalign`, which `free` takes back.
 
+## Vector code
+
+[include/xsdk/vmx128.h](../include/xsdk/vmx128.h), [tests/test_vector.c](../tests/test_vector.c)
+
+GCC's `altivec.h` gives VMX on v0 to v31. Two things reach what Xenon adds to it, VMX128:
+- **`xsdk/vmx128.h`,** a function for each instruction VMX has no like of: dot products, a multiply, words permuted or
+  inserted by numbers in the instruction, and Direct3D's packed formats.
+- **`-mvmx128`,** GCC's own use of three of them: `a * b` on `vector float` as `vmulfp128`, and `__builtin_shuffle` or
+  `vec_insert` of whole words as `vpermwi128` or `vrlimi128` where one does it, with no selector to load. It's off
+  unless given, so code built without it still runs on other processors with VMX, such as QEMU's 970.
+
+GCC allocates v0 to v31 only. Assembly reaches the rest: the assembler takes all 128 registers and VMX128's
+instructions in every file GCC gives it, and `objdump -d` shows them in every xsdk object. Assembly may use v32 to v63
+freely and must keep v64 to v127 (SCOPE.md, "Registers kept"). What costs time in vector code is in docs/PITFALLS.md,
+"Vector lanes sent through the stack".
+
 ## Shaders and their constants
 
 [samples/triangle](../samples/triangle/main.c), [samples/cube](../samples/cube/main.c), HLSL in
