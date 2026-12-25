@@ -24,6 +24,17 @@ enum {
 void test_image(void);
 // Calls visit with the value unless it's 0, and returns it.
 uint64_t record_form_check(uint64_t value, void (*visit)(uint64_t));
+// Vector lanes.
+void test_vector(void);
+// Lane 1, 5 or 9 in every lane.
+__vector float lane_check_float(__vector float value);
+__vector unsigned short lane_check_short(__vector unsigned short value);
+__vector unsigned char lane_check_byte(__vector unsigned char value);
+__vector float lane_check_load(const float *value);
+// Stores lane 2.
+void lane_check_store(__vector float value, float *lane);
+// The lanes turned left by one.
+__vector float lane_check_rotate(__vector float value);
 // The memory the kernel leaves a title (milestone 21).
 void test_memory(void);
 void test_threads(void);

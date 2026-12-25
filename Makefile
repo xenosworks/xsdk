@@ -61,7 +61,7 @@ TEST_SOURCES := tests/main.c tests/test_image.c tests/test_memory.c tests/test_t
 	tests/test_interrupts.c tests/test_xsc.c tests/test_cube_volume.c tests/test_targets.c tests/test_resolve_rect.c \
 	tests/test_visibility.c tests/test_tiles.c tests/test_instancing.c tests/test_indexed_reads.c tests/test_xam.c \
 	tests/test_hlsl.c tests/test_text.c tests/test_system.c tests/test_objects.c tests/test_semaphore.c tests/test_thread_control.c tests/test_pages.c \
-	tests/jit_pool.S tests/record_form_check.c
+	tests/jit_pool.S tests/record_form_check.c tests/test_vector.c tests/vector_lane_check.c
 TEST_OBJECTS := $(patsubst tests/%,$(BUILD)/tests/%.o,$(basename $(TEST_SOURCES)))
 # The text checks compare what's drawn with the font's bits in src/text_font.h.
 $(BUILD)/tests/test_text.o: CFLAGS += -Isrc
@@ -218,7 +218,8 @@ $(TILES_BREAKS:%=$(BUILD)/tests/probe_tiles_%.o): $(BUILD)/tests/probe_tiles_%.o
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -DTILES_BREAK='"$*"' -c $< -o $@
 
-$(BUILD)/libxsdk.a: $(SDK_OBJECTS) | $(BUILD)/check/doloop_check.o $(BUILD)/check/record_form_check.o
+$(BUILD)/libxsdk.a: $(SDK_OBJECTS) | $(BUILD)/check/doloop_check.o $(BUILD)/check/record_form_check.o \
+		$(BUILD)/check/vector_lane_check.o
 	rm -f $@
 	$(AR) rcs $@ $^
 
@@ -283,6 +284,13 @@ $(BUILD)/check/record_form_check.o: tests/record_form_check.c
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -c $< -o $@
 	@$(OBJDUMP) -d $@ | grep -qw cmpdi || { rm -f $@; echo "$(CC) tests 64-bit values by their low word;" \
+		"rebuild it with tools/toolchain/build.sh (docs/PITFALLS.md)" >&2; exit 1; }
+
+# Lanes of vectors stay off the stack (r1) only with gcc-xsdk.patch's vec_splat and altivec_dup (docs/PITFALLS.md).
+$(BUILD)/check/vector_lane_check.o: tests/vector_lane_check.c
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -c $< -o $@
+	@! $(OBJDUMP) -d $@ | grep -q 'r1[,)]' || { rm -f $@; echo "$(CC) moves a vector's lanes through the stack;" \
 		"rebuild it with tools/toolchain/build.sh (docs/PITFALLS.md)" >&2; exit 1; }
 
 $(IMPORT_SOURCES) &: imports/imports.txt tools/gen_imports.py

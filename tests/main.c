@@ -37,6 +37,7 @@ int main(int argc, char **argv)
 		argc == 1 && name_length > 4 && !strchr(argv[0], '"') && strcasecmp(argv[0] + name_length - 4, ".xex") == 0 &&
 			!argv[1]);
 	test_image();
+	test_vector();
 	test_memory();
 	test_threads();
 	test_placement();
