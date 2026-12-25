@@ -125,4 +125,15 @@ grep -q "calling convention" mixed.log
 step "check: no float register load at memory not known to be aligned"
 printf '#include <string.h>\nfloat read_float(const unsigned char *p) { float f; memcpy(&f, p, 4); return f; }\n' >float.c
 "$TARGET-gcc" -O2 -mcheck-fpr-alignment -c float.c -o float.o
+
+# The patch's own test of binutils: the words and the text of VMX128's instructions, from Xenia's tables.
+step "check: VMX128's instructions assemble and disassemble"
+vmx128="$WORK/src/$BINUTILS/gas/testsuite/gas/ppc/vmx128"
+"$TARGET-as" -mcell -mvmx128 "$vmx128.s" -o vmx128.o
+"$TARGET-objdump" -d -Mcell,vmx128 vmx128.o | sed 's/ *$//' | sed -n '/>:$/,$p' | tail -n +2 >vmx128.txt
+sed -n '/<\\.text>:$/,$p' "$vmx128.d" | tail -n +2 >vmx128.want
+[ "$(wc -l <vmx128.txt)" = "$(wc -l <vmx128.want)" ]
+while IFS= read -r got <&3 && IFS= read -r want <&4; do
+	[[ $got =~ ^$want$ ]] || { echo "VMX128: got $got, not $want" >&2; exit 1; }
+done 3<vmx128.txt 4<vmx128.want
 step "done: $PREFIX/bin/$TARGET-gcc"

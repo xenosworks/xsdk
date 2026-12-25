@@ -13,19 +13,150 @@
  
 --- a/gas/config/tc-ppc.c
 +++ b/gas/config/tc-ppc.c
-@@ -1218,6 +1218,11 @@
+@@ -619,8 +619,36 @@
+   { "v0", 0, PPC_OPERAND_VR },
+   { "v1", 1, PPC_OPERAND_VR },
+   { "v10", 10, PPC_OPERAND_VR },
++  { "v100", 100, PPC_OPERAND_VR },
++  { "v101", 101, PPC_OPERAND_VR },
++  { "v102", 102, PPC_OPERAND_VR },
++  { "v103", 103, PPC_OPERAND_VR },
++  { "v104", 104, PPC_OPERAND_VR },
++  { "v105", 105, PPC_OPERAND_VR },
++  { "v106", 106, PPC_OPERAND_VR },
++  { "v107", 107, PPC_OPERAND_VR },
++  { "v108", 108, PPC_OPERAND_VR },
++  { "v109", 109, PPC_OPERAND_VR },
+   { "v11", 11, PPC_OPERAND_VR },
++  { "v110", 110, PPC_OPERAND_VR },
++  { "v111", 111, PPC_OPERAND_VR },
++  { "v112", 112, PPC_OPERAND_VR },
++  { "v113", 113, PPC_OPERAND_VR },
++  { "v114", 114, PPC_OPERAND_VR },
++  { "v115", 115, PPC_OPERAND_VR },
++  { "v116", 116, PPC_OPERAND_VR },
++  { "v117", 117, PPC_OPERAND_VR },
++  { "v118", 118, PPC_OPERAND_VR },
++  { "v119", 119, PPC_OPERAND_VR },
+   { "v12", 12, PPC_OPERAND_VR },
++  { "v120", 120, PPC_OPERAND_VR },
++  { "v121", 121, PPC_OPERAND_VR },
++  { "v122", 122, PPC_OPERAND_VR },
++  { "v123", 123, PPC_OPERAND_VR },
++  { "v124", 124, PPC_OPERAND_VR },
++  { "v125", 125, PPC_OPERAND_VR },
++  { "v126", 126, PPC_OPERAND_VR },
++  { "v127", 127, PPC_OPERAND_VR },
+   { "v13", 13, PPC_OPERAND_VR },
+   { "v14", 14, PPC_OPERAND_VR },
+   { "v15", 15, PPC_OPERAND_VR },
+@@ -642,12 +670,80 @@
+   { "v3", 3, PPC_OPERAND_VR },
+   { "v30", 30, PPC_OPERAND_VR },
+   { "v31", 31, PPC_OPERAND_VR },
++  { "v32", 32, PPC_OPERAND_VR },
++  { "v33", 33, PPC_OPERAND_VR },
++  { "v34", 34, PPC_OPERAND_VR },
++  { "v35", 35, PPC_OPERAND_VR },
++  { "v36", 36, PPC_OPERAND_VR },
++  { "v37", 37, PPC_OPERAND_VR },
++  { "v38", 38, PPC_OPERAND_VR },
++  { "v39", 39, PPC_OPERAND_VR },
+   { "v4", 4, PPC_OPERAND_VR },
++  { "v40", 40, PPC_OPERAND_VR },
++  { "v41", 41, PPC_OPERAND_VR },
++  { "v42", 42, PPC_OPERAND_VR },
++  { "v43", 43, PPC_OPERAND_VR },
++  { "v44", 44, PPC_OPERAND_VR },
++  { "v45", 45, PPC_OPERAND_VR },
++  { "v46", 46, PPC_OPERAND_VR },
++  { "v47", 47, PPC_OPERAND_VR },
++  { "v48", 48, PPC_OPERAND_VR },
++  { "v49", 49, PPC_OPERAND_VR },
+   { "v5", 5, PPC_OPERAND_VR },
++  { "v50", 50, PPC_OPERAND_VR },
++  { "v51", 51, PPC_OPERAND_VR },
++  { "v52", 52, PPC_OPERAND_VR },
++  { "v53", 53, PPC_OPERAND_VR },
++  { "v54", 54, PPC_OPERAND_VR },
++  { "v55", 55, PPC_OPERAND_VR },
++  { "v56", 56, PPC_OPERAND_VR },
++  { "v57", 57, PPC_OPERAND_VR },
++  { "v58", 58, PPC_OPERAND_VR },
++  { "v59", 59, PPC_OPERAND_VR },
+   { "v6", 6, PPC_OPERAND_VR },
++  { "v60", 60, PPC_OPERAND_VR },
++  { "v61", 61, PPC_OPERAND_VR },
++  { "v62", 62, PPC_OPERAND_VR },
++  { "v63", 63, PPC_OPERAND_VR },
++  { "v64", 64, PPC_OPERAND_VR },
++  { "v65", 65, PPC_OPERAND_VR },
++  { "v66", 66, PPC_OPERAND_VR },
++  { "v67", 67, PPC_OPERAND_VR },
++  { "v68", 68, PPC_OPERAND_VR },
++  { "v69", 69, PPC_OPERAND_VR },
+   { "v7", 7, PPC_OPERAND_VR },
++  { "v70", 70, PPC_OPERAND_VR },
++  { "v71", 71, PPC_OPERAND_VR },
++  { "v72", 72, PPC_OPERAND_VR },
++  { "v73", 73, PPC_OPERAND_VR },
++  { "v74", 74, PPC_OPERAND_VR },
++  { "v75", 75, PPC_OPERAND_VR },
++  { "v76", 76, PPC_OPERAND_VR },
++  { "v77", 77, PPC_OPERAND_VR },
++  { "v78", 78, PPC_OPERAND_VR },
++  { "v79", 79, PPC_OPERAND_VR },
+   { "v8", 8, PPC_OPERAND_VR },
++  { "v80", 80, PPC_OPERAND_VR },
++  { "v81", 81, PPC_OPERAND_VR },
++  { "v82", 82, PPC_OPERAND_VR },
++  { "v83", 83, PPC_OPERAND_VR },
++  { "v84", 84, PPC_OPERAND_VR },
++  { "v85", 85, PPC_OPERAND_VR },
++  { "v86", 86, PPC_OPERAND_VR },
++  { "v87", 87, PPC_OPERAND_VR },
++  { "v88", 88, PPC_OPERAND_VR },
++  { "v89", 89, PPC_OPERAND_VR },
+   { "v9", 9, PPC_OPERAND_VR },
++  { "v90", 90, PPC_OPERAND_VR },
++  { "v91", 91, PPC_OPERAND_VR },
++  { "v92", 92, PPC_OPERAND_VR },
++  { "v93", 93, PPC_OPERAND_VR },
++  { "v94", 94, PPC_OPERAND_VR },
++  { "v95", 95, PPC_OPERAND_VR },
++  { "v96", 96, PPC_OPERAND_VR },
++  { "v97", 97, PPC_OPERAND_VR },
++  { "v98", 98, PPC_OPERAND_VR },
++  { "v99", 99, PPC_OPERAND_VR },
+ 
+   /* Vector Scalar (VSX) registers (ISA 2.06).  */
+   { "vs.0", 0, PPC_OPERAND_VSR },
+@@ -1218,6 +1314,15 @@
        else if (strcmp (arg, "emb") == 0)
  	ppc_flags |= EF_PPC_EMB;
  
 +      /* Xbox 360 SDK: -mxsdk, set the bit for the console's calling
-+	 convention, which GCC passes under -mcall-xsdk.  */
++	 convention, which GCC passes under -mcall-xsdk, and take the
++	 console's VMX128 instructions.  */
 +      else if (strcmp (arg, "xsdk") == 0)
-+	ppc_flags |= EF_PPC_XSDK;
++	{
++	  ppc_flags |= EF_PPC_XSDK;
++	  ppc_cpu = ppc_parse_cpu (ppc_cpu, &sticky, "vmx128");
++	}
 +
        /* -mlittle/-mbig set the endianness.  */
        else if (strcmp (arg, "little") == 0
  	       || strcmp (arg, "little-endian") == 0)
-@@ -1415,6 +1420,8 @@
+@@ -1382,6 +1487,8 @@
+   fprintf (stream, _("\
+ -maltivec               generate code for AltiVec\n"));
+   fprintf (stream, _("\
++-mvmx128                generate code for the Xbox 360's VMX128\n"));
++  fprintf (stream, _("\
+ -mvsx                   generate code for Vector-Scalar (VSX) instructions\n"));
+   fprintf (stream, _("\
+ -me300                  generate code for PowerPC e300 family\n"));
+@@ -1415,6 +1522,8 @@
    fprintf (stream, _("\
  -memb                   set PPC_EMB bit in ELF flags\n"));
    fprintf (stream, _("\
@@ -72,3 +203,852 @@
  	  break;
  
  	case EM_PPC64:
+--- a/include/opcode/ppc.h
++++ b/include/opcode/ppc.h
+@@ -245,6 +245,10 @@
+ /* Opcode is only supported by 'future' architecture.  */
+ #define PPC_OPCODE_FUTURE  0x1000000000000ull
+ 
++/* Xbox 360 SDK: opcode is only supported by the Xbox 360's Xenon, with its
++   128 vector registers (VMX128).  */
++#define PPC_OPCODE_VMX128  0x2000000000000ull
++
+ /* A macro to extract the major opcode from an instruction.  */
+ #define PPC_OP(i) (((i) >> 26) & 0x3f)
+ 
+--- a/opcodes/ppc-dis.c
++++ b/opcodes/ppc-dis.c
+@@ -293,6 +293,8 @@
+ 		| PPC_OPCODE_PMR | PPC_OPCODE_CACHELCK | PPC_OPCODE_RFMCI
+ 		| PPC_OPCODE_EFS2 | PPC_OPCODE_SPE2),
+     PPC_OPCODE_VLE },
++  { "vmx128",  PPC_OPCODE_PPC,
++    PPC_OPCODE_VMX128 },
+   { "vsx",     PPC_OPCODE_PPC,
+     PPC_OPCODE_VSX },
+ };
+@@ -306,6 +308,20 @@
+   if (info->private_data)
+     dialect = private_data (info)->dialect;
+ 
++  /* Xbox 360 SDK: unless told which processor, take an object with the
++     console's calling convention for the console's code.  Its VMX128 opcodes
++     are other instructions on POWER9 and later.  */
++  if ((dialect & PPC_OPCODE_POWER10) != 0
++      && (dialect & PPC_OPCODE_ANY) != 0
++      && info->section != NULL && info->section->owner != NULL
++      && bfd_get_flavour (info->section->owner) == bfd_target_elf_flavour
++      && elf_object_id (info->section->owner) == PPC32_ELF_DATA
++      && (elf_elfheader (info->section->owner)->e_flags & EF_PPC_XSDK) != 0)
++    {
++      ppc_cpu_t sticky = PPC_OPCODE_VMX128 | PPC_OPCODE_ANY;
++      return ppc_parse_cpu (0, &sticky, "cell");
++    }
++
+   /* Disassemble according to the section headers flags for VLE-mode.  */
+   if (dialect & PPC_OPCODE_VLE
+       && info->section != NULL && info->section->owner != NULL
+--- a/opcodes/ppc-opc.c
++++ b/opcodes/ppc-opc.c
+@@ -1143,6 +1143,96 @@
+   return ((insn >> 1) & 0x1f) + 1;
+ }
+ 
++/* Xbox 360 SDK: the VD field in a VMX128 form instruction is split.  */
++
++static uint64_t
++insert_vd128 (uint64_t insn,
++	      int64_t value,
++	      ppc_cpu_t dialect ATTRIBUTE_UNUSED,
++	      const char **errmsg ATTRIBUTE_UNUSED)
++{
++  return insn | ((value & 0x1f) << 21) | ((value & 0x60) >> 3);
++}
++
++static int64_t
++extract_vd128 (uint64_t insn,
++	       ppc_cpu_t dialect ATTRIBUTE_UNUSED,
++	       int *invalid ATTRIBUTE_UNUSED)
++{
++  return ((insn >> 21) & 0x1f) | ((insn << 3) & 0x60);
++}
++
++/* The VA field in a VMX128 form instruction is split.  */
++
++static uint64_t
++insert_va128 (uint64_t insn,
++	      int64_t value,
++	      ppc_cpu_t dialect ATTRIBUTE_UNUSED,
++	      const char **errmsg ATTRIBUTE_UNUSED)
++{
++  return insn | ((value & 0x1f) << 16) | (value & 0x20) | ((value & 0x40) << 4);
++}
++
++static int64_t
++extract_va128 (uint64_t insn,
++	       ppc_cpu_t dialect ATTRIBUTE_UNUSED,
++	       int *invalid ATTRIBUTE_UNUSED)
++{
++  return ((insn >> 16) & 0x1f) | (insn & 0x20) | ((insn >> 4) & 0x40);
++}
++
++/* The VB field in a VMX128 form instruction is split.  */
++
++static uint64_t
++insert_vb128 (uint64_t insn,
++	      int64_t value,
++	      ppc_cpu_t dialect ATTRIBUTE_UNUSED,
++	      const char **errmsg ATTRIBUTE_UNUSED)
++{
++  return insn | ((value & 0x1f) << 11) | ((value & 0x60) >> 5);
++}
++
++static int64_t
++extract_vb128 (uint64_t insn,
++	       ppc_cpu_t dialect ATTRIBUTE_UNUSED,
++	       int *invalid ATTRIBUTE_UNUSED)
++{
++  return ((insn >> 11) & 0x1f) | ((insn << 5) & 0x60);
++}
++
++/* The PERM field in vpermwi128 is split.  */
++
++static uint64_t
++insert_perm128 (uint64_t insn,
++	      int64_t value,
++	      ppc_cpu_t dialect ATTRIBUTE_UNUSED,
++	      const char **errmsg ATTRIBUTE_UNUSED)
++{
++  return insn | ((value & 0x1f) << 16) | ((value & 0xe0) << 1);
++}
++
++static int64_t
++extract_perm128 (uint64_t insn,
++	       ppc_cpu_t dialect ATTRIBUTE_UNUSED,
++	       int *invalid ATTRIBUTE_UNUSED)
++{
++  return ((insn >> 16) & 0x1f) | ((insn >> 1) & 0xe0);
++}
++
++/* A source that a VMX128 form instruction takes from its VD field must be
++   written as the same register.  */
++
++static uint64_t
++insert_vds128 (uint64_t insn,
++	       int64_t value,
++	       ppc_cpu_t dialect,
++	       const char **errmsg)
++{
++  if (value != extract_vd128 (insn, dialect, NULL))
++    *errmsg = _("this source must be the target register");
++  return insn;
++}
++
+ /* The n operand of extrwi, sets MB = 32 - n.  */
+ 
+ static uint64_t
+@@ -3798,8 +3888,42 @@
+ #define VS VD
+   { 0x1f, 21, NULL, NULL, PPC_OPERAND_VR },
+ 
++  /* Xbox 360 SDK: the VD or VS field in a VMX128 form instruction, 0 to
++     127.  */
++#define VD128 VD + 1
++#define VS128 VD128
++  { 0x7f, PPC_OPSHIFT_INV, insert_vd128, extract_vd128, PPC_OPERAND_VR },
++
++  /* The VA field in a VMX128 form instruction.  */
++#define VA128 VD128 + 1
++  { 0x7f, PPC_OPSHIFT_INV, insert_va128, extract_va128, PPC_OPERAND_VR },
++
++  /* The VB field in a VMX128 form instruction.  */
++#define VB128 VA128 + 1
++  { 0x7f, PPC_OPSHIFT_INV, insert_vb128, extract_vb128, PPC_OPERAND_VR },
++
++  /* The VC field in vperm128, v0 to v7.  */
++#define VC128 VB128 + 1
++  { 0x7, 6, NULL, NULL, PPC_OPERAND_VR },
++
++  /* A source that a VMX128 form instruction takes from its VD field.  */
++#define VDS128 VC128 + 1
++  { 0x7f, PPC_OPSHIFT_INV, insert_vds128, extract_vd128, PPC_OPERAND_VR },
++
++  /* The PERM field in vpermwi128.  */
++#define PERM128 VDS128 + 1
++  { 0xff, PPC_OPSHIFT_INV, insert_perm128, extract_perm128, 0 },
++
++  /* The type field in vpkd3d128.  */
++#define TYPE128 PERM128 + 1
++  { 0x7, 18, NULL, NULL, 0 },
++
++  /* The rotation in vrlimi128 and vpkd3d128.  */
++#define Z128 TYPE128 + 1
++  { 0x3, 6, NULL, NULL, 0 },
++
+   /* The SIMM field in a VX form instruction, and TE in Z form.  */
+-#define SIMM VD + 1
++#define SIMM Z128 + 1
+ #define TE SIMM
+   { 0x1f, 16, NULL, NULL, PPC_OPERAND_SIGNED},
+ 
+@@ -4088,6 +4212,8 @@
+ #define UIM PADBL + 1
+   /* The 2-bit UIMM field in a VX form instruction.  */
+ #define UIMM2 UIM
++  /* The mask field in vpkd3d128.  */
++#define MASK128 UIM
+   /* The 2-bit L field in a darn instruction.  */
+ #define LRAND UIM
+   { 0x3, 16, NULL, NULL, 0 },
+@@ -4663,6 +4789,20 @@
+ /* The mask for a VXR form instruction.  */
+ #define VXR_MASK VXR(0x3f, 0x3ff, 1)
+ 
++/* Xbox 360 SDK: the masks for the VMX128 forms, which are VX forms with
++   register bits among the opcode's: three registers, three and v0 to v7,
++   three and a shift, a load or store, one source and an immediate,
++   vpermwi128, and one source with an immediate and a rotation.  */
++#define VX128_MASK	VX(0x3f, 0x3d0)
++#define VX128VC_MASK	VX(0x3f, 0x210)
++#define VX128SH_MASK	VX(0x3f, 0x010)
++#define VX128LS_MASK	VX(0x3f, 0x7f3)
++#define VX128I_MASK	VX(0x3f, 0x7f0)
++#define VX128P_MASK	VX(0x3f, 0x630)
++#define VX128Z_MASK	VX(0x3f, 0x730)
++/* The mask for a VX128 instruction with no VA.  */
++#define VX128B_MASK	(VX128_MASK | (0x1f << 16) | 0x420)
++
+ /* A VX form instruction with a VA tertiary opcode.  */
+ #define VXVA(op, xop, vaop) (VX(op,xop) | (((vaop) & 0x1f) << 16))
+ 
+@@ -5261,6 +5401,7 @@
+ #define PPCVEC	PPC_OPCODE_ALTIVEC
+ #define PPCVEC2	(PPC_OPCODE_POWER8 | PPC_OPCODE_E6500)
+ #define PPCVEC3	PPC_OPCODE_POWER9
++#define VMX128	PPC_OPCODE_VMX128
+ #define PPCVSX	PPC_OPCODE_VSX
+ #define PPCVSX2	PPC_OPCODE_POWER8
+ #define PPCVSX3	PPC_OPCODE_POWER9
+@@ -6330,6 +6471,91 @@
+ {"nmaclhwso.",	XO (4, 494,1,1), XO_MASK,    MULHW,	0,		{RT, RA, RB}},
+ {"dcbz_l",	X  (4,1014),	XRT_MASK,    PPCPS,	0,		{RA, RB}},
+ 
++{"lvsl128",	VX (4,   3),	VX128LS_MASK, VMX128,	0,		{VD128, RA0, RB}},
++{"lvsr128",	VX (4,  67),	VX128LS_MASK, VMX128,	0,		{VD128, RA0, RB}},
++{"lvewx128",	VX (4, 131),	VX128LS_MASK, VMX128,	0,		{VD128, RA0, RB}},
++{"lvx128",	VX (4, 195),	VX128LS_MASK, VMX128,	0,		{VD128, RA0, RB}},
++{"stvewx128",	VX (4, 387),	VX128LS_MASK, VMX128,	0,		{VS128, RA0, RB}},
++{"stvx128",	VX (4, 451),	VX128LS_MASK, VMX128,	0,		{VS128, RA0, RB}},
++{"lvxl128",	VX (4, 707),	VX128LS_MASK, VMX128,	0,		{VD128, RA0, RB}},
++{"stvxl128",	VX (4, 963),	VX128LS_MASK, VMX128,	0,		{VS128, RA0, RB}},
++{"lvlx128",	VX (4,1027),	VX128LS_MASK, VMX128,	0,		{VD128, RA0, RB}},
++{"lvrx128",	VX (4,1091),	VX128LS_MASK, VMX128,	0,		{VD128, RA0, RB}},
++{"stvlx128",	VX (4,1283),	VX128LS_MASK, VMX128,	0,		{VS128, RA0, RB}},
++{"stvrx128",	VX (4,1347),	VX128LS_MASK, VMX128,	0,		{VS128, RA0, RB}},
++{"lvlxl128",	VX (4,1539),	VX128LS_MASK, VMX128,	0,		{VD128, RA0, RB}},
++{"lvrxl128",	VX (4,1603),	VX128LS_MASK, VMX128,	0,		{VD128, RA0, RB}},
++{"stvlxl128",	VX (4,1795),	VX128LS_MASK, VMX128,	0,		{VS128, RA0, RB}},
++{"stvrxl128",	VX (4,1859),	VX128LS_MASK, VMX128,	0,		{VS128, RA0, RB}},
++{"vsldoi128",	VX (4,  16),	VX128SH_MASK, VMX128,	0,		{VD128, VA128, VB128, SHB}},
++
++{"vperm128",	VX (5,   0),	VX128VC_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128, VC128}},
++{"vaddfp128",	VX (5,  16),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vsubfp128",	VX (5,  80),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vmulfp128",	VX (5, 144),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vmaddfp128",	VX (5, 208),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128, VDS128}},
++{"vmaddcfp128",	VX (5, 272),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VDS128, VB128}},
++{"vnmsubfp128",	VX (5, 336),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128, VDS128}},
++{"vmsum3fp128",	VX (5, 400),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vmsum4fp128",	VX (5, 464),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vpkshss128",	VX (5, 512),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vand128",	VX (5, 528),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vpkshus128",	VX (5, 576),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vandc128",	VX (5, 592),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vpkswss128",	VX (5, 640),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vnor128",	VX (5, 656),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vpkswus128",	VX (5, 704),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vor128",	VX (5, 720),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vpkuhum128",	VX (5, 768),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vxor128",	VX (5, 784),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vpkuhus128",	VX (5, 832),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vsel128",	VX (5, 848),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128, VDS128}},
++{"vpkuwum128",	VX (5, 896),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vslo128",	VX (5, 912),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vpkuwus128",	VX (5, 960),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vsro128",	VX (5, 976),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++
++{"vcmpeqfp128",	VX (6,   0),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vcmpeqfp128.", VX (6,  64),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vcmpgefp128",	VX (6, 128),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vcmpgefp128.", VX (6, 192),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vcmpgtfp128",	VX (6, 256),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vcmpgtfp128.", VX (6, 320),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vcmpbfp128",	VX (6, 384),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vcmpbfp128.",	VX (6, 448),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vcmpequw128",	VX (6, 512),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vcmpequw128.", VX (6, 576),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vrlw128",	VX (6,  80),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vslw128",	VX (6, 208),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vsraw128",	VX (6, 336),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vsrw128",	VX (6, 464),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vmaxfp128",	VX (6, 640),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vminfp128",	VX (6, 704),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vmrghw128",	VX (6, 768),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vmrglw128",	VX (6, 832),	VX128_MASK, VMX128,	PPCVLE,		{VD128, VA128, VB128}},
++{"vupkhsb128",	VX (6, 896),	VX128B_MASK, VMX128,	PPCVLE,		{VD128, VB128}},
++{"vupklsb128",	VX (6, 960),	VX128B_MASK, VMX128,	PPCVLE,		{VD128, VB128}},
++{"vupkhsh128",	VX (6,1952),	VX128B_MASK, VMX128,	PPCVLE,		{VD128, VB128}},
++{"vupklsh128",	VX (6,2016),	VX128B_MASK, VMX128,	PPCVLE,		{VD128, VB128}},
++{"vpermwi128",	VX (6, 528),	VX128P_MASK, VMX128,	PPCVLE,		{VD128, VB128, PERM128}},
++{"vpkd3d128",	VX (6,1552),	VX128Z_MASK, VMX128,	PPCVLE,		{VD128, VB128, TYPE128, MASK128, Z128}},
++{"vrlimi128",	VX (6,1808),	VX128Z_MASK, VMX128,	PPCVLE,		{VD128, VB128, UIMM4, Z128}},
++{"vcfpsxws128",	VX (6, 560),	VX128I_MASK, VMX128,	PPCVLE,		{VD128, VB128, UIMM}},
++{"vcfpuxws128",	VX (6, 624),	VX128I_MASK, VMX128,	PPCVLE,		{VD128, VB128, UIMM}},
++{"vcsxwfp128",	VX (6, 688),	VX128I_MASK, VMX128,	PPCVLE,		{VD128, VB128, UIMM}},
++{"vcuxwfp128",	VX (6, 752),	VX128I_MASK, VMX128,	PPCVLE,		{VD128, VB128, UIMM}},
++{"vrfim128",	VX (6, 816),	VX128I_MASK, VMX128,	PPCVLE,		{VD128, VB128}},
++{"vrfin128",	VX (6, 880),	VX128I_MASK, VMX128,	PPCVLE,		{VD128, VB128}},
++{"vrfip128",	VX (6, 944),	VX128I_MASK, VMX128,	PPCVLE,		{VD128, VB128}},
++{"vrfiz128",	VX (6,1008),	VX128I_MASK, VMX128,	PPCVLE,		{VD128, VB128}},
++{"vrefp128",	VX (6,1584),	VX128I_MASK, VMX128,	PPCVLE,		{VD128, VB128}},
++{"vrsqrtefp128", VX (6,1648),	VX128I_MASK, VMX128,	PPCVLE,		{VD128, VB128}},
++{"vexptefp128",	VX (6,1712),	VX128I_MASK, VMX128,	PPCVLE,		{VD128, VB128}},
++{"vlogefp128",	VX (6,1776),	VX128I_MASK, VMX128,	PPCVLE,		{VD128, VB128}},
++{"vspltw128",	VX (6,1840),	VX128I_MASK, VMX128,	PPCVLE,		{VD128, VB128, UIMM}},
++{"vupkd3d128",	VX (6,2032),	VX128I_MASK, VMX128,	PPCVLE,		{VD128, VB128, UIMM}},
++{"vspltisw128",	VX (6,1904),	VX128I_MASK, VMX128,	PPCVLE,		{VD128, SIMM}},
++
+ {"lxvp",	DQXP(6,0),	DQXP_MASK,   POWER10,	PPCVLE,		{XTP, DQ, RA0}},
+ {"stxvp",	DQXP(6,1),	DQXP_MASK,   POWER10,	PPCVLE,		{XSP, DQ, RA0}},
+ 
+--- a/gas/doc/c-ppc.texi
++++ b/gas/doc/c-ppc.texi
+@@ -129,6 +129,9 @@
+ @item -mvle
+ Generate code for Freescale PowerPC VLE instructions.
+ 
++@item -mvmx128
++Generate code for the Xbox 360's 128 vector registers and their instructions.
++
+ @item -mvsx
+ Generate code for processors with Vector-Scalar (VSX) instructions.
+ 
+--- a/gas/testsuite/gas/ppc/ppc.exp
++++ b/gas/testsuite/gas/ppc/ppc.exp
+@@ -44,6 +44,7 @@
+ run_dump_test "altivec_and_spe"
+ run_list_test "range" "-a32"
+ run_dump_test "cell"
++run_dump_test "vmx128"
+ 
+ if { [is_xcoff_format] } then {
+     run_dump_test "test1xcoff32"
+--- /dev/null
++++ b/gas/testsuite/gas/ppc/vmx128.d
+@@ -0,0 +1,256 @@
++#as: -mcell -mvmx128
++#objdump: -d -Mcell,vmx128
++#name: Xbox 360 VMX128 tests
++
++.*
++
++
++Disassembly of section \.text:
++
++0+00 <\.text>:
++\s*0:	(13 e0 f8 0f|0f f8 e0 13)\s+lvsl128\s+v127,0,r31
++\s*4:	(10 3f 08 07|07 08 3f 10)\s+lvsl128\s+v33,r31,r1
++\s*8:	(10 23 20 03|03 20 23 10)\s+lvsl128\s+v1,r3,r4
++\s*c:	(13 ff 07 de|de 07 ff 13)\s+vsldoi128\s+v127,v95,v64,15
++\s*10:	(10 20 f1 17|17 f1 20 10)\s+vsldoi128\s+v33,v0,v126,4
++\s*14:	(10 22 1a 30|30 1a 22 10)\s+vsldoi128\s+v1,v34,v3,8
++\s*18:	(13 e0 f8 4f|4f f8 e0 13)\s+lvsr128\s+v127,0,r31
++\s*1c:	(10 3f 08 47|47 08 3f 10)\s+lvsr128\s+v33,r31,r1
++\s*20:	(10 23 20 43|43 20 23 10)\s+lvsr128\s+v1,r3,r4
++\s*24:	(13 e0 f8 8f|8f f8 e0 13)\s+lvewx128\s+v127,0,r31
++\s*28:	(10 3f 08 87|87 08 3f 10)\s+lvewx128\s+v33,r31,r1
++\s*2c:	(10 23 20 83|83 20 23 10)\s+lvewx128\s+v1,r3,r4
++\s*30:	(13 e0 f8 cf|cf f8 e0 13)\s+lvx128\s+v127,0,r31
++\s*34:	(10 3f 08 c7|c7 08 3f 10)\s+lvx128\s+v33,r31,r1
++\s*38:	(10 23 20 c3|c3 20 23 10)\s+lvx128\s+v1,r3,r4
++\s*3c:	(13 e0 f9 8f|8f f9 e0 13)\s+stvewx128\s+v127,0,r31
++\s*40:	(10 3f 09 87|87 09 3f 10)\s+stvewx128\s+v33,r31,r1
++\s*44:	(10 23 21 83|83 21 23 10)\s+stvewx128\s+v1,r3,r4
++\s*48:	(13 e0 f9 cf|cf f9 e0 13)\s+stvx128\s+v127,0,r31
++\s*4c:	(10 3f 09 c7|c7 09 3f 10)\s+stvx128\s+v33,r31,r1
++\s*50:	(10 23 21 c3|c3 21 23 10)\s+stvx128\s+v1,r3,r4
++\s*54:	(13 e0 fa cf|cf fa e0 13)\s+lvxl128\s+v127,0,r31
++\s*58:	(10 3f 0a c7|c7 0a 3f 10)\s+lvxl128\s+v33,r31,r1
++\s*5c:	(10 23 22 c3|c3 22 23 10)\s+lvxl128\s+v1,r3,r4
++\s*60:	(13 e0 fb cf|cf fb e0 13)\s+stvxl128\s+v127,0,r31
++\s*64:	(10 3f 0b c7|c7 0b 3f 10)\s+stvxl128\s+v33,r31,r1
++\s*68:	(10 23 23 c3|c3 23 23 10)\s+stvxl128\s+v1,r3,r4
++\s*6c:	(13 e0 fc 0f|0f fc e0 13)\s+lvlx128\s+v127,0,r31
++\s*70:	(10 3f 0c 07|07 0c 3f 10)\s+lvlx128\s+v33,r31,r1
++\s*74:	(10 23 24 03|03 24 23 10)\s+lvlx128\s+v1,r3,r4
++\s*78:	(13 e0 fc 4f|4f fc e0 13)\s+lvrx128\s+v127,0,r31
++\s*7c:	(10 3f 0c 47|47 0c 3f 10)\s+lvrx128\s+v33,r31,r1
++\s*80:	(10 23 24 43|43 24 23 10)\s+lvrx128\s+v1,r3,r4
++\s*84:	(13 e0 fd 0f|0f fd e0 13)\s+stvlx128\s+v127,0,r31
++\s*88:	(10 3f 0d 07|07 0d 3f 10)\s+stvlx128\s+v33,r31,r1
++\s*8c:	(10 23 25 03|03 25 23 10)\s+stvlx128\s+v1,r3,r4
++\s*90:	(13 e0 fd 4f|4f fd e0 13)\s+stvrx128\s+v127,0,r31
++\s*94:	(10 3f 0d 47|47 0d 3f 10)\s+stvrx128\s+v33,r31,r1
++\s*98:	(10 23 25 43|43 25 23 10)\s+stvrx128\s+v1,r3,r4
++\s*9c:	(13 e0 fe 0f|0f fe e0 13)\s+lvlxl128\s+v127,0,r31
++\s*a0:	(10 3f 0e 07|07 0e 3f 10)\s+lvlxl128\s+v33,r31,r1
++\s*a4:	(10 23 26 03|03 26 23 10)\s+lvlxl128\s+v1,r3,r4
++\s*a8:	(13 e0 fe 4f|4f fe e0 13)\s+lvrxl128\s+v127,0,r31
++\s*ac:	(10 3f 0e 47|47 0e 3f 10)\s+lvrxl128\s+v33,r31,r1
++\s*b0:	(10 23 26 43|43 26 23 10)\s+lvrxl128\s+v1,r3,r4
++\s*b4:	(13 e0 ff 0f|0f ff e0 13)\s+stvlxl128\s+v127,0,r31
++\s*b8:	(10 3f 0f 07|07 0f 3f 10)\s+stvlxl128\s+v33,r31,r1
++\s*bc:	(10 23 27 03|03 27 23 10)\s+stvlxl128\s+v1,r3,r4
++\s*c0:	(13 e0 ff 4f|4f ff e0 13)\s+stvrxl128\s+v127,0,r31
++\s*c4:	(10 3f 0f 47|47 0f 3f 10)\s+stvrxl128\s+v33,r31,r1
++\s*c8:	(10 23 27 43|43 27 23 10)\s+stvrxl128\s+v1,r3,r4
++\s*cc:	(17 ff 05 ce|ce 05 ff 17)\s+vperm128\s+v127,v95,v64,v7
++\s*d0:	(14 20 f0 07|07 f0 20 14)\s+vperm128\s+v33,v0,v126,v0
++\s*d4:	(14 22 19 60|60 19 22 14)\s+vperm128\s+v1,v34,v3,v5
++\s*d8:	(17 ff 04 1e|1e 04 ff 17)\s+vaddfp128\s+v127,v95,v64
++\s*dc:	(14 20 f0 17|17 f0 20 14)\s+vaddfp128\s+v33,v0,v126
++\s*e0:	(14 22 18 30|30 18 22 14)\s+vaddfp128\s+v1,v34,v3
++\s*e4:	(17 ff 04 5e|5e 04 ff 17)\s+vsubfp128\s+v127,v95,v64
++\s*e8:	(14 20 f0 57|57 f0 20 14)\s+vsubfp128\s+v33,v0,v126
++\s*ec:	(14 22 18 70|70 18 22 14)\s+vsubfp128\s+v1,v34,v3
++\s*f0:	(17 ff 04 9e|9e 04 ff 17)\s+vmulfp128\s+v127,v95,v64
++\s*f4:	(14 20 f0 97|97 f0 20 14)\s+vmulfp128\s+v33,v0,v126
++\s*f8:	(14 22 18 b0|b0 18 22 14)\s+vmulfp128\s+v1,v34,v3
++\s*fc:	(17 ff 04 de|de 04 ff 17)\s+vmaddfp128\s+v127,v95,v64,v127
++\s*100:	(14 20 f0 d7|d7 f0 20 14)\s+vmaddfp128\s+v33,v0,v126,v33
++\s*104:	(14 22 18 f0|f0 18 22 14)\s+vmaddfp128\s+v1,v34,v3,v1
++\s*108:	(17 ff 05 1e|1e 05 ff 17)\s+vmaddcfp128\s+v127,v95,v127,v64
++\s*10c:	(14 20 f1 17|17 f1 20 14)\s+vmaddcfp128\s+v33,v0,v33,v126
++\s*110:	(14 22 19 30|30 19 22 14)\s+vmaddcfp128\s+v1,v34,v1,v3
++\s*114:	(17 ff 05 5e|5e 05 ff 17)\s+vnmsubfp128\s+v127,v95,v64,v127
++\s*118:	(14 20 f1 57|57 f1 20 14)\s+vnmsubfp128\s+v33,v0,v126,v33
++\s*11c:	(14 22 19 70|70 19 22 14)\s+vnmsubfp128\s+v1,v34,v3,v1
++\s*120:	(17 ff 05 9e|9e 05 ff 17)\s+vmsum3fp128\s+v127,v95,v64
++\s*124:	(14 20 f1 97|97 f1 20 14)\s+vmsum3fp128\s+v33,v0,v126
++\s*128:	(14 22 19 b0|b0 19 22 14)\s+vmsum3fp128\s+v1,v34,v3
++\s*12c:	(17 ff 05 de|de 05 ff 17)\s+vmsum4fp128\s+v127,v95,v64
++\s*130:	(14 20 f1 d7|d7 f1 20 14)\s+vmsum4fp128\s+v33,v0,v126
++\s*134:	(14 22 19 f0|f0 19 22 14)\s+vmsum4fp128\s+v1,v34,v3
++\s*138:	(17 ff 06 0e|0e 06 ff 17)\s+vpkshss128\s+v127,v95,v64
++\s*13c:	(14 20 f2 07|07 f2 20 14)\s+vpkshss128\s+v33,v0,v126
++\s*140:	(14 22 1a 20|20 1a 22 14)\s+vpkshss128\s+v1,v34,v3
++\s*144:	(17 ff 06 1e|1e 06 ff 17)\s+vand128\s+v127,v95,v64
++\s*148:	(14 20 f2 17|17 f2 20 14)\s+vand128\s+v33,v0,v126
++\s*14c:	(14 22 1a 30|30 1a 22 14)\s+vand128\s+v1,v34,v3
++\s*150:	(17 ff 06 4e|4e 06 ff 17)\s+vpkshus128\s+v127,v95,v64
++\s*154:	(14 20 f2 47|47 f2 20 14)\s+vpkshus128\s+v33,v0,v126
++\s*158:	(14 22 1a 60|60 1a 22 14)\s+vpkshus128\s+v1,v34,v3
++\s*15c:	(17 ff 06 5e|5e 06 ff 17)\s+vandc128\s+v127,v95,v64
++\s*160:	(14 20 f2 57|57 f2 20 14)\s+vandc128\s+v33,v0,v126
++\s*164:	(14 22 1a 70|70 1a 22 14)\s+vandc128\s+v1,v34,v3
++\s*168:	(17 ff 06 8e|8e 06 ff 17)\s+vpkswss128\s+v127,v95,v64
++\s*16c:	(14 20 f2 87|87 f2 20 14)\s+vpkswss128\s+v33,v0,v126
++\s*170:	(14 22 1a a0|a0 1a 22 14)\s+vpkswss128\s+v1,v34,v3
++\s*174:	(17 ff 06 9e|9e 06 ff 17)\s+vnor128\s+v127,v95,v64
++\s*178:	(14 20 f2 97|97 f2 20 14)\s+vnor128\s+v33,v0,v126
++\s*17c:	(14 22 1a b0|b0 1a 22 14)\s+vnor128\s+v1,v34,v3
++\s*180:	(17 ff 06 ce|ce 06 ff 17)\s+vpkswus128\s+v127,v95,v64
++\s*184:	(14 20 f2 c7|c7 f2 20 14)\s+vpkswus128\s+v33,v0,v126
++\s*188:	(14 22 1a e0|e0 1a 22 14)\s+vpkswus128\s+v1,v34,v3
++\s*18c:	(17 ff 06 de|de 06 ff 17)\s+vor128\s+v127,v95,v64
++\s*190:	(14 20 f2 d7|d7 f2 20 14)\s+vor128\s+v33,v0,v126
++\s*194:	(14 22 1a f0|f0 1a 22 14)\s+vor128\s+v1,v34,v3
++\s*198:	(17 ff 07 0e|0e 07 ff 17)\s+vpkuhum128\s+v127,v95,v64
++\s*19c:	(14 20 f3 07|07 f3 20 14)\s+vpkuhum128\s+v33,v0,v126
++\s*1a0:	(14 22 1b 20|20 1b 22 14)\s+vpkuhum128\s+v1,v34,v3
++\s*1a4:	(17 ff 07 1e|1e 07 ff 17)\s+vxor128\s+v127,v95,v64
++\s*1a8:	(14 20 f3 17|17 f3 20 14)\s+vxor128\s+v33,v0,v126
++\s*1ac:	(14 22 1b 30|30 1b 22 14)\s+vxor128\s+v1,v34,v3
++\s*1b0:	(17 ff 07 4e|4e 07 ff 17)\s+vpkuhus128\s+v127,v95,v64
++\s*1b4:	(14 20 f3 47|47 f3 20 14)\s+vpkuhus128\s+v33,v0,v126
++\s*1b8:	(14 22 1b 60|60 1b 22 14)\s+vpkuhus128\s+v1,v34,v3
++\s*1bc:	(17 ff 07 5e|5e 07 ff 17)\s+vsel128\s+v127,v95,v64,v127
++\s*1c0:	(14 20 f3 57|57 f3 20 14)\s+vsel128\s+v33,v0,v126,v33
++\s*1c4:	(14 22 1b 70|70 1b 22 14)\s+vsel128\s+v1,v34,v3,v1
++\s*1c8:	(17 ff 07 8e|8e 07 ff 17)\s+vpkuwum128\s+v127,v95,v64
++\s*1cc:	(14 20 f3 87|87 f3 20 14)\s+vpkuwum128\s+v33,v0,v126
++\s*1d0:	(14 22 1b a0|a0 1b 22 14)\s+vpkuwum128\s+v1,v34,v3
++\s*1d4:	(17 ff 07 9e|9e 07 ff 17)\s+vslo128\s+v127,v95,v64
++\s*1d8:	(14 20 f3 97|97 f3 20 14)\s+vslo128\s+v33,v0,v126
++\s*1dc:	(14 22 1b b0|b0 1b 22 14)\s+vslo128\s+v1,v34,v3
++\s*1e0:	(17 ff 07 ce|ce 07 ff 17)\s+vpkuwus128\s+v127,v95,v64
++\s*1e4:	(14 20 f3 c7|c7 f3 20 14)\s+vpkuwus128\s+v33,v0,v126
++\s*1e8:	(14 22 1b e0|e0 1b 22 14)\s+vpkuwus128\s+v1,v34,v3
++\s*1ec:	(17 ff 07 de|de 07 ff 17)\s+vsro128\s+v127,v95,v64
++\s*1f0:	(14 20 f3 d7|d7 f3 20 14)\s+vsro128\s+v33,v0,v126
++\s*1f4:	(14 22 1b f0|f0 1b 22 14)\s+vsro128\s+v1,v34,v3
++\s*1f8:	(1b ff 04 0e|0e 04 ff 1b)\s+vcmpeqfp128\s+v127,v95,v64
++\s*1fc:	(1b ff 04 4e|4e 04 ff 1b)\s+vcmpeqfp128\.\s+v127,v95,v64
++\s*200:	(18 20 f0 07|07 f0 20 18)\s+vcmpeqfp128\s+v33,v0,v126
++\s*204:	(18 20 f0 47|47 f0 20 18)\s+vcmpeqfp128\.\s+v33,v0,v126
++\s*208:	(18 22 18 20|20 18 22 18)\s+vcmpeqfp128\s+v1,v34,v3
++\s*20c:	(18 22 18 60|60 18 22 18)\s+vcmpeqfp128\.\s+v1,v34,v3
++\s*210:	(1b ff 04 5e|5e 04 ff 1b)\s+vrlw128\s+v127,v95,v64
++\s*214:	(18 20 f0 57|57 f0 20 18)\s+vrlw128\s+v33,v0,v126
++\s*218:	(18 22 18 70|70 18 22 18)\s+vrlw128\s+v1,v34,v3
++\s*21c:	(1b ff 04 8e|8e 04 ff 1b)\s+vcmpgefp128\s+v127,v95,v64
++\s*220:	(1b ff 04 ce|ce 04 ff 1b)\s+vcmpgefp128\.\s+v127,v95,v64
++\s*224:	(18 20 f0 87|87 f0 20 18)\s+vcmpgefp128\s+v33,v0,v126
++\s*228:	(18 20 f0 c7|c7 f0 20 18)\s+vcmpgefp128\.\s+v33,v0,v126
++\s*22c:	(18 22 18 a0|a0 18 22 18)\s+vcmpgefp128\s+v1,v34,v3
++\s*230:	(18 22 18 e0|e0 18 22 18)\s+vcmpgefp128\.\s+v1,v34,v3
++\s*234:	(1b ff 04 de|de 04 ff 1b)\s+vslw128\s+v127,v95,v64
++\s*238:	(18 20 f0 d7|d7 f0 20 18)\s+vslw128\s+v33,v0,v126
++\s*23c:	(18 22 18 f0|f0 18 22 18)\s+vslw128\s+v1,v34,v3
++\s*240:	(1b ff 05 0e|0e 05 ff 1b)\s+vcmpgtfp128\s+v127,v95,v64
++\s*244:	(1b ff 05 4e|4e 05 ff 1b)\s+vcmpgtfp128\.\s+v127,v95,v64
++\s*248:	(18 20 f1 07|07 f1 20 18)\s+vcmpgtfp128\s+v33,v0,v126
++\s*24c:	(18 20 f1 47|47 f1 20 18)\s+vcmpgtfp128\.\s+v33,v0,v126
++\s*250:	(18 22 19 20|20 19 22 18)\s+vcmpgtfp128\s+v1,v34,v3
++\s*254:	(18 22 19 60|60 19 22 18)\s+vcmpgtfp128\.\s+v1,v34,v3
++\s*258:	(1b ff 05 5e|5e 05 ff 1b)\s+vsraw128\s+v127,v95,v64
++\s*25c:	(18 20 f1 57|57 f1 20 18)\s+vsraw128\s+v33,v0,v126
++\s*260:	(18 22 19 70|70 19 22 18)\s+vsraw128\s+v1,v34,v3
++\s*264:	(1b ff 05 8e|8e 05 ff 1b)\s+vcmpbfp128\s+v127,v95,v64
++\s*268:	(1b ff 05 ce|ce 05 ff 1b)\s+vcmpbfp128\.\s+v127,v95,v64
++\s*26c:	(18 20 f1 87|87 f1 20 18)\s+vcmpbfp128\s+v33,v0,v126
++\s*270:	(18 20 f1 c7|c7 f1 20 18)\s+vcmpbfp128\.\s+v33,v0,v126
++\s*274:	(18 22 19 a0|a0 19 22 18)\s+vcmpbfp128\s+v1,v34,v3
++\s*278:	(18 22 19 e0|e0 19 22 18)\s+vcmpbfp128\.\s+v1,v34,v3
++\s*27c:	(1b ff 05 de|de 05 ff 1b)\s+vsrw128\s+v127,v95,v64
++\s*280:	(18 20 f1 d7|d7 f1 20 18)\s+vsrw128\s+v33,v0,v126
++\s*284:	(18 22 19 f0|f0 19 22 18)\s+vsrw128\s+v1,v34,v3
++\s*288:	(1b ff 06 0e|0e 06 ff 1b)\s+vcmpequw128\s+v127,v95,v64
++\s*28c:	(1b ff 06 4e|4e 06 ff 1b)\s+vcmpequw128\.\s+v127,v95,v64
++\s*290:	(18 20 f2 07|07 f2 20 18)\s+vcmpequw128\s+v33,v0,v126
++\s*294:	(18 20 f2 47|47 f2 20 18)\s+vcmpequw128\.\s+v33,v0,v126
++\s*298:	(18 22 1a 20|20 1a 22 18)\s+vcmpequw128\s+v1,v34,v3
++\s*29c:	(18 22 1a 60|60 1a 22 18)\s+vcmpequw128\.\s+v1,v34,v3
++\s*2a0:	(1b fb 02 1e|1e 02 fb 1b)\s+vpermwi128\s+v127,v64,27
++\s*2a4:	(18 24 f3 d7|d7 f3 24 18)\s+vpermwi128\s+v33,v126,228
++\s*2a8:	(18 33 1b 10|10 1b 33 18)\s+vpermwi128\s+v1,v3,147
++\s*2ac:	(1b ff 02 3e|3e 02 ff 1b)\s+vcfpsxws128\s+v127,v64,31
++\s*2b0:	(18 21 f2 37|37 f2 21 18)\s+vcfpsxws128\s+v33,v126,1
++\s*2b4:	(18 30 1a 30|30 1a 30 18)\s+vcfpsxws128\s+v1,v3,16
++\s*2b8:	(1b ff 02 7e|7e 02 ff 1b)\s+vcfpuxws128\s+v127,v64,31
++\s*2bc:	(18 21 f2 77|77 f2 21 18)\s+vcfpuxws128\s+v33,v126,1
++\s*2c0:	(18 30 1a 70|70 1a 30 18)\s+vcfpuxws128\s+v1,v3,16
++\s*2c4:	(1b ff 06 8e|8e 06 ff 1b)\s+vmaxfp128\s+v127,v95,v64
++\s*2c8:	(18 20 f2 87|87 f2 20 18)\s+vmaxfp128\s+v33,v0,v126
++\s*2cc:	(18 22 1a a0|a0 1a 22 18)\s+vmaxfp128\s+v1,v34,v3
++\s*2d0:	(1b ff 02 be|be 02 ff 1b)\s+vcsxwfp128\s+v127,v64,31
++\s*2d4:	(18 21 f2 b7|b7 f2 21 18)\s+vcsxwfp128\s+v33,v126,1
++\s*2d8:	(18 30 1a b0|b0 1a 30 18)\s+vcsxwfp128\s+v1,v3,16
++\s*2dc:	(1b ff 06 ce|ce 06 ff 1b)\s+vminfp128\s+v127,v95,v64
++\s*2e0:	(18 20 f2 c7|c7 f2 20 18)\s+vminfp128\s+v33,v0,v126
++\s*2e4:	(18 22 1a e0|e0 1a 22 18)\s+vminfp128\s+v1,v34,v3
++\s*2e8:	(1b ff 02 fe|fe 02 ff 1b)\s+vcuxwfp128\s+v127,v64,31
++\s*2ec:	(18 21 f2 f7|f7 f2 21 18)\s+vcuxwfp128\s+v33,v126,1
++\s*2f0:	(18 30 1a f0|f0 1a 30 18)\s+vcuxwfp128\s+v1,v3,16
++\s*2f4:	(1b ff 07 0e|0e 07 ff 1b)\s+vmrghw128\s+v127,v95,v64
++\s*2f8:	(18 20 f3 07|07 f3 20 18)\s+vmrghw128\s+v33,v0,v126
++\s*2fc:	(18 22 1b 20|20 1b 22 18)\s+vmrghw128\s+v1,v34,v3
++\s*300:	(1b e0 03 3e|3e 03 e0 1b)\s+vrfim128\s+v127,v64
++\s*304:	(18 20 f3 37|37 f3 20 18)\s+vrfim128\s+v33,v126
++\s*308:	(18 20 1b 30|30 1b 20 18)\s+vrfim128\s+v1,v3
++\s*30c:	(1b ff 07 4e|4e 07 ff 1b)\s+vmrglw128\s+v127,v95,v64
++\s*310:	(18 20 f3 47|47 f3 20 18)\s+vmrglw128\s+v33,v0,v126
++\s*314:	(18 22 1b 60|60 1b 22 18)\s+vmrglw128\s+v1,v34,v3
++\s*318:	(1b e0 03 7e|7e 03 e0 1b)\s+vrfin128\s+v127,v64
++\s*31c:	(18 20 f3 77|77 f3 20 18)\s+vrfin128\s+v33,v126
++\s*320:	(18 20 1b 70|70 1b 20 18)\s+vrfin128\s+v1,v3
++\s*324:	(1b e0 03 8e|8e 03 e0 1b)\s+vupkhsb128\s+v127,v64
++\s*328:	(1b e0 07 ae|ae 07 e0 1b)\s+vupkhsh128\s+v127,v64
++\s*32c:	(18 20 f3 87|87 f3 20 18)\s+vupkhsb128\s+v33,v126
++\s*330:	(18 20 f7 a7|a7 f7 20 18)\s+vupkhsh128\s+v33,v126
++\s*334:	(18 20 1b 80|80 1b 20 18)\s+vupkhsb128\s+v1,v3
++\s*338:	(18 20 1f a0|a0 1f 20 18)\s+vupkhsh128\s+v1,v3
++\s*33c:	(1b e0 03 be|be 03 e0 1b)\s+vrfip128\s+v127,v64
++\s*340:	(18 20 f3 b7|b7 f3 20 18)\s+vrfip128\s+v33,v126
++\s*344:	(18 20 1b b0|b0 1b 20 18)\s+vrfip128\s+v1,v3
++\s*348:	(1b e0 03 ce|ce 03 e0 1b)\s+vupklsb128\s+v127,v64
++\s*34c:	(1b e0 07 ee|ee 07 e0 1b)\s+vupklsh128\s+v127,v64
++\s*350:	(18 20 f3 c7|c7 f3 20 18)\s+vupklsb128\s+v33,v126
++\s*354:	(18 20 f7 e7|e7 f7 20 18)\s+vupklsh128\s+v33,v126
++\s*358:	(18 20 1b c0|c0 1b 20 18)\s+vupklsb128\s+v1,v3
++\s*35c:	(18 20 1f e0|e0 1f 20 18)\s+vupklsh128\s+v1,v3
++\s*360:	(1b e0 03 fe|fe 03 e0 1b)\s+vrfiz128\s+v127,v64
++\s*364:	(18 20 f3 f7|f7 f3 20 18)\s+vrfiz128\s+v33,v126
++\s*368:	(18 20 1b f0|f0 1b 20 18)\s+vrfiz128\s+v1,v3
++\s*36c:	(1b ef 06 de|de 06 ef 1b)\s+vpkd3d128\s+v127,v64,3,3,3
++\s*370:	(18 21 f6 97|97 f6 21 18)\s+vpkd3d128\s+v33,v126,0,1,2
++\s*374:	(18 36 1e 50|50 1e 36 18)\s+vpkd3d128\s+v1,v3,5,2,1
++\s*378:	(1b e0 06 3e|3e 06 e0 1b)\s+vrefp128\s+v127,v64
++\s*37c:	(18 20 f6 37|37 f6 20 18)\s+vrefp128\s+v33,v126
++\s*380:	(18 20 1e 30|30 1e 20 18)\s+vrefp128\s+v1,v3
++\s*384:	(1b e0 06 7e|7e 06 e0 1b)\s+vrsqrtefp128\s+v127,v64
++\s*388:	(18 20 f6 77|77 f6 20 18)\s+vrsqrtefp128\s+v33,v126
++\s*38c:	(18 20 1e 70|70 1e 20 18)\s+vrsqrtefp128\s+v1,v3
++\s*390:	(1b e0 06 be|be 06 e0 1b)\s+vexptefp128\s+v127,v64
++\s*394:	(18 20 f6 b7|b7 f6 20 18)\s+vexptefp128\s+v33,v126
++\s*398:	(18 20 1e b0|b0 1e 20 18)\s+vexptefp128\s+v1,v3
++\s*39c:	(1b e0 06 fe|fe 06 e0 1b)\s+vlogefp128\s+v127,v64
++\s*3a0:	(18 20 f6 f7|f7 f6 20 18)\s+vlogefp128\s+v33,v126
++\s*3a4:	(18 20 1e f0|f0 1e 20 18)\s+vlogefp128\s+v1,v3
++\s*3a8:	(1b ef 07 de|de 07 ef 1b)\s+vrlimi128\s+v127,v64,15,3
++\s*3ac:	(18 21 f7 97|97 f7 21 18)\s+vrlimi128\s+v33,v126,1,2
++\s*3b0:	(18 26 1f 50|50 1f 26 18)\s+vrlimi128\s+v1,v3,6,1
++\s*3b4:	(1b ff 07 3e|3e 07 ff 1b)\s+vspltw128\s+v127,v64,31
++\s*3b8:	(18 21 f7 37|37 f7 21 18)\s+vspltw128\s+v33,v126,1
++\s*3bc:	(18 30 1f 30|30 1f 30 18)\s+vspltw128\s+v1,v3,16
++\s*3c0:	(1b f0 07 7c|7c 07 f0 1b)\s+vspltisw128\s+v127,-16
++\s*3c4:	(18 2f 07 74|74 07 2f 18)\s+vspltisw128\s+v33,15
++\s*3c8:	(18 3f 07 70|70 07 3f 18)\s+vspltisw128\s+v1,-1
++\s*3cc:	(1b ff 07 fe|fe 07 ff 1b)\s+vupkd3d128\s+v127,v64,31
++\s*3d0:	(18 21 f7 f7|f7 f7 21 18)\s+vupkd3d128\s+v33,v126,1
++\s*3d4:	(18 30 1f f0|f0 1f 30 18)\s+vupkd3d128\s+v1,v3,16
+--- /dev/null
++++ b/gas/testsuite/gas/ppc/vmx128.s
+@@ -0,0 +1,247 @@
++	.text
++	lvsl128	%v127,0,%r31
++	lvsl128	%v33,%r31,%r1
++	lvsl128	%v1,%r3,%r4
++	vsldoi128	%v127,%v95,%v64,15
++	vsldoi128	%v33,%v0,%v126,4
++	vsldoi128	%v1,%v34,%v3,8
++	lvsr128	%v127,0,%r31
++	lvsr128	%v33,%r31,%r1
++	lvsr128	%v1,%r3,%r4
++	lvewx128	%v127,0,%r31
++	lvewx128	%v33,%r31,%r1
++	lvewx128	%v1,%r3,%r4
++	lvx128	%v127,0,%r31
++	lvx128	%v33,%r31,%r1
++	lvx128	%v1,%r3,%r4
++	stvewx128	%v127,0,%r31
++	stvewx128	%v33,%r31,%r1
++	stvewx128	%v1,%r3,%r4
++	stvx128	%v127,0,%r31
++	stvx128	%v33,%r31,%r1
++	stvx128	%v1,%r3,%r4
++	lvxl128	%v127,0,%r31
++	lvxl128	%v33,%r31,%r1
++	lvxl128	%v1,%r3,%r4
++	stvxl128	%v127,0,%r31
++	stvxl128	%v33,%r31,%r1
++	stvxl128	%v1,%r3,%r4
++	lvlx128	%v127,0,%r31
++	lvlx128	%v33,%r31,%r1
++	lvlx128	%v1,%r3,%r4
++	lvrx128	%v127,0,%r31
++	lvrx128	%v33,%r31,%r1
++	lvrx128	%v1,%r3,%r4
++	stvlx128	%v127,0,%r31
++	stvlx128	%v33,%r31,%r1
++	stvlx128	%v1,%r3,%r4
++	stvrx128	%v127,0,%r31
++	stvrx128	%v33,%r31,%r1
++	stvrx128	%v1,%r3,%r4
++	lvlxl128	%v127,0,%r31
++	lvlxl128	%v33,%r31,%r1
++	lvlxl128	%v1,%r3,%r4
++	lvrxl128	%v127,0,%r31
++	lvrxl128	%v33,%r31,%r1
++	lvrxl128	%v1,%r3,%r4
++	stvlxl128	%v127,0,%r31
++	stvlxl128	%v33,%r31,%r1
++	stvlxl128	%v1,%r3,%r4
++	stvrxl128	%v127,0,%r31
++	stvrxl128	%v33,%r31,%r1
++	stvrxl128	%v1,%r3,%r4
++	vperm128	%v127,%v95,%v64,%v7
++	vperm128	%v33,%v0,%v126,%v0
++	vperm128	%v1,%v34,%v3,%v5
++	vaddfp128	%v127,%v95,%v64
++	vaddfp128	%v33,%v0,%v126
++	vaddfp128	%v1,%v34,%v3
++	vsubfp128	%v127,%v95,%v64
++	vsubfp128	%v33,%v0,%v126
++	vsubfp128	%v1,%v34,%v3
++	vmulfp128	%v127,%v95,%v64
++	vmulfp128	%v33,%v0,%v126
++	vmulfp128	%v1,%v34,%v3
++	vmaddfp128	%v127,%v95,%v64,%v127
++	vmaddfp128	%v33,%v0,%v126,%v33
++	vmaddfp128	%v1,%v34,%v3,%v1
++	vmaddcfp128	%v127,%v95,%v127,%v64
++	vmaddcfp128	%v33,%v0,%v33,%v126
++	vmaddcfp128	%v1,%v34,%v1,%v3
++	vnmsubfp128	%v127,%v95,%v64,%v127
++	vnmsubfp128	%v33,%v0,%v126,%v33
++	vnmsubfp128	%v1,%v34,%v3,%v1
++	vmsum3fp128	%v127,%v95,%v64
++	vmsum3fp128	%v33,%v0,%v126
++	vmsum3fp128	%v1,%v34,%v3
++	vmsum4fp128	%v127,%v95,%v64
++	vmsum4fp128	%v33,%v0,%v126
++	vmsum4fp128	%v1,%v34,%v3
++	vpkshss128	%v127,%v95,%v64
++	vpkshss128	%v33,%v0,%v126
++	vpkshss128	%v1,%v34,%v3
++	vand128	%v127,%v95,%v64
++	vand128	%v33,%v0,%v126
++	vand128	%v1,%v34,%v3
++	vpkshus128	%v127,%v95,%v64
++	vpkshus128	%v33,%v0,%v126
++	vpkshus128	%v1,%v34,%v3
++	vandc128	%v127,%v95,%v64
++	vandc128	%v33,%v0,%v126
++	vandc128	%v1,%v34,%v3
++	vpkswss128	%v127,%v95,%v64
++	vpkswss128	%v33,%v0,%v126
++	vpkswss128	%v1,%v34,%v3
++	vnor128	%v127,%v95,%v64
++	vnor128	%v33,%v0,%v126
++	vnor128	%v1,%v34,%v3
++	vpkswus128	%v127,%v95,%v64
++	vpkswus128	%v33,%v0,%v126
++	vpkswus128	%v1,%v34,%v3
++	vor128	%v127,%v95,%v64
++	vor128	%v33,%v0,%v126
++	vor128	%v1,%v34,%v3
++	vpkuhum128	%v127,%v95,%v64
++	vpkuhum128	%v33,%v0,%v126
++	vpkuhum128	%v1,%v34,%v3
++	vxor128	%v127,%v95,%v64
++	vxor128	%v33,%v0,%v126
++	vxor128	%v1,%v34,%v3
++	vpkuhus128	%v127,%v95,%v64
++	vpkuhus128	%v33,%v0,%v126
++	vpkuhus128	%v1,%v34,%v3
++	vsel128	%v127,%v95,%v64,%v127
++	vsel128	%v33,%v0,%v126,%v33
++	vsel128	%v1,%v34,%v3,%v1
++	vpkuwum128	%v127,%v95,%v64
++	vpkuwum128	%v33,%v0,%v126
++	vpkuwum128	%v1,%v34,%v3
++	vslo128	%v127,%v95,%v64
++	vslo128	%v33,%v0,%v126
++	vslo128	%v1,%v34,%v3
++	vpkuwus128	%v127,%v95,%v64
++	vpkuwus128	%v33,%v0,%v126
++	vpkuwus128	%v1,%v34,%v3
++	vsro128	%v127,%v95,%v64
++	vsro128	%v33,%v0,%v126
++	vsro128	%v1,%v34,%v3
++	vcmpeqfp128	%v127,%v95,%v64
++	vcmpeqfp128.	%v127,%v95,%v64
++	vcmpeqfp128	%v33,%v0,%v126
++	vcmpeqfp128.	%v33,%v0,%v126
++	vcmpeqfp128	%v1,%v34,%v3
++	vcmpeqfp128.	%v1,%v34,%v3
++	vrlw128	%v127,%v95,%v64
++	vrlw128	%v33,%v0,%v126
++	vrlw128	%v1,%v34,%v3
++	vcmpgefp128	%v127,%v95,%v64
++	vcmpgefp128.	%v127,%v95,%v64
++	vcmpgefp128	%v33,%v0,%v126
++	vcmpgefp128.	%v33,%v0,%v126
++	vcmpgefp128	%v1,%v34,%v3
++	vcmpgefp128.	%v1,%v34,%v3
++	vslw128	%v127,%v95,%v64
++	vslw128	%v33,%v0,%v126
++	vslw128	%v1,%v34,%v3
++	vcmpgtfp128	%v127,%v95,%v64
++	vcmpgtfp128.	%v127,%v95,%v64
++	vcmpgtfp128	%v33,%v0,%v126
++	vcmpgtfp128.	%v33,%v0,%v126
++	vcmpgtfp128	%v1,%v34,%v3
++	vcmpgtfp128.	%v1,%v34,%v3
++	vsraw128	%v127,%v95,%v64
++	vsraw128	%v33,%v0,%v126
++	vsraw128	%v1,%v34,%v3
++	vcmpbfp128	%v127,%v95,%v64
++	vcmpbfp128.	%v127,%v95,%v64
++	vcmpbfp128	%v33,%v0,%v126
++	vcmpbfp128.	%v33,%v0,%v126
++	vcmpbfp128	%v1,%v34,%v3
++	vcmpbfp128.	%v1,%v34,%v3
++	vsrw128	%v127,%v95,%v64
++	vsrw128	%v33,%v0,%v126
++	vsrw128	%v1,%v34,%v3
++	vcmpequw128	%v127,%v95,%v64
++	vcmpequw128.	%v127,%v95,%v64
++	vcmpequw128	%v33,%v0,%v126
++	vcmpequw128.	%v33,%v0,%v126
++	vcmpequw128	%v1,%v34,%v3
++	vcmpequw128.	%v1,%v34,%v3
++	vpermwi128	%v127,%v64,27
++	vpermwi128	%v33,%v126,228
++	vpermwi128	%v1,%v3,147
++	vcfpsxws128	%v127,%v64,31
++	vcfpsxws128	%v33,%v126,1
++	vcfpsxws128	%v1,%v3,16
++	vcfpuxws128	%v127,%v64,31
++	vcfpuxws128	%v33,%v126,1
++	vcfpuxws128	%v1,%v3,16
++	vmaxfp128	%v127,%v95,%v64
++	vmaxfp128	%v33,%v0,%v126
++	vmaxfp128	%v1,%v34,%v3
++	vcsxwfp128	%v127,%v64,31
++	vcsxwfp128	%v33,%v126,1
++	vcsxwfp128	%v1,%v3,16
++	vminfp128	%v127,%v95,%v64
++	vminfp128	%v33,%v0,%v126
++	vminfp128	%v1,%v34,%v3
++	vcuxwfp128	%v127,%v64,31
++	vcuxwfp128	%v33,%v126,1
++	vcuxwfp128	%v1,%v3,16
++	vmrghw128	%v127,%v95,%v64
++	vmrghw128	%v33,%v0,%v126
++	vmrghw128	%v1,%v34,%v3
++	vrfim128	%v127,%v64
++	vrfim128	%v33,%v126
++	vrfim128	%v1,%v3
++	vmrglw128	%v127,%v95,%v64
++	vmrglw128	%v33,%v0,%v126
++	vmrglw128	%v1,%v34,%v3
++	vrfin128	%v127,%v64
++	vrfin128	%v33,%v126
++	vrfin128	%v1,%v3
++	vupkhsb128	%v127,%v64
++	vupkhsh128	%v127,%v64
++	vupkhsb128	%v33,%v126
++	vupkhsh128	%v33,%v126
++	vupkhsb128	%v1,%v3
++	vupkhsh128	%v1,%v3
++	vrfip128	%v127,%v64
++	vrfip128	%v33,%v126
++	vrfip128	%v1,%v3
++	vupklsb128	%v127,%v64
++	vupklsh128	%v127,%v64
++	vupklsb128	%v33,%v126
++	vupklsh128	%v33,%v126
++	vupklsb128	%v1,%v3
++	vupklsh128	%v1,%v3
++	vrfiz128	%v127,%v64
++	vrfiz128	%v33,%v126
++	vrfiz128	%v1,%v3
++	vpkd3d128	%v127,%v64,3,3,3
++	vpkd3d128	%v33,%v126,0,1,2
++	vpkd3d128	%v1,%v3,5,2,1
++	vrefp128	%v127,%v64
++	vrefp128	%v33,%v126
++	vrefp128	%v1,%v3
++	vrsqrtefp128	%v127,%v64
++	vrsqrtefp128	%v33,%v126
++	vrsqrtefp128	%v1,%v3
++	vexptefp128	%v127,%v64
++	vexptefp128	%v33,%v126
++	vexptefp128	%v1,%v3
++	vlogefp128	%v127,%v64
++	vlogefp128	%v33,%v126
++	vlogefp128	%v1,%v3
++	vrlimi128	%v127,%v64,15,3
++	vrlimi128	%v33,%v126,1,2
++	vrlimi128	%v1,%v3,6,1
++	vspltw128	%v127,%v64,31
++	vspltw128	%v33,%v126,1
++	vspltw128	%v1,%v3,16
++	vspltisw128	%v127,-16
++	vspltisw128	%v33,15
++	vspltisw128	%v1,-1
++	vupkd3d128	%v127,%v64,31
++	vupkd3d128	%v33,%v126,1
++	vupkd3d128	%v1,%v3,16
