@@ -258,6 +258,24 @@ until Back. Back ends it, and the console goes back to the dashboard. Leaving th
 too, but before it writes its last lines; and a title that ends by itself while the Guide is open hangs (TODO.md, "The
 Guide, beyond milestone 37").
 
+### On a devkit
+
+A devkit with XBDM runs xsdk's titles too, once XexTool has re-packed the `.xex` as a devkit one (docs/HARDWARE.md,
+"XEX loading"). XBDM's `sendfile` copies it over and `magicboot` starts it.
+
+**The devkit's kernel stops a title where a retail one goes on.** On a call it checks more strictly, it raises a RIP
+and stops the title's thread, for a debugger to look at. The title then seems to hang. Nothing on screen says so, and
+the log just ends. The retail kernel returns an error for the same call, which the title may be checking on purpose:
+
+- **`xsdk_test` hits one every run:** its semaphore check waits on a handle it has just closed and expects
+  `STATUS_INVALID_HANDLE` (`tests/test_semaphore.c`).
+- **How to see it:** XBDM's `notify` connection reports `rip stop thread=<id> string=Invalid handle specified`. The
+  console's debug output shows the same line.
+- **How to resume it:** send `continue thread=<id>`, then `go`, on another XBDM connection. A script can do this for
+  every RIP of a run.
+- **First thing to check:** if a title stops on a devkit, look for a RIP before anything else. A full `xsdk_test`
+  takes about three and a half minutes when nothing stops it.
+
 ## 7. Reading the log
 
 Each title writes its log beside its `.xex`, named after it: `hello.xex` writes `hello.log` (docs/HARDWARE.md, "Each

@@ -12,6 +12,7 @@ enum {
 	UNKNOWN_0081 = 0x0081,
 	UNKNOWN_0082 = 0x0082,
 	// Named by Xenia (xenia:src/xenia/gpu/graphics_system.cc:211).
+	CP_RB_RPTR = 0x01C4,
 	CP_RB_WPTR = 0x01C5,
 	// The performance counters' control, and the counter that keeps the GPU's clock
 	// (xenia:src/xenia/gpu/register_table.inc:45-52; docs/HARDWARE.md, "A clock the GPU and the CPU both read").
@@ -321,6 +322,9 @@ bool xsdk_display_plan(uint32_t width, uint32_t height, uint32_t pitch, DisplayS
 bool xsdk_display_output(uint32_t *width, uint32_t *height);
 // Whether the 720p mode's frames are to be letterboxed: the screen is 4:3, or the title forced it.
 bool xsdk_display_letterboxed(void);
+// Tells XAM the title's front buffer is width by height (VdCallGraphicsNotificationRoutines' event 1), which it draws
+// the frame under its own UI by (docs/HARDWARE.md, "The Guide shows through VdSwap").
+void xsdk_display_describe(uint32_t width, uint32_t height);
 // As xsdk_display_show, a surface of a planned size.
 NTSTATUS xsdk_display_show_sized(uint32_t address, const DisplaySize *size);
 // As xsdk_display_flip, to a surface of a planned size: the scaler and the surface's size change first when they
@@ -340,8 +344,16 @@ typedef struct {
 // frame into a surface of XAM's, and the set-up is queued again after them; true, with that surface, while it's to show
 // instead of the front buffer (docs/HARDWARE.md, "The Guide shows through VdSwap").
 bool xsdk_gpu_swap(volatile const uint32_t *front_buffer, uint32_t width, uint32_t height, GpuSurface *shown);
+// While a splash's frames may run, xsdk_gpu_release lets the splash's thread swap them; off, the GPU is the title's.
+void xsdk_gpu_share(bool on);
+// For the splash's thread: xsdk_gpu_swap of its front buffer and a fence after it, if the title has released the GPU;
+// false, swapping nothing, if it hasn't. shown gets XAM's surface while that's to show instead (width 0 otherwise).
+bool xsdk_gpu_shared_swap(
+	volatile const uint32_t *front_buffer, uint32_t width, uint32_t height, GpuSurface *shown, uint32_t *fence);
 // For xsdk_present_open: whether the splash's display can be taken over, leaving the logo up, and its size.
 bool xsdk_splash_hand_over(uint32_t *width, uint32_t *height);
+// Waits for a handed-over splash to end its fade, which goes on after the hand-over; call before the first flip.
+void xsdk_splash_settle(void);
 // Frees a handed-over splash's buffers, once nothing shows them.
 void xsdk_splash_free(void);
 // A texel's byte offset in Xenos's tiled layout, the pitch a multiple of 32.

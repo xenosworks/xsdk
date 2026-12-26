@@ -144,6 +144,7 @@ static void run_key_destructors(void)
 
 void xsdk_pthread_thread_end(void)
 {
+	xsdk_gpu_thread_end();
 	run_key_destructors();
 	Thread *self = KeTlsGetValue(self_slot);
 	// pthread_create's threads clear the slot themselves; any other thread's record was made on demand.
@@ -157,6 +158,8 @@ void xsdk_pthread_thread_end(void)
 static void end_created_thread(Thread *self, void *result)
 {
 	self->result = result;
+	// Before the thread counts as ended, which a join waits for.
+	xsdk_gpu_thread_end();
 	run_key_destructors();
 	(void)KeTlsSetValue(self_slot, NULL);
 	if (__atomic_fetch_or(&self->state, THREAD_ENDED, __ATOMIC_ACQ_REL) & THREAD_DETACHED)

@@ -5,5 +5,7 @@
 void xsdk_pthread_init(void);
 // Runs the calling thread's thread-specific data destructors; threads the SDK starts call it as they end.
 void xsdk_pthread_thread_end(void);
+// Forgets the ending thread as the one that last kicked the GPU (gpu.c).
+void xsdk_gpu_thread_end(void);
 
 #endif
