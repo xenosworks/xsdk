@@ -168,6 +168,13 @@ typedef struct {
 	uint16_t actual_display_width;
 } DISPLAY_INFO;
 
+// A scaler filter's settings; all 0 asks for the kernel's own (D3D passes 0 for both of its filter profiles).
+typedef struct {
+	float nyquist;
+	float flicker_filter;
+	float beta;
+} D3DFILTER_PARAMETERS;
+
 // Pages are 4 KB here (xenia:src/xenia/kernel/xboxkrnl/xboxkrnl_memory.cc:451-473, 496).
 typedef struct {
 	uint32_t available_pages;
@@ -236,6 +243,7 @@ enum {
 	STATUS_DISK_FULL = (int32_t)0xC000007F,
 	STATUS_OBJECT_PATH_NOT_FOUND = (int32_t)0xC000003A,
 	STATUS_SHARING_VIOLATION = (int32_t)0xC0000043,
+	STATUS_INVALID_DEVICE_STATE = (int32_t)0xC0000184,
 	STATUS_DIRECTORY_NOT_EMPTY = (int32_t)0xC0000101,
 	STATUS_NOT_A_DIRECTORY = (int32_t)0xC0000103,
 	// A drive with nothing in it: a USB port or memory unit slot (results/2026-10-20-milestone-54/probe_drives.log).
@@ -491,9 +499,23 @@ uint32_t VdInitializeEngines(
 	uint32_t flags, void *callback, void *context, const uint32_t *pfp_microcode, const uint32_t *me_microcode);
 // size_log2 is log2 of the ring's size in 8-byte units (xenia:src/xenia/gpu/command_processor.cc:312).
 void VdInitializeRingBuffer(uint32_t physical_address, uint32_t size_log2);
+// Sets the display's scaler at once, its filter coefficients included, to show source_wh of the front buffer from
+// source_xy in output_wh of the output from output_xy, each position x << 16 | y and each size width << 16 | height,
+// the output's height in a frame's lines; filter type 0 lets the kernel choose. Returns nonzero if it set it, 0 if it
+// refused the scales (docs/HARDWARE.md, "The kernel's scaler setup"). A source under 320x200 stops the console.
+uint32_t VdInitializeScaler(uint32_t source_xy, uint32_t source_wh, uint32_t output_xy, uint32_t output_wh,
+	uint32_t front_buffer_wh, uint32_t vertical_filter_type, const D3DFILTER_PARAMETERS *vertical_filter,
+	uint32_t horizontal_filter_type, const D3DFILTER_PARAMETERS *horizontal_filter);
 void VdQueryVideoMode(VIDEO_MODE *mode);
+// As VdQueryVideoMode, but the output's own size where VdQueryVideoMode gives 1280x720 for it: 1440x900 and 1680x1050,
+// which the kernel letterboxes a 1280x720 front buffer into itself (VdpIsVideoResolutionDriverInternal; debug kernel
+// 2.0.17489.0, VdpQueryVideoMode 0x800f6c60 with its second argument 1).
+void VdQueryRealVideoMode(VIDEO_MODE *mode);
 // Bit 30 always set, bits 28-29 the colour space (xenia:src/xenia/kernel/xboxkrnl/xboxkrnl_video.cc:166-183).
 uint32_t VdSetDisplayMode(uint32_t flags);
+// The mode the kernel sets the output to next, over the settings' one, until the title ends: refresh in Hz, scan 1
+// interlaced or 2 progressive, options NULL or 16 bytes of 0; 0 by 0 clears it. Nonzero where it took the mode.
+uint32_t VdSetDisplayModeOverride(uint32_t width, uint32_t height, float refresh, uint32_t scan, const void *options);
 // The kernel keeps one callback and calls it with source 0 at vblank (xenia:src/xenia/gpu/graphics_system.cc:234-272).
 typedef void (*VdGraphicsInterruptCallback)(uint32_t source, void *context);
 void VdSetGraphicsInterruptCallback(VdGraphicsInterruptCallback callback, void *context);
@@ -891,6 +913,10 @@ uint32_t XGetLanguage(void);
 // Takes the listener's next notification, or its next match_id one if that's nonzero; nonzero if there was one
 // (xenia:src/xenia/kernel/xam/xam_notify.cc:53-91).
 uint32_t XNotifyGetNext(HANDLE listener, uint32_t match_id, uint32_t *id, uint32_t *param);
+// Queues a notification of XAM's, text UTF-16, for user_index (0xFF: any), shown in the title's next frames through
+// VdSwap (xenia:src/xenia/kernel/xam/xam_ui.cc:587-615; type 14 is the star of XNOTIFYUI_TYPE_PREFERRED_REVIEW,
+// priority 2 high). docs/HARDWARE.md, "XAM's notifications over the splash", has it on the console.
+void XNotifyQueueUI(uint32_t type, uint32_t user_index, uint64_t priority, const uint16_t *text, void *context);
 
 #ifdef __cplusplus
 }

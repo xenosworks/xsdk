@@ -8,6 +8,9 @@ xboxkrnl.exe  0x00D  ExCreateThread
 xboxkrnl.exe  0x010  ExGetXConfigSetting
 xboxkrnl.exe  0x015  ExRegisterTitleTerminateNotification
 xboxkrnl.exe  0x019  ExTerminateThread
+xboxkrnl.exe  0x018  ExSetXConfigSetting
+xboxkrnl.exe  0x022  HalGetCurrentAVPack
+xboxkrnl.exe  0x2BC  ExReadModifyWriteXConfigSettingUlong
 xboxkrnl.exe  0x05A  KeDelayExecutionThread
 xboxkrnl.exe  0x083  KeQueryPerformanceFrequency
 xboxkrnl.exe  0x084  KeQuerySystemTime
@@ -58,8 +61,11 @@ xboxkrnl.exe  0x1BE  VdGlobalDevice                      variable
 xboxkrnl.exe  0x1BF  VdGlobalXamDevice                   variable
 xboxkrnl.exe  0x1C2  VdInitializeEngines
 xboxkrnl.exe  0x1C3  VdInitializeRingBuffer
+xboxkrnl.exe  0x1C4  VdInitializeScaler
 xboxkrnl.exe  0x1CA  VdQueryVideoMode
 xboxkrnl.exe  0x1D3  VdSetDisplayMode
+xboxkrnl.exe  0x1D4  VdSetDisplayModeOverride
+xboxkrnl.exe  0x2D2  VdQueryRealVideoMode
 xboxkrnl.exe  0x1D5  VdSetGraphicsInterruptCallback
 xboxkrnl.exe  0x1D9  VdSetSystemCommandBufferGpuIdentifierAddress
 xboxkrnl.exe  0x1DC  VdShutdownEngines
@@ -173,6 +179,7 @@ xam.xex       0x265  XamContentGetDeviceState
 xam.xex       0x267  XamContentFlush
 xam.xex       0x28A  XamNotifyCreateListener
 xam.xex       0x28B  XNotifyGetNext
+xam.xex       0x290  XNotifyQueueUI
 xam.xex       0x2BC  XamShowSigninUI
 xam.xex       0x2C1  XamShowKeyboardUI
 xam.xex       0x2CA  XamShowMessageBoxUI

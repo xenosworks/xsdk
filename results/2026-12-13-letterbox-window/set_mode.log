@@ -1,0 +1,24 @@
+log: game:\probe_set_mode_1280x720p.log
+log: named after \Device\Harddisk0\Partition1\DEVKIT\probe_set_mode_1280x720p\probe_set_mode_1280x720p.xex
+set_mode: before: 640x480p, widescreen 0, 60.000 Hz
+set_mode: the settings alone: 1280x720p, widescreen 1, 59.940 Hz
+set_mode: after: 1280x720p, widescreen 1, 59.940 Hz
+set_mode: 1280x720p widescreen on AV pack 8: timing 0, size 0x00000000, timings 0x00000000, flags 0x00000000, VdSetDisplayMode 0x00000000
+log: game:\probe_set_mode_1920x1080p.log
+log: named after \Device\Harddisk0\Partition1\DEVKIT\probe_set_mode_1920x1080p\probe_set_mode_1920x1080p.xex
+set_mode: before: 1280x720p, widescreen 1, 59.940 Hz
+set_mode: the settings alone: 1920x1080p, widescreen 1, 60.000 Hz
+set_mode: after: 1920x1080p, widescreen 1, 60.000 Hz
+set_mode: 1920x1080p widescreen on AV pack 8: timing 0, size 0x00000000, timings 0x00000000, flags 0x00000000, VdSetDisplayMode 0x00000000
+log: game:\probe_set_mode_1920x1080i.log
+log: named after \Device\Harddisk0\Partition1\DEVKIT\probe_set_mode_1920x1080i\probe_set_mode_1920x1080i.xex
+set_mode: before: 1920x1080p, widescreen 1, 60.000 Hz
+set_mode: the settings alone: 1920x1080i, widescreen 1, 59.940 Hz
+set_mode: after: 1920x1080i, widescreen 1, 59.940 Hz
+set_mode: 1920x1080i widescreen on AV pack 8: timing 0, size 0x00000000, timings 0x00000000, flags 0x00000000, VdSetDisplayMode 0x00000000
+log: game:\probe_set_mode_1920x1080i.log
+log: named after \Device\Harddisk0\Partition1\DEVKIT\probe_set_mode_1920x1080i\probe_set_mode_1920x1080i.xex
+set_mode: before: 640x480p, widescreen 0, 60.000 Hz
+set_mode: the settings alone: 1920x1080i, widescreen 1, 59.940 Hz
+set_mode: after: 1920x1080i, widescreen 1, 59.940 Hz
+set_mode: 1920x1080i widescreen on AV pack 8: timing 0, size 0x00000000, timings 0x00000000, flags 0x00000000, VdSetDisplayMode 0x00000000

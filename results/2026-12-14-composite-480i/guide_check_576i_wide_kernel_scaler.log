@@ -1,0 +1,77 @@
+log: game:\guide_check.log
+log: named after \Device\Harddisk0\Partition1\DEVKIT\guide_check\guide_check.xex
+log: no net_log.txt beside the .xex, so not over the network
+guide: open the Guide and close it, twice, then press Back
+display: 1280x720 scaled to the 640x576 interlaced output
+display: the kernel's scaler setup for 1280x720 to 640x576: taps 0x904
+display: the line counter reached 722 after 19194 us
+display: the kernel's scaler setup for 640x480 to 640x576: taps 0x905
+display: 1280x720 scaled to the 640x576 interlaced output
+display: the kernel's scaler setup for 1280x720 to 640x576: taps 0x904
+display: the line counter reached 720 after 18070 us
+guide: GPU 0x00000000, display 1280x720, listener F8000004
+PASS: guide: GPU, scene and present open, and a listener
+guide: display at open: 1811=00000000 1812=00000000 1813=00000000 1814=00000000 1844=1ED30000 1848=00000500 184D=00000500 184E=000002D0 1960=00000000 1961=050002D0 1964=00000001 1965=00000904 196C=00000000 196D=02000000 196E=00068000 1970=01000000 1971=01400000 1972=0003A000 1977=0004E000 197A=0000013F
+guide: the Guide closed at 0 ms, frame 0: XAM drew 0 frames, its surface showed 0; 0 flips, 0 missed, 0 late (first at line 0), longest wait 0 us
+guide:   1 swaps, fence 00061AAB, landed 00000000; XAM's commands 00000000, 0 dwords, changed 0 times
+guide: display as the Guide closed: 1811=00000000 1812=00000000 1813=00000000 1814=00000000 1844=1ED30000 1848=00000500 184D=00000500 184E=000002D0 1960=00000000 1961=050002D0 1964=00000001 1965=00000904 196C=00000000 196D=02000000 196E=00068000 1970=01000000 1971=01400000 1972=0003A000 1977=0004E000 197A=0000013F
+guide: the Guide opened at 2178 ms, frame 110: XAM drew 0 frames, its surface showed 0; 109 flips, 0 missed, 0 late (first at line 0), longest wait 19988 us
+guide:   111 swaps, fence 00061B87, landed 00061B85; XAM's commands 00000000, 0 dwords, changed 0 times
+guide: display as the Guide opened: 1811=00000000 1812=00000000 1813=00000000 1814=00000000 1844=1F470000 1848=00000500 184D=00000500 184E=000002D0 1960=00000000 1961=050002D0 1964=00000001 1965=00000904 196C=00000000 196D=02000000 196E=00068000 1970=01000000 1971=01400000 1972=0003A000 1977=0004E000 197A=0000013F
+guide: the Guide open at 2181 ms, frame 110: XAM drew 0 frames, its surface showed 0; 109 flips, 0 missed, 0 late (first at line 0), longest wait 19988 us
+guide:   111 swaps, fence 00061B87, landed 00061B87; XAM's commands 00000000, 0 dwords, changed 0 times
+guide: display with the Guide open: 1811=00000000 1812=00000000 1813=00000000 1814=00000000 1844=1F470000 1848=00000500 184D=00000500 184E=000002D0 1960=00000000 1961=050002D0 1964=00000001 1965=00000904 196C=00000000 196D=02000000 196E=00068000 1970=01000000 1971=01400000 1972=0003A000 1977=0004E000 197A=0000013F
+guide: the Guide open at 3198 ms, frame 161: XAM drew 47 frames, its surface showed 47; 160 flips, 0 missed, 0 late (first at line 0), longest wait 19988 us
+guide:   162 swaps, fence 00061BED, landed 00061BEB; XAM's commands 01DEF000, 3133 dwords, changed 15 times
+guide: display with the Guide open: 1811=00000000 1812=00000000 1813=00000000 1814=00000000 1844=01C18000 1848=00000360 184D=00000360 184E=000001E0 1960=00000000 1961=035401E0 1964=00000001 1965=00000101 196C=00000100 196D=0154CCC0 196E=00022A00 1970=01000100 1971=00D55540 1972=0001EA00 1977=0002BE00 197A=000000D4
+guide: the Guide open at 4199 ms, frame 211: XAM drew 97 frames, its surface showed 97; 210 flips, 0 missed, 0 late (first at line 0), longest wait 19988 us
+guide:   212 swaps, fence 00061C51, landed 00061C4F; XAM's commands 01E2F000, 8291 dwords, changed 41 times
+guide: display with the Guide open: 1811=00000000 1812=00000000 1813=00000000 1814=00000000 1844=01C18000 1848=00000360 184D=00000360 184E=000001E0 1960=00000000 1961=035401E0 1964=00000001 1965=00000101 196C=00000100 196D=0154CCC0 196E=00022A00 1970=01000100 1971=00D55540 1972=0001EA00 1977=0002BE00 197A=000000D4
+guide: the Guide open at 5218 ms, frame 262: XAM drew 148 frames, its surface showed 148; 261 flips, 0 missed, 0 late (first at line 0), longest wait 19999 us
+guide:   263 swaps, fence 00061CB7, landed 00061CB5; XAM's commands 01DEF000, 8291 dwords, changed 90 times
+guide: display with the Guide open: 1811=00000000 1812=00000000 1813=00000000 1814=00000000 1844=01C18000 1848=00000360 184D=00000360 184E=000001E0 1960=00000000 1961=035401E0 1964=00000001 1965=00000101 196C=00000100 196D=0154CCC0 196E=00022A00 1970=01000100 1971=00D55540 1972=0001EA00 1977=0002BE00 197A=000000D4
+guide: the Guide open at 6219 ms, frame 312: XAM drew 198 frames, its surface showed 198; 311 flips, 0 missed, 0 late (first at line 0), longest wait 19999 us
+guide:   313 swaps, fence 00061D1B, landed 00061D19; XAM's commands 01E2F000, 8291 dwords, changed 140 times
+guide: display with the Guide open: 1811=00000000 1812=00000000 1813=00000000 1814=00000000 1844=01C18000 1848=00000360 184D=00000360 184E=000001E0 1960=00000000 1961=035401E0 1964=00000001 1965=00000101 196C=00000100 196D=0154CCC0 196E=00022A00 1970=01000100 1971=00D55540 1972=0001EA00 1977=0002BE00 197A=000000D4
+guide: the Guide open at 7238 ms, frame 363: XAM drew 249 frames, its surface showed 249; 362 flips, 0 missed, 0 late (first at line 0), longest wait 19999 us
+guide:   364 swaps, fence 00061D81, landed 00061D7F; XAM's commands 01DAF000, 8291 dwords, changed 190 times
+guide: display with the Guide open: 1811=00000000 1812=00000000 1813=00000000 1814=00000000 1844=01C18000 1848=00000360 184D=00000360 184E=000001E0 1960=00000000 1961=035401E0 1964=00000001 1965=00000101 196C=00000100 196D=0154CCC0 196E=00022A00 1970=01000100 1971=00D55540 1972=0001EA00 1977=0002BE00 197A=000000D4
+guide: the Guide closed at 7980 ms, frame 400: XAM drew 286 frames, its surface showed 286; 399 flips, 0 missed, 0 late (first at line 0), longest wait 19999 us
+guide:   401 swaps, fence 00061DCB, landed 00061DC9; XAM's commands 01E2F000, 2636 dwords, changed 209 times
+guide: display as the Guide closed: 1811=00000000 1812=00000000 1813=00000000 1814=00000000 1844=01C18000 1848=00000360 184D=00000360 184E=000001E0 1960=00000000 1961=035401E0 1964=00000001 1965=00000101 196C=00000100 196D=0154CCC0 196E=00022A00 1970=01000100 1971=00D55540 1972=0001EA00 1977=0002BE00 197A=000000D4
+guide: the Guide opened at 11458 ms, frame 574: XAM drew 286 frames, its surface showed 286; 573 flips, 0 missed, 0 late (first at line 0), longest wait 19999 us
+guide:   575 swaps, fence 00061F27, landed 00061F25; XAM's commands 00000000, 0 dwords, changed 210 times
+guide: display as the Guide opened: 1811=00000000 1812=00000000 1813=00000000 1814=00000000 1844=1ED30000 1848=00000500 184D=00000500 184E=000002D0 1960=00000000 1961=050002D0 1964=00000001 1965=00000904 196C=00000000 196D=02000000 196E=00068000 1970=01000000 1971=01400000 1972=0003A000 1977=0004E000 197A=0000013F
+guide: the Guide open at 11461 ms, frame 574: XAM drew 286 frames, its surface showed 286; 573 flips, 0 missed, 0 late (first at line 0), longest wait 19999 us
+guide:   575 swaps, fence 00061F27, landed 00061F27; XAM's commands 00000000, 0 dwords, changed 210 times
+guide: display with the Guide open: 1811=00000000 1812=00000000 1813=00000000 1814=00000000 1844=1ED30000 1848=00000500 184D=00000500 184E=000002D0 1960=00000000 1961=050002D0 1964=00000001 1965=00000904 196C=00000000 196D=02000000 196E=00068000 1970=01000000 1971=01400000 1972=0003A000 1977=0004E000 197A=0000013F
+guide: the Guide open at 12478 ms, frame 625: XAM drew 334 frames, its surface showed 334; 624 flips, 0 missed, 0 late (first at line 0), longest wait 19999 us
+guide:   626 swaps, fence 00061F8D, landed 00061F8B; XAM's commands 01DAF000, 3133 dwords, changed 227 times
+guide: display with the Guide open: 1811=00000000 1812=00000000 1813=00000000 1814=00000000 1844=01C18000 1848=00000360 184D=00000360 184E=000001E0 1960=00000000 1961=035401E0 1964=00000001 1965=00000101 196C=00000100 196D=0154CCC0 196E=00022A00 1970=01000100 1971=00D55540 1972=0001EA00 1977=0002BE00 197A=000000D4
+guide: the Guide open at 13479 ms, frame 675: XAM drew 384 frames, its surface showed 384; 674 flips, 0 missed, 0 late (first at line 0), longest wait 19999 us
+guide:   676 swaps, fence 00061FF1, landed 00061FEF; XAM's commands 01DEF000, 8291 dwords, changed 253 times
+guide: display with the Guide open: 1811=00000000 1812=00000000 1813=00000000 1814=00000000 1844=01C18000 1848=00000360 184D=00000360 184E=000001E0 1960=00000000 1961=035401E0 1964=00000001 1965=00000101 196C=00000100 196D=0154CCC0 196E=00022A00 1970=01000100 1971=00D55540 1972=0001EA00 1977=0002BE00 197A=000000D4
+guide: the Guide open at 14498 ms, frame 726: XAM drew 435 frames, its surface showed 435; 725 flips, 0 missed, 0 late (first at line 0), longest wait 19999 us
+guide:   727 swaps, fence 00062057, landed 00062055; XAM's commands 01DAF000, 8291 dwords, changed 302 times
+guide: display with the Guide open: 1811=00000000 1812=00000000 1813=00000000 1814=00000000 1844=01C18000 1848=00000360 184D=00000360 184E=000001E0 1960=00000000 1961=035401E0 1964=00000001 1965=00000101 196C=00000100 196D=0154CCC0 196E=00022A00 1970=01000100 1971=00D55540 1972=0001EA00 1977=0002BE00 197A=000000D4
+guide: the Guide open at 15499 ms, frame 776: XAM drew 485 frames, its surface showed 485; 775 flips, 0 missed, 0 late (first at line 0), longest wait 19999 us
+guide:   777 swaps, fence 000620BB, landed 000620B9; XAM's commands 01DEF000, 8291 dwords, changed 352 times
+guide: display with the Guide open: 1811=00000000 1812=00000000 1813=00000000 1814=00000000 1844=01C18000 1848=00000360 184D=00000360 184E=000001E0 1960=00000000 1961=035401E0 1964=00000001 1965=00000101 196C=00000100 196D=0154CCC0 196E=00022A00 1970=01000100 1971=00D55540 1972=0001EA00 1977=0002BE00 197A=000000D4
+guide: the Guide open at 16519 ms, frame 827: XAM drew 536 frames, its surface showed 536; 826 flips, 0 missed, 0 late (first at line 0), longest wait 19999 us
+guide:   828 swaps, fence 00062121, landed 0006211F; XAM's commands 01E2F000, 8291 dwords, changed 402 times
+guide: display with the Guide open: 1811=00000000 1812=00000000 1813=00000000 1814=00000000 1844=01C18000 1848=00000360 184D=00000360 184E=000001E0 1960=00000000 1961=035401E0 1964=00000001 1965=00000101 196C=00000100 196D=0154CCC0 196E=00022A00 1970=01000100 1971=00D55540 1972=0001EA00 1977=0002BE00 197A=000000D4
+guide: the Guide closed at 17259 ms, frame 864: XAM drew 573 frames, its surface showed 573; 863 flips, 0 missed, 0 late (first at line 0), longest wait 19999 us
+guide:   865 swaps, fence 0006216B, landed 00062169; XAM's commands 01DAF000, 2636 dwords, changed 422 times
+guide: display as the Guide closed: 1811=00000000 1812=00000000 1813=00000000 1814=00000000 1844=01C18000 1848=00000360 184D=00000360 184E=000001E0 1960=00000000 1961=035401E0 1964=00000001 1965=00000101 196C=00000100 196D=0154CCC0 196E=00022A00 1970=01000100 1971=00D55540 1972=0001EA00 1977=0002BE00 197A=000000D4
+guide: done at 20739 ms, frame 1039: XAM drew 573 frames, its surface showed 573; 1037 flips, 0 missed, 0 late (first at line 0), longest wait 19999 us
+guide:   1039 swaps, fence 000622C7, landed 000622C5; XAM's commands 00000000, 0 dwords, changed 423 times
+display: the kernel's scaler setup for 640x480 to 640x576: taps 0x905
+PASS: guide: every frame queued in time
+PASS: guide: the Guide opened and closed twice
+PASS: guide: XAM drew the Guide over frames
+PASS: guide: XAM's surface showed in their place
+PASS: guide: the title's own frames showed again after it closed
+PASS: guide: every frame resolved with its bar
+PASS: guide: GPU close
+guide: 8 passed, 0 failed
+exit: status 0
