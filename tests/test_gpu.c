@@ -227,6 +227,19 @@ static void test_clock(void)
 	xsdk_gpu_free(clocks);
 }
 
+// A second open only counts, as a library's open within a title's does: the GPU stays as it was, its clock going on
+// where a set-up would restart it, and the second close leaves it open.
+static void test_nested_open(void)
+{
+	const uint64_t before = xsdk_gpu_clock();
+	const bool reopened = NT_SUCCESS(xsdk_gpu_open());
+	const bool closed = NT_SUCCESS(xsdk_gpu_close());
+	put_nop(1);
+	const bool working = NT_SUCCESS(xsdk_gpu_wait(xsdk_gpu_fence(), FENCE_TIMEOUT_MS));
+	check("gpu: a second open and its close leave the GPU open, its clock going on",
+		reopened && closed && working && xsdk_gpu_clock() > before);
+}
+
 void test_gpu(void)
 {
 	const NTSTATUS status = xsdk_gpu_open();
@@ -251,5 +264,13 @@ void test_gpu(void)
 		fence = xsdk_gpu_fence();
 	}
 	check("gpu: fences as the ring wraps", NT_SUCCESS(xsdk_gpu_wait(fence, FENCE_TIMEOUT_MS)));
-	check("gpu: close", NT_SUCCESS(xsdk_gpu_close()));
+	test_nested_open();
+
+	// The exit's close takes every open left: after it, an open sets the GPU up afresh, restarting its clock.
+	const bool second = NT_SUCCESS(xsdk_gpu_open());
+	const uint64_t running = xsdk_gpu_clock();
+	check("gpu: close", NT_SUCCESS(xsdk_gpu_close_all()));
+	const bool fresh = NT_SUCCESS(xsdk_gpu_open()) && xsdk_gpu_clock() < running;
+	check("gpu: close_all closes every open, so the next open sets the GPU up afresh",
+		second && fresh && NT_SUCCESS(xsdk_gpu_close()));
 }
