@@ -1,0 +1,15 @@
+log: game:\guide_check_640x480i.log
+log: named after \Device\Harddisk0\Partition1\DEVKIT\guide_check_640x480i\guide_check_640x480i.xex
+log: no net_log.txt beside the .xex, so not over the network
+guide: open the Guide and close it, twice, then press Back
+mode: asked 640x480i from the name: override 1, VdSetDisplayMode 00000000; now 640x480i, widescreen 1, 59.940 Hz
+display: 1280x720 scaled to the 640x480 interlaced output
+display: the line counter reached 723 after 15589 us
+display: 1280x720 scaled to the 640x480 interlaced output
+display: the line counter reached 720 after 16365 us
+guide: GPU 0x00000000, display 1280x720, listener F8000004
+PASS: guide: GPU, scene and present open, and a listener
+guide: display at open: 1811=00000000 1812=00000000 1813=00000000 1814=00000000 1844=1ED30000 1848=00000500 184D=00000500 184E=000002D0 1960=00000000 1961=050002D0 1964=00000001 1965=00000101 196C=00000100 196D=02000000 196E=00028000 1970=01000100 1971=01800000 1972=00024000 1977=0003C000 197A=0000013F
+guide: the Guide closed at 0 ms, frame 0: XAM drew 0 frames, its surface showed 0; 0 flips, 0 missed, 0 late (first at line 0), longest wait 0 us
+guide:   1 swaps, fence 00002C2F, landed 00000000; XAM's commands 00000000, 0 dwords, changed 0 times
+guide: display as the Guide closed: 1811=00000000 1812=00000000 1813=00000000 1814=00000000 1844=1ED30000 1848=00000500 184D=00000500 184E=000002D0 1960=00000000 1961=050002D0 1964=00000001 1965=00000101 196C=00000100 196D=02000000 196E=00028000 1970=01000100 1971=01800000 1972=00024000 1977=0003C000 197A=0000013F

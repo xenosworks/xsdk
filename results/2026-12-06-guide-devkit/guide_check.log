@@ -1,0 +1,31 @@
+log: game:\default.log
+log: named after \Device\Harddisk0\Partition1\Apps\GuideCheck\default.xex
+log: no net_log.txt beside the .xex, so not over the network
+guide: open the Guide and close it, twice, then press Back
+display: 1280x720 scaled to the 1920x1080 output
+display: the line counter reached 720 after 1926 us
+display: 1280x720 scaled to the 1920x1080 output
+display: the line counter reached 720 after 10896 us
+guide: GPU 0x00000000, display 1280x720, listener F8000004
+PASS: guide: GPU, scene and present open, and a listener
+guide: the Guide closed at 0 ms, frame 0: XAM drew 0 frames, its surface showed 0; 0 flips, 0 missed, longest wait 0 us
+guide:   1 swaps, fence 0000052B, landed 00000000; XAM's commands 00000000, 0 dwords, changed 0 times
+guide: the Guide opened at 1750 ms, frame 106: XAM drew 0 frames, its surface showed 0; 105 flips, 0 missed, longest wait 17989 us
+guide:   107 swaps, fence 000005FF, landed 000005FD; XAM's commands 00000000, 0 dwords, changed 0 times
+guide: the Guide closed at 15332 ms, frame 921: XAM drew 813 frames, its surface showed 813; 920 flips, 0 missed, longest wait 17989 us
+guide:   922 swaps, fence 00000C5D, landed 00000C5B; XAM's commands 01E50000, 2636 dwords, changed 514 times
+guide: the Guide opened at 16734 ms, frame 1005: XAM drew 814 frames, its surface showed 814; 1004 flips, 0 missed, longest wait 17989 us
+guide:   1006 swaps, fence 00000D05, landed 00000D03; XAM's commands 01E10000, 2636 dwords, changed 516 times
+guide: the Guide closed at 20801 ms, frame 1249: XAM drew 1058 frames, its surface showed 1058; 1248 flips, 0 missed, longest wait 17989 us
+guide:   1250 swaps, fence 00000EED, landed 00000EEB; XAM's commands 01E50000, 2636 dwords, changed 641 times
+guide: done at 23267 ms, frame 1398: XAM drew 1058 frames, its surface showed 1058; 1396 flips, 0 missed, longest wait 17989 us
+guide:   1398 swaps, fence 00001015, landed 00001013; XAM's commands 00000000, 0 dwords, changed 642 times
+PASS: guide: every frame queued in time
+PASS: guide: the Guide opened and closed twice
+PASS: guide: XAM drew the Guide over frames
+PASS: guide: XAM's surface showed in their place
+PASS: guide: the title's own frames showed again after it closed
+PASS: guide: every frame resolved with its bar
+PASS: guide: GPU close
+guide: 8 passed, 0 failed
+exit: status 0

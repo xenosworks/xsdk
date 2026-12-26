@@ -1,0 +1,18 @@
+log: game:\probe_gpu_steps.log
+log: named after \Device\Harddisk0\Partition1\DEVKIT\probe_gpu_steps\probe_gpu_steps.xex
+log: no net_log.txt beside the .xex, so not over the network
+steps: 640x480, interlaced 1, widescreen 1
+steps: GPU open 0x00000000
+steps: 1 a fence alone: fence 2 landed; read 0000036C write 0000036C, RBBM_STATUS 00040110, 01F6 00007FFF
+steps: 2 a second fence: fence 3 landed; read 0000037A write 0000037A, RBBM_STATUS 00040110, 01F6 00007FFF
+steps: 3 target 64x64: fence 4 landed; read 00000388 write 00000388, RBBM_STATUS 00040110, 01F6 00007FFF
+steps: 4 resolve 64x64: fence 5 landed; read 00000396 write 00000396, RBBM_STATUS 00040110, 01F6 00007FFF
+steps: first word 00000000
+steps: 5 target 640x480: fence 6 landed; read 000003A4 write 000003A4, RBBM_STATUS 00040110, 01F6 00007FFF
+steps: 6 resolve 640x480: fence 7 landed; read 000003B2 write 000003B2, RBBM_STATUS 00040110, 01F6 00007FFF
+steps: first word 00000000
+steps: 7 target 1280x720: fence 8 landed; read 000003C0 write 000003C0, RBBM_STATUS 00040110, 01F6 00007FFF
+steps: 8 resolve 1280x720: fence 9 landed; read 000003CE write 000003CE, RBBM_STATUS 00040110, 01F6 00007FFF
+steps: first word FFFF00FF
+steps: close 0x00000000
+exit: status 0
