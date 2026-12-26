@@ -658,10 +658,25 @@ XscOperand xsdk_xsc_to_reg(XscLower *l, XscOperand opnd)
 	return xsc_reg(r);
 }
 
+// v.v in every lane, for length, distance and normalize. A vec2's takes dp2add adding zero, as dot() does: a dp4 would
+// add what z and w hold (Skia's circles took length(edge.xy) of an interpolator whose z is the radius, and drew
+// nothing). A scalar's is x times x, from x in every lane.
 int64_t xsdk_xsc_dotself(XscLower *l, XscOperand ov, int64_t n)
 {
 	const int64_t d = xsdk_xsc_fresh(l);
-	const XscSrc ops[2] = { xsc_src(ov, false, 0), xsc_src(ov, false, 0) };
+	if (n == 1) {
+		const XscSrc ops[2] = { xsc_src(ov, false, xsdk_xsc_bsw(0)), xsc_src(ov, false, xsdk_xsc_bsw(0)) };
+		return xsdk_xsc_emit(l, XSC_VECTOR_MUL, ops, 2, d, false, 0xF, false) ? d : XSC_NONE;
+	}
+	XscSrc ops[3] = { xsc_src(ov, false, 0), xsc_src(ov, false, 0) };
+	if (n == 2) {
+		static const double zero[4] = { 0, 0, 0, 0 };
+		const int64_t z = xsdk_xsc_literal_reg(l, zero);
+		if (z == XSC_NONE)
+			return XSC_NONE;
+		ops[2] = xsc_src(xsc_const(z), false, 0);
+		return xsdk_xsc_emit(l, XSC_VECTOR_DP2_ADD, ops, 3, d, false, 0xF, false) ? d : XSC_NONE;
+	}
 	return xsdk_xsc_emit(l, n == 3 ? XSC_VECTOR_DP3 : XSC_VECTOR_DP4, ops, 2, d, false, 0xF, false) ? d : XSC_NONE;
 }
 

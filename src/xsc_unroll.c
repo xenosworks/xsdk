@@ -722,6 +722,24 @@ static uint32_t held_type(const Unroller *u, const Pointer *p)
 	return p->local ? pointee(u, p->target) : u->slots[p->target].type;
 }
 
+// A float vector of zeros, for a part stored into a local vector nothing has given a value yet (as SkSL writes
+// `float2 c; c.x = ...; c.y = ...;`): the parts not stored are undefined, and zeros are as good as any. 0 in *id for
+// any other type.
+static bool zero_vector(Unroller *u, uint32_t type, uint32_t *id)
+{
+	*id = 0;
+	const XscInstr *const shape = xsdk_xsc_by_result(u->m, type);
+	if (!shape || shape->opcode != SPV_TYPE_VECTOR || xsdk_xsc_operand(shape, 0) != u->float_tid)
+		return true;
+	const uint32_t count = xsdk_xsc_operand(shape, 1);
+	uint32_t zeros[4];
+	if (count < 2 || count > 4 || !float_id(u, 0, &zeros[0]))
+		return true;
+	for (uint32_t i = 1; i < count; i++)
+		zeros[i] = zeros[0];
+	return emit_value(u, SPV_COMPOSITE_CONSTRUCT, type, zeros, count, id);
+}
+
 static bool interpret_store(Unroller *u, const XscInstr *ins, LocalMap *lm)
 {
 	const uint32_t target = xsdk_xsc_operand(ins, 0);
@@ -744,6 +762,8 @@ static bool interpret_store(Unroller *u, const XscInstr *ins, LocalMap *lm)
 			*whole = value;
 			return true;
 		}
+		if (!*whole && !zero_vector(u, held_type(u, p), whole))
+			return false;
 		if (!*whole)
 			return refuse_id(u, "part of %%%u stored before the whole of it", target);
 		if (is_array(u, p))
