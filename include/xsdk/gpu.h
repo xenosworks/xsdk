@@ -102,6 +102,12 @@ typedef struct {
 	// Of those frames, the ones XAM drew the Guide in. XAM's commands run between the title's frames and draw in
 	// eDRAM, so what a title keeps in eDRAM across xsdk_present_end is lost whenever this count goes up.
 	uint32_t system_draws;
+	// What the last VdGetSystemCommandBuffer gave: XAM's commands' address and length in dwords, and the value
+	// the swap's fence is to write; and how often the address or length changed from one swap to the next.
+	uint32_t system_commands;
+	uint32_t system_command_dwords;
+	uint32_t system_value;
+	uint32_t system_changes;
 } XsdkGpuStats;
 
 void xsdk_gpu_stats(XsdkGpuStats *stats);

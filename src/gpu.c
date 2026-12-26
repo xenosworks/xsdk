@@ -640,6 +640,12 @@ bool xsdk_gpu_swap(volatile const uint32_t *front_buffer, uint32_t width, uint32
 		&shown_width, &shown_height);
 	ring_stats.swaps++;
 	ring_stats.swap_fence = value;
+	if (system[SYSTEM_COMMANDS] != ring_stats.system_commands ||
+		system[SYSTEM_COMMAND_DWORDS] != ring_stats.system_command_dwords)
+		ring_stats.system_changes++;
+	ring_stats.system_commands = system[SYSTEM_COMMANDS];
+	ring_stats.system_command_dwords = system[SYSTEM_COMMAND_DWORDS];
+	ring_stats.system_value = value;
 	if (!system[SYSTEM_COMMANDS] || !system[SYSTEM_COMMAND_DWORDS])
 		return false;
 	// XAM's commands left the GPU's state and eDRAM as they please. The set-up goes straight into the ring, as it did

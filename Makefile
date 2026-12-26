@@ -76,6 +76,8 @@ PACING_OBJECTS := $(patsubst tests/%,$(BUILD)/tests/%.o,$(basename $(PACING_SOUR
 # Milestone 37's check, watched while the user opens the Guide.
 GUIDE_CHECK_SOURCES := tests/guide_check.c tests/bar_scene.c
 GUIDE_CHECK_OBJECTS := $(patsubst tests/%,$(BUILD)/tests/%.o,$(basename $(GUIDE_CHECK_SOURCES)))
+# XAM's UI over a presenting title, unattended on the console: the title opens the keyboard and ends itself.
+UI_CHECK_OBJECTS := $(BUILD)/tests/ui_check.o $(BUILD)/tests/bar_scene.o
 # Milestone 51's check with a person at the console, under a title ID and name of its own, and the same title under a
 # second, to see each keep its saves apart.
 SAVE_CHECK_OBJECTS := $(BUILD)/tests/save_check.o $(BUILD)/tests/bar_scene.o
@@ -84,7 +86,7 @@ PROBES := probe_spin probe_print probe_cp probe_ring probe_interrupt probe_expor
 	probe_display probe_guide probe_resolve probe_triangle probe_vblank probe_720p probe_constants probe_mip_tail \
 	probe_draw_after_resolve probe_pixel_rate probe_unroll probe_hiz probe_net probe_texel_rate probe_draw_cost \
 	probe_gpu_draw_cost probe_fault probe_depth_export probe_queries probe_occlusion probe_objects probe_exec probe_query_memory \
-	probe_audio probe_byterev probe_exfat_seam probe_exfat_write probe_mass_speed probe_dump_launch probe_hdd_security probe_storage_state probe_xam_exports probe_signin probe_profile_create
+	probe_audio probe_byterev probe_exfat_seam probe_exfat_write probe_mass_speed probe_dump_launch probe_hdd_security probe_storage_state probe_xam_exports probe_signin probe_profile_create probe_ui_starve
 # vulkan4xenon milestone 28's tries at the sample counts, a probe_occlusion_<try>.xex each, in the order to run them
 # (results/2026-10-16-vulkan4xenon-milestone-28/builds.sh); outside all.
 OCCLUSION_TRIES := registers viz_query reset reset_copy reset_event flush resolve no_counters group_all group_clock \
@@ -107,7 +109,7 @@ EXFAT_TITLES := exfat_load exfat_check exfat_check_hdd exfat_corrupt exfat_forma
 
 all: $(BUILD)/m55_check.xex $(BUILD)/xsdk_test.xex $(BUILD)/host/libxsc.so $(BUILD)/libxsdk_plugin.a \
 	$(BUILD)/audio_check.xex $(BUILD)/pacing_test.xex \
-	$(BUILD)/guide_check.xex $(BUILD)/save_check.xex $(BUILD)/save_check_t2.xex $(BUILD)/terminate_check.xex \
+	$(BUILD)/guide_check.xex $(BUILD)/ui_check.xex $(BUILD)/save_check.xex $(BUILD)/save_check_t2.xex $(BUILD)/terminate_check.xex \
 	$(BUILD)/launch_check.xex $(BUILD)/launch_target.xex $(PROBES:%=$(BUILD)/%.xex) \
 	$(BUILD)/exfat.xex $(EXFAT_TITLES:%=$(BUILD)/%.xex)
 
@@ -160,6 +162,9 @@ $(BUILD)/pacing_test.elf: $(PACING_OBJECTS) $(BUILD)/libxsdk.a src/xsdk.ld
 $(BUILD)/guide_check.elf: $(GUIDE_CHECK_OBJECTS) $(BUILD)/libxsdk.a src/xsdk.ld
 	$(CC) $(LDFLAGS) -o $@ $(GUIDE_CHECK_OBJECTS) $(LIBS)
 
+$(BUILD)/ui_check.elf: $(UI_CHECK_OBJECTS) $(BUILD)/libxsdk.a src/xsdk.ld
+	$(CC) $(LDFLAGS) -o $@ $(UI_CHECK_OBJECTS) $(LIBS)
+
 $(BUILD)/save_check.elf: $(SAVE_CHECK_OBJECTS) $(BUILD)/libxsdk.a src/xsdk.ld
 	$(CC) $(LDFLAGS) -o $@ $(SAVE_CHECK_OBJECTS) $(LIBS)
 
@@ -185,6 +190,9 @@ $(BUILD)/probe_%.elf: $(BUILD)/tests/probe_%.o $(BUILD)/libxsdk.a src/xsdk.ld
 
 $(BUILD)/probe_unroll.elf: $(BUILD)/tests/probe_unroll.o $(UNROLL_LOOPS_OBJECTS) $(BUILD)/libxsdk.a src/xsdk.ld
 	$(CC) $(LDFLAGS) -o $@ $(BUILD)/tests/probe_unroll.o $(UNROLL_LOOPS_OBJECTS) $(LIBS)
+
+$(BUILD)/probe_ui_starve.elf: $(BUILD)/tests/probe_ui_starve.o $(BUILD)/tests/bar_scene.o $(BUILD)/libxsdk.a src/xsdk.ld
+	$(CC) $(LDFLAGS) -o $@ $(BUILD)/tests/probe_ui_starve.o $(BUILD)/tests/bar_scene.o $(LIBS)
 
 $(BUILD)/probe_fault.elf: $(PROBE_FAULT_OBJECTS) $(BUILD)/libxsdk.a src/xsdk.ld
 	$(CC) $(LDFLAGS) -o $@ $(PROBE_FAULT_OBJECTS) $(LIBS)

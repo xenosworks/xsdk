@@ -109,7 +109,7 @@ which implements what the games it runs need:
 
 | Capability | Status | How | Verified by | Missing |
 |---|---|---|---|---|
-| The Guide over the title | Yes | automatic, through `xsdk_present_*` | `tests/guide_check.c`, by hand | The Guide on the kernel's display mode and interlaced outputs (TODO.md) |
+| The Guide over the title | Yes | automatic, through `xsdk_present_*` | `tests/guide_check.c`, by hand; `tests/ui_check.c`, unattended on the console | The Guide on the kernel's display mode and interlaced outputs (TODO.md) |
 | Knowing when to pause for the Guide | Partial | `xsdk_system_ui_open` (`xam.h`), from the XN_SYS_UI notifications `tests/guide_check.c` reads; `XamIsUIActive` raw | `tests/save_check.c`, by hand | |
 | Ending the title by itself while the Guide is open | No | | | It hangs as it ends; leaving through Xbox Home is fine (TODO.md) |
 | On-screen keyboard, message boxes, sign-in prompt | Partial | `xsdk_xam_keyboard` and `xsdk_xam_message_box` (`xam.h`), each started in one call and polled once a frame; `XamShowSigninUI` raw; ImGui's text fields open it (imgui-xenon) | `tests/save_check.c`, by hand; `tests/probe_xam.c` | What a cancelled keyboard gives. XAM refuses a dialog with 5 under the Guide or straight after another, and needs an overlapped (docs/HARDWARE.md) |

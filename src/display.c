@@ -27,6 +27,10 @@ enum {
 	DC_LUTA_CONTROL = 0x1930,
 	// The line being scanned, in viewport lines (xenia:src/xenia/gpu/graphics_system.cc:189-192; docs/HARDWARE.md).
 	R500_D1MODE_V_COUNTER = 0x194C,
+	// The line, in viewport lines, whose interrupt gives XAM and the system their time on hardware threads 2 to 5,
+	// start and end (xf86-video-radeonhd:src/rhd_regs.h, D1MODE_VLINE_START_END at 0x6538; docs/HARDWARE.md, "XAM's
+	// time comes at a line of the display").
+	D1MODE_VLINE_START_END = 0x194E,
 	AVIVO_D1MODE_VIEWPORT_SIZE = 0x1961,
 	AVIVO_D1SCL_SCALER_ENABLE = 0x1964,
 	AVIVO_D1SCL_SCALER_TAP_CONTROL = 0x1965,
@@ -101,6 +105,9 @@ static bool letterboxed;
 static bool letterbox_forced;
 static bool scaler_applied;
 static uint32_t old_scaler[SCALER_REGISTERS];
+// The kernel's line for the system's time, and the viewport height it was placed in.
+static uint32_t old_vline;
+static uint32_t old_vline_height;
 static uint32_t new_scaler[SCALER_REGISTERS];
 // The output the scaler fills, while scaling.
 static uint32_t output_width;
@@ -166,6 +173,8 @@ static bool plan_scaler(void)
 	}
 	for (uint32_t i = 0; i < SCALER_REGISTERS; i++)
 		old_scaler[i] = gpu_registers[scaler_registers[i]];
+	old_vline = gpu_registers[D1MODE_VLINE_START_END];
+	old_vline_height = old_scaler[VIEWPORT_SIZE] & 0xFFFF;
 	output_width = video.display_width;
 	output_height = video.display_height;
 	letterboxed = !video.is_widescreen || letterbox_forced;
@@ -238,12 +247,25 @@ NTSTATUS xsdk_display_open(XsdkDisplayMode mode, uint32_t *width, uint32_t *heig
 	return STATUS_SUCCESS;
 }
 
+// The kernel places the system's line 6% of the viewport before its end, on an even line (kernel 2.0.17559.0,
+// 0x80102e80). A viewport shorter than that line never reaches it, and then XAM, its dialogs and the Guide never run;
+// so the line keeps its place in a viewport of the given height.
+static void place_vline(uint32_t height)
+{
+	const uint32_t line = old_vline & 0xFFFF;
+	if (!old_vline_height || !line)
+		return;
+	const uint32_t placed = (uint32_t)((uint64_t)line * height / old_vline_height) & ~1u;
+	gpu_registers[D1MODE_VLINE_START_END] = (placed + 1) << 16 | placed;
+}
+
 static void write_scaler(const uint32_t *values)
 {
 	gpu_registers[AVIVO_D1SCL_UPDATE] = SCALER_UPDATE_LOCK;
 	for (uint32_t i = 0; i < SCALER_REGISTERS; i++)
 		gpu_registers[scaler_registers[i]] = values[i];
 	gpu_registers[AVIVO_D1SCL_UPDATE] = 0;
+	place_vline(values[VIEWPORT_SIZE] & 0xFFFF);
 }
 
 // XAM writes both 0x2840 and D1GRPH, then sets 0x60EC, which the display clears (docs/HARDWARE.md).
@@ -349,8 +371,10 @@ void xsdk_display_close(void)
 {
 	if (!is_open)
 		return;
-	if (scaler_applied)
+	if (scaler_applied) {
 		write_scaler(old_scaler);
+		gpu_registers[D1MODE_VLINE_START_END] = old_vline;
+	}
 	(void)apply(&old_surface);
 	is_open = false;
 }

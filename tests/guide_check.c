@@ -23,6 +23,8 @@ enum {
 	// The Guide's first opening held a frame up 2.7 s while XAM loaded it (docs/HARDWARE.md).
 	BEGIN_TIMEOUT_MS = 5000,
 	MAX_WRONG_LOGGED = 4,
+	// While the Guide is open, its state is logged this often.
+	OPEN_LOG_MS = 1000,
 	GUIDE_OPENINGS = 2,
 	// XN_SYS_UI, its parameter nonzero while the Guide shows (xenia:src/xenia/kernel/xam/xam_ui.cc:72-75); every
 	// area's notifications, as the console gave the probes (docs/HARDWARE.md), and Xenia's highest version
@@ -59,6 +61,9 @@ static void log_state(const char *what, uint32_t ms, uint32_t frame)
 		"%u us",
 		what, (unsigned)ms, (unsigned)frame, (unsigned)gpu.system_draws, (unsigned)present.system_frames,
 		(unsigned)present.flips, (unsigned)present.missed, (unsigned)present.longest_wait_us);
+	xsdk_log_write("guide:   %u swaps, fence %08X, landed %08X; XAM's commands %08X, %u dwords, changed %u times",
+		(unsigned)gpu.swaps, (unsigned)gpu.swap_fence, (unsigned)gpu.swap_fence_landed, (unsigned)gpu.system_commands,
+		(unsigned)gpu.system_command_dwords, (unsigned)gpu.system_changes);
 }
 
 int main(void)
@@ -91,6 +96,8 @@ int main(void)
 	uint32_t opened_frame = 0;
 	uint32_t closed_frame = 0;
 	bool kept_up = true;
+	uint32_t open_logged_ms = 0;
+	bool guide_open = false;
 	for (;;) {
 		INPUT_STATE input;
 		if (XamInputGetState(0, 0, &input) == ERROR_SUCCESS && input.gamepad.buttons & INPUT_GAMEPAD_BACK)
@@ -120,12 +127,18 @@ int main(void)
 			if (id != XN_SYS_UI)
 				continue;
 			openings += param != 0;
+			guide_open = param != 0;
 			closings += param == 0;
 			if (param)
 				opened_frame = frame;
 			else if (openings)
 				closed_frame = frame;
 			log_state(param ? "the Guide opened" : "the Guide closed", elapsed_ms(&start), frame);
+		}
+		const uint32_t now_ms = elapsed_ms(&start);
+		if (guide_open && now_ms - open_logged_ms >= OPEN_LOG_MS) {
+			open_logged_ms = now_ms;
+			log_state("the Guide open", now_ms, frame);
 		}
 		frame++;
 	}

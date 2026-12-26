@@ -1,0 +1,173 @@
+1796579879.3 execution started
+1796579881.3 execution reboot_title
+1796579883.3 execution reboot_title
+1796579883.3 create thread=0xfb00004c start=0x8177ad80
+1796579883.3 WRN[XAM]: Couldn't resolve symbolic link root name "XlfsUploadCache"!
+1796579883.4 terminate thread=0xfb000048
+1796579883.4 terminate thread=0xfb000044
+1796579883.4 PIX!Reboot
+1796579883.4 terminate thread=0xf9000008
+1796579883.4 create thread=0xfb000044 start=0x8177ad80
+1796579883.4 WRN[XAM]: XamNatalDevicePriSetStateCommon: (XamKinectState_CheckForSupportedProduct)=>(XamKinectState_CheckForUpdate) L2052 F0
+1796579883.4 
+1796579883.4 -------------------------------------------------------------------------------
+1796579883.4 Unloaded xshell.xex (\Device\Flash\xshell.xex)
+1796579883.4 -------------------------------------------------------------------------------
+1796579883.4 modunload name="xshell.xex" base=0x92000000 size=0x001b4000
+1796579883.5 terminate thread=0xfb00004c
+1796579883.5 execution started
+1796579883.5 WRN[XAM]: XamNatalDevicePriUpdateNeeded: Entry
+1796579883.5 WRN[XAM]: Checking for system update on launch of \Device\Harddisk0\Partition1\Apps\GuideCheck\default.xex
+1796579883.6 modload name="default.xex" base=0x82000000 size=0x00090000 check=0x00000000 timestamp=0x00000000 pdata=0x00000000 psize=0x00000000 thread=0xfb00003c osize=0x00090000
+1796579883.6 
+1796579883.6 -------------------------------------------------------------------------------
+1796579883.6 Loaded EXE default.xex (\Device\Harddisk0\Partition1\Apps\GuideCheck\default.xex)
+1796579883.6 -------------------------------------------------------------------------------
+1796579883.6 Mapped 0x82000000 thru 0x82090000 (PE base 0x82000000)
+1796579883.6 Import dynamic library      xam.xex
+1796579883.6 Import dynamic library xboxkrnl.exe
+1796579883.6 -------------------------------------------------------------------------------
+1796579883.6 WRN[XAM]: Failed setting DVD spindle speed to 4 (C0000013)
+1796579883.6 create thread=0xf9000000 start=0x8175df50
+1796579883.7 WRN[XAM]: XamNatalDevicePriSendHardwareStatusChangedNotification: Device:C00000A3 Bits:1 Detroit:C00000A3 Aspen:00000000 PS1080:C00000A3
+1796579883.7 
+1796579883.7 WRN[XAM]: XamNatalDevicePriSendHardwareStatusChangedNotification: SetLED BLINKING GREEN
+1796579883.7 terminate thread=0xfb000044
+1796579884.1 WRN[XAM]: XamNatalDevicePriSetStateCommon: (XamKinectState_CheckForUpdate)=>(XamKinectState_InitAudio) L2178 F0
+1796579884.1 WRN[XAM]: XamNatalDevicePriSendHardwareStatusChangedNotification: Device:C00000A3 Bits:1 Detroit:C00000A3 Aspen:00000000 PS1080:C00000A3
+1796579884.1 
+1796579884.1 WRN[XAM]: XamNatalDevicePriSendHardwareStatusChangedNotification: Device status stopped from firing twice (0x00000001)
+1796579884.1 WRN[XAM]: XamNatalDevicePriSendHardwareStatusChangedNotification: SetLED BLINKING GREEN
+1796579886.2 execution started
+1796579888.2 execution started
+1796579889.0 0000000039794cea  0003 fb000034 00000008 [xamdeviceauth.cpp(02967)]: XamDeviceAuth: ***** AUTHENTICATION SUCCEEDED *****
+1796579889.2 WRN[XAM]: XamNatalDevicePriSetStateCommon: (XamKinectState_Authenticate)=>(XamKinectState_InitCompletion) L2318 F0
+1796579889.8 WRN[XAM]: XamNatalDeviceAudioCalibrate: MEC successfully calibrated
+1796579889.8 WRN[XAM]: XamNatalDevicePriAltairCompleteInitialization: Microphone array successfully started
+1796579889.8 WRN[XAM]: XamNatalDevicePriCloseSepPackage
+1796579889.8 WRN[XAM]: XamNatalDevicePriSetStateCommon: (XamKinectState_InitCompletion)=>(XamKinectState_WaitColor) L2406 F0
+1796579889.8 WRN[XAM]: XamNatalDevicePriTaskFunc: Waiting up to 60000ms for sensor to be ready
+1796579889.9 WRN[XAM]: XamNatalDevicePriSendHardwareStatusChangedNotification: Device:C00000A3 Bits:1 Detroit:00000000 Aspen:00000000 PS1080:C00000A3
+1796579889.9 
+1796579889.9 WRN[XAM]: XamNatalDevicePriSendHardwareStatusChangedNotification: Device status stopped from firing twice (0x00000001)
+1796579889.9 WRN[XAM]: XamNatalDevicePriSendHardwareStatusChangedNotification: SetLED BLINKING GREEN
+1796579892.0 execution started
+1796579894.0 execution started
+1796579894.4 WRN[XAM]: XamNatalDevicePriSendHardwareStatusChangedNotification: Device:00000000 Bits:3 Detroit:00000000 Aspen:00000000 PS1080:00000000
+1796579894.4 
+1796579894.4 WRN[XAM]: XamNatalDevicePriSendHardwareStatusChangedNotification: SetLED GREEN
+1796579894.8 WRN[XAM]: XamNatalDevicePriSetStateCommon: (XamKinectState_WaitColor)=>(XamKinectState_WaitDepth) L2421 F0
+1796579896.9 execution started
+1796579897.8 WRN[XAM]: XamNatalDevicePriTaskFunc: Result - 0x10000000
+1796579897.8 WRN[XAM]: XamNatalDevicePriTaskFunc: queryStatus.TiltStatus - 0x0
+1796579897.8 WRN[XAM]: XamNatalDevicePriTaskFunc: queryStatus.MicStatus - 0x0
+1796579897.8 WRN[XAM]: XamNatalDevicePriTaskFunc: queryStatus.CamStatus- 0x0
+1796579897.8 WRN[XAM]: XamNatalDevicePriTaskFunc: Kinect ready.  Result - 0
+1796579897.8 WRN[XAM]: XamNatalDevicePriSetStateCommon: (XamKinectState_WaitDepth)=>(XamKinectState_Ready) L2472 F0
+1796579899.9 execution started
+1796579901.9 execution started
+1796579903.9 execution started
+1796579905.9 execution started
+1796579907.9 execution started
+1796579909.9 execution started
+1796579911.9 execution started
+1796579914.0 execution started
+1796579916.0 execution started
+1796579918.0 execution started
+1796579920.0 execution started
+1796579922.1 execution started
+1796579924.1 execution started
+1796579926.1 execution started
+1796579928.1 execution started
+1796579931.2 execution started
+1796579933.2 execution started
+1796579935.2 execution started
+1796579937.3 execution started
+1796579939.3 execution started
+1796579941.3 execution started
+1796579943.3 execution started
+1796579945.3 execution started
+1796579947.4 execution started
+1796579949.4 execution started
+1796579951.4 execution started
+1796579953.4 execution started
+1796579955.5 execution started
+1796579957.5 execution started
+1796579959.5 execution started
+1796579961.5 execution started
+1796579964.6 execution started
+1796579966.6 execution started
+1796579968.6 execution started
+1796579970.7 execution started
+1796579972.7 execution started
+1796579974.7 execution started
+1796579976.7 execution started
+1796579978.7 execution started
+1796579980.7 execution started
+1796579982.8 execution started
+1796579984.8 execution started
+1796579986.8 execution started
+1796579988.9 execution started
+1796579990.9 execution started
+1796579992.9 execution started
+1796579994.9 execution started
+1796579998.0 execution started
+1796580000.0 execution started
+1796580002.0 execution started
+1796580004.0 execution started
+1796580006.0 execution started
+1796580008.0 execution started
+1796580010.1 execution started
+1796580012.1 execution started
+1796580014.1 execution started
+1796580016.2 execution started
+1796580018.2 execution started
+1796580020.2 execution started
+1796580022.2 execution started
+1796580024.2 execution started
+1796580026.3 execution started
+1796580028.3 execution started
+1796580031.3 execution started
+1796580033.3 execution started
+1796580035.4 execution started
+1796580037.4 execution started
+1796580039.4 execution started
+1796580041.4 execution started
+1796580043.5 execution started
+1796580045.5 execution started
+1796580047.5 execution started
+1796580049.5 execution started
+1796580051.5 execution started
+1796580053.6 execution started
+1796580055.6 execution started
+1796580057.6 execution started
+1796580059.7 execution started
+1796580061.7 execution started
+1796580064.7 execution started
+1796580066.7 execution started
+1796580068.8 execution started
+1796580070.8 execution started
+1796580072.8 execution started
+1796580074.8 execution started
+1796580076.8 execution started
+1796580078.9 execution started
+1796580080.9 execution started
+1796580082.9 execution started
+1796580084.9 execution started
+1796580087.0 execution started
+1796580089.0 execution started
+1796580091.0 execution started
+1796580093.0 execution started
+1796580095.0 execution started
+1796580098.1 execution started
+1796580100.1 execution started
+1796580102.1 execution started
+1796580104.2 execution started
+1796580106.2 execution started
+1796580108.2 execution started
+1796580110.2 execution started
+1796580112.2 execution started
+1796580114.3 execution started
+1796580116.3 execution started
+1796580118.3 execution started
+1796580120.3 execution started

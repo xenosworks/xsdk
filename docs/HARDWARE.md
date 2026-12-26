@@ -5445,3 +5445,56 @@ folder on the same boot (logs: `results/2026-11-16-malloc-16/`: `xsdk_test.log` 
   small sizes, calloc's, mapped blocks and realloc's. Of the 22, 4 file checks failed on an exFAT drive, 16 network
   checks on a socket refused 10013 at boot, and 2 controller checks with no pad connected (0x48F). The map, realloc,
   memalign, calloc and fragmentation checks passed in both.
+
+## XAM's time comes at a line of the display (2026-12-06)
+
+On the devkit (192.168.11.237, kernel 2.0.17559.0, RGLoader with XBDM) XAM's UI froze over xsdk titles: guide_check's
+Guide stopped on the first frame of its opening, a white panel with the bar moving under it, and wouldn't close, nor
+the title end; `XamShowKeyboardUI` from a title was accepted, `XN_SYS_UI` opened and XAM drew every frame, yet the
+keyboard showed only once the title had exited. Commercial titles' Guide worked there. The logs and the probe's
+readings are in [results/2026-12-06-guide-devkit](../results/2026-12-06-guide-devkit/).
+
+- **The GPU did its part.** While frozen, the swap's fence landed every frame (the write-back word at 0x30 held the
+  value `VdGetSystemCommandBuffer` gave), and XAM's commands ran every frame, drawing the title's frame under them;
+  but XAM gave a new command buffer only 4 or 5 times in some 4,800 frames: its UI never built the next frame.
+- **XAM's UI thread never ran.** XBDM's thread list showed every XAM thread waiting but "XAM UI", whose saved context
+  stayed at the kernel's return from an interrupt (0x8009b154 after 0x8009bed8) on processor 2, with the console
+  stopped as well. It was in processor 2's ready list at priority 7 (PCR 0x80242000, list 0x802421A0, ready summary
+  0x80) beside XAM Scheduler, while processor 2 ran only its idle thread and a canary of the title's
+  (`tests/probe_ui_starve.c`, a sampler on another hardware thread reading each processor's running thread at PCR
+  0x80240000 + 0x1000 n, + 0x100). Sampling from XBDM instead sees only XBDM's "Devkit Command Thread", which serves the
+  read.
+- **The kernel lets system threads run only in slices.** Choosing a ready thread (0x8009e5f0), it takes only those
+  whose priority's bit is set in the processor's mask at PCR + 0x164: 0xF6DBFC03 normally, which leaves out priorities
+  2 to 9, XAM's; 0xEDB403FF during a system slice. A slice starts when PCR + 0x1A is set, by 0x8009a798 on the
+  processors in the mask at 0x801D06A0 (0x3C, hardware threads 2 to 5, by IPI to the others), and the decrementer
+  ends it after the length at 0x801D06A4 (0xC350).
+- **The slice comes from the display's line interrupt.** The display interrupt handler (0x80102dd0, after it calls the
+  title's graphics interrupt callback) grants it when the status register 0x1951 has bit 16, the line interrupt of
+  `D1MODE_VLINE_START_END` (0x194E, at 0x7FC86538). The kernel places that line 6% of the viewport before its end, even
+  (0x80102e80, the percentage at 0x801D21EC): 676 of the 720p viewport, 0x02A502A4.
+- **xsdk's sized flip moved the viewport from under it.** Since "Letterbox by drawing into 4:3 front buffers"
+  (`d42350f`, 2026-10-20), `xsdk_present` shows XAM's 852x480 surface through `xsdk_display_flip_sized`, which writes
+  the scaler itself: the line counter then counts 480 viewport lines and never reaches 676, so no system slice comes
+  and XAM, once its UI thread is preempted, never runs again. D3D sets the scaler through the kernel, which places the
+  line with it. The October pass on the retail console predates `d42350f`; nothing here is the devkit's own.
+- **The probe measured it.** With the keyboard open, processors 2 to 5 had the system mask in 0 of 4,000 samples
+  (79 of 991 before it opened, about 8%).
+
+So `write_scaler` (src/display.c) now places the line at the same share of each viewport it writes, the kernel's line
+scaled by the new height over the height it was placed in, and `xsdk_display_close` puts the kernel's back. With it:
+
+- **probe_ui_starve:** the line went to 450 (0x01C301C2) under XAM's surface; processors 2 to 5 had the system mask
+  in 160 of 4,000 samples with the keyboard open; and the keyboard showed while the title ran.
+- **guide_check passed 8 of 8 on the devkit** (`guide_check.log`): the user opened and closed the Guide twice over
+  the moving bar; XAM drew 1,058 frames, every one shown, its command buffer changing 642 times; no frame missed its
+  vblank.
+- **save_check passed 12 of 12 with Player1 signed in** (`save_check.log`): the keyboard showed and gave back
+  'xsdk', and the message box closed on its first button, the bar moving under both. The launch before it read back a
+  save from a launch with nobody signed in, and failed only the two read-back checks (`save_check_stale_marker.log`).
+- **ui_check** (`tests/ui_check.c`) checks it unattended: the title opens the keyboard itself, then for 5 s counts
+  XAM's new command buffers and samples hardware thread 2's ready mask, and has XAM end it as Xbox Home does. With
+  the fix it passed 6 of 6, XAM's commands changing 51 times and the thread in a system slice in 200 of 2,500
+  samples, and the console went back to the dashboard (`ui_check.log`). Built without it, it failed those two
+  checks, 0 changes and 0 samples, and the title presented on with the keyboard frozen until the console was
+  rebooted (`ui_check_without_fix.log`).
