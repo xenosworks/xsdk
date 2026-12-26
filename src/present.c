@@ -80,51 +80,6 @@ typedef struct {
 
 static Present present;
 
-// What D3D tells XAM about the title's display, 64 bytes, which XAM draws the frame under the Guide by: the front
-// buffer's size and the output's, then the scaler between them, the front buffer's corners, the output's size and the
-// filters, 0 for the defaults (docs/HARDWARE.md, "The Guide shows through VdSwap").
-typedef struct {
-	uint16_t front_width;
-	uint16_t front_height;
-	uint16_t output_width;
-	uint16_t output_height;
-	uint32_t left;
-	uint32_t top;
-	uint32_t right;
-	uint32_t bottom;
-	uint32_t scaled_width;
-	uint32_t scaled_height;
-	uint32_t filters[8];
-} DisplayDescription;
-
-_Static_assert(sizeof(DisplayDescription) == 64, "XAM copies 64 bytes");
-
-enum {
-	// VdCallGraphicsNotificationRoutines's event for a DisplayDescription.
-	EVENT_DISPLAY = 1,
-};
-
-// Without it XAM keeps whatever display it was told of before, and draws that much of the frame: 640x480 of 1280x720
-// on the console.
-static void describe_display(uint32_t width, uint32_t height)
-{
-	uint32_t output_width = 0;
-	uint32_t output_height = 0;
-	if (!xsdk_display_output(&output_width, &output_height))
-		return;
-	const DisplayDescription description = {
-		.front_width = (uint16_t)width,
-		.front_height = (uint16_t)height,
-		.output_width = (uint16_t)output_width,
-		.output_height = (uint16_t)output_height,
-		.right = width,
-		.bottom = height,
-		.scaled_width = output_width,
-		.scaled_height = output_height,
-	};
-	VdCallGraphicsNotificationRoutines(EVENT_DISPLAY, &description);
-}
-
 // Runs in the kernel's interrupt handling, twice a frame; it only reads registers, flips and counts.
 static void on_interrupt(uint32_t source, void *context)
 {
@@ -194,13 +149,16 @@ NTSTATUS xsdk_present_open(
 		.showed_system = splash_held && letterbox };
 	// XAM is told of the whole front buffer, bars and all, as VdSwap hands it over.
 	present.sized = xsdk_display_plan(present.width, present.height, present.width, &present.own_size);
-	describe_display(present.width, present.height);
+	xsdk_display_describe(present.width, present.height);
 	const uint32_t pixels = xsdk_gpu_resolve_bytes(present.width, present.height) / 4;
 	for (uint32_t i = 0; i < buffer_count; i++) {
 		present.buffers[i] = xsdk_gpu_alloc(pixels * 4);
 		if (!present.buffers[i]) {
 			for (uint32_t j = 0; j < i; j++)
 				xsdk_gpu_free(present.buffers[j]);
+			// The fade shows its steps on the open display: it ends before the display closes.
+			if (splash_held)
+				xsdk_splash_settle();
 			xsdk_display_close();
 			if (splash_held)
 				xsdk_splash_free();
@@ -237,6 +195,9 @@ static void release_splash(void)
 NTSTATUS xsdk_present_begin(uint32_t *address, uint32_t timeout_ms)
 {
 	assert(present.open);
+	// The logo may still be fading in; it has to be done showing its steps before the first frame flips.
+	if (present.splash_held && !present.flipped)
+		xsdk_splash_settle();
 	release_splash();
 	const uint32_t frame = present.queued;
 	const uint32_t needed = frame - present.buffer_count + 2;
@@ -318,6 +279,9 @@ void xsdk_present_close(void)
 		(void)xsdk_thread_sleep(1);
 	// So the kernel doesn't call into the title once it unloads; XAM runs again afterwards (docs/HARDWARE.md).
 	VdSetGraphicsInterruptCallback(0, 0);
+	// Closed before the first frame, the logo may still be fading in on the display.
+	if (present.splash_held)
+		xsdk_splash_settle();
 	xsdk_display_close();
 	if (present.splash_held)
 		xsdk_splash_free();

@@ -37,9 +37,18 @@ static inline uint32_t xsdk_gpu_type3(uint32_t opcode, uint32_t payload_dwords)
 }
 
 // Takes the GPU from XAM's D3D device, sets up the ring, and sets the GPU up as libxenon does (docs/HARDWARE.md).
+// Opened again while open, it only counts the open: each open has its close.
 NTSTATUS xsdk_gpu_open(void);
-// Writes back the registers the SDK changed and gives the GPU back to XAM. The title's exit calls it too.
+// Writes back the registers the SDK changed and gives the GPU back to XAM, at the close of the first open.
 NTSTATUS xsdk_gpu_close(void);
+// Closes it however many opens are left; the title's exit calls it.
+NTSTATUS xsdk_gpu_close_all(void);
+// Says the title's GPU work is at a boundary: nothing it set on the GPU is to carry into what it queues next. Until
+// then, while the splash is up (xsdk_splash_begin, until the first frame), the splash presents frames of its own
+// through VdSwap, so XAM's notifications show over it, and XAM's drawing may change any of the GPU's state. The title's
+// next GPU call takes the GPU back, waiting out a frame under way. Without the splash it does nothing; a title that
+// never calls it keeps the splash still, XAM's notifications waiting for its first frame.
+void xsdk_gpu_release(void);
 // Returns room for dword_count dwords; write them all, with volatile stores, before the next call.
 volatile uint32_t *xsdk_gpu_reserve(uint32_t dword_count);
 // Submits everything written so far, then a fence; returns the fence's number.
