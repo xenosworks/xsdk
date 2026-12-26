@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "xsdk/display.h"
 #include "xsdk/gpu.h"
 
 // Register indices (xenia:src/xenia/gpu/register_table.inc), else Xenia's style for ones it doesn't name.
@@ -303,7 +304,7 @@ void xsdk_gpu_resolve_band(uint32_t target, const XsdkTexture *texture, const fl
 void xsdk_display_flip(uint32_t address);
 
 enum {
-	DISPLAY_SCALER_REGISTERS = 10,
+	DISPLAY_SCALER_REGISTERS = 16,
 };
 
 // A surface's size and the scaler that fills the output with it, planned outside the vblank callback.
@@ -315,12 +316,29 @@ typedef struct {
 } DisplaySize;
 
 // Plans a surface of this size filling the output, as the 720p mode's front buffer does; false where the display isn't
-// on that mode's scaling (the kernel's mode, an interlaced output).
+// on that mode's scaling (the kernel's mode).
 bool xsdk_display_plan(uint32_t width, uint32_t height, uint32_t pitch, DisplaySize *size);
+// What xsdk_display_show shows a surface of the mode's size with: letterboxed where the display is, the output's
+// window holding the bars, for the splash and xsdk_present's frames alike.
+void xsdk_display_mode_plan(uint32_t pitch, DisplaySize *size);
 // The output the display's scaling fills; false where the display isn't on the 720p mode's scaling.
 bool xsdk_display_output(uint32_t *width, uint32_t *height);
-// Whether the 720p mode's frames are to be letterboxed: the screen is 4:3, or the title forced it.
+// Whether the 720p mode's frames are letterboxed: the screen is 4:3, or the title forced it.
 bool xsdk_display_letterboxed(void);
+volatile const uint32_t *xsdk_gpu_debug_ring(uint32_t *dwords);
+// The front buffer's size a mode gives on the open display's output: for xsdk_present_open, which takes over a display
+// the splash opened in the 720p mode.
+void xsdk_display_mode_size(XsdkDisplayMode mode, uint32_t *width, uint32_t *height);
+// Tells XAM the title's front buffer is width by height (VdCallGraphicsNotificationRoutines' event 1), which it draws
+// the frame under its own UI by (docs/HARDWARE.md, "The Guide shows through VdSwap").
+void xsdk_display_describe(uint32_t width, uint32_t height);
+// As the display is about to go to XAM: where its mode isn't the one XAM was told of any more, and frames of width by
+// height were scaled down to that one, the kernel's scaler and its record of it are set to scale nothing, and it gives
+// true: the frame on screen is then read as the old mode's size, and should be black.
+bool xsdk_display_unscale_changed(uint32_t width, uint32_t height);
+// The surface the display showed when it opened: its address, pitch and height in pixels. For the splash, which fades
+// from it.
+void xsdk_display_opened_on(uint32_t *address, uint32_t *pitch, uint32_t *height);
 // As xsdk_display_show, a surface of a planned size.
 NTSTATUS xsdk_display_show_sized(uint32_t address, const DisplaySize *size);
 // As xsdk_display_flip, to a surface of a planned size: the scaler and the surface's size change first when they
@@ -340,8 +358,17 @@ typedef struct {
 // frame into a surface of XAM's, and the set-up is queued again after them; true, with that surface, while it's to show
 // instead of the front buffer (docs/HARDWARE.md, "The Guide shows through VdSwap").
 bool xsdk_gpu_swap(volatile const uint32_t *front_buffer, uint32_t width, uint32_t height, GpuSurface *shown);
-// For xsdk_present_open: whether the splash's display can be taken over, leaving the logo up, and its size.
-bool xsdk_splash_hand_over(uint32_t *width, uint32_t *height);
+// While a splash's frames may run, xsdk_gpu_release lets the splash's thread swap them; off, the GPU is the title's.
+void xsdk_gpu_share(bool on);
+// For the splash's thread: xsdk_gpu_swap of its front buffer and a fence after it, if the title has released the GPU;
+// false, swapping nothing, if it hasn't. shown gets XAM's surface while that's to show instead (width 0 otherwise).
+bool xsdk_gpu_shared_swap(
+	volatile const uint32_t *front_buffer, uint32_t width, uint32_t height, GpuSurface *shown, uint32_t *fence);
+// For xsdk_present_open: whether the splash's display can be taken over in this mode, leaving the logo up, and the
+// size of the mode's front buffer.
+bool xsdk_splash_hand_over(XsdkDisplayMode mode, uint32_t *width, uint32_t *height);
+// Waits for a handed-over splash to end its fade, which goes on after the hand-over; call before the first flip.
+void xsdk_splash_settle(void);
 // Frees a handed-over splash's buffers, once nothing shows them.
 void xsdk_splash_free(void);
 // A texel's byte offset in Xenos's tiled layout, the pitch a multiple of 32.

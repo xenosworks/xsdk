@@ -5445,3 +5445,938 @@ folder on the same boot (logs: `results/2026-11-16-malloc-16/`: `xsdk_test.log` 
   small sizes, calloc's, mapped blocks and realloc's. Of the 22, 4 file checks failed on an exFAT drive, 16 network
   checks on a socket refused 10013 at boot, and 2 controller checks with no pad connected (0x48F). The map, realloc,
   memalign, calloc and fragmentation checks passed in both.
+
+## A splash shown before the GPU opens stays behind the boot animation (2026-12-06)
+
+dotnet-runtime-xenon's host (a .NET app's title, drawing through vulkan4xenon) showed the app's own splash image as its
+first step, before vulkan4xenon's `vkCreateDevice` opened the GPU. That broke `xsdk_splash_begin`'s rule that the GPU
+be open; this is what breaking it does. The devkit was rebooted and the title started at once, while the console's
+boot animation still played. XBDM's `screenshot` was taken every 1.4 s, and the user watched the TV (logs and the
+screenshots' mean bytes: `results/2026-12-06-splash-before-gpu-open/`).
+
+- **The boot animation stayed on screen** (run 3). The splash showed for a moment, then the boot animation's last frame
+  came back, and stayed until the app's first frame 15 s later. Every screenshot showed it, as the user did.
+- **It took the display back at once.** Read straight after the splash was shown, `D1GRPH_PRIMARY_SURFACE_ADDRESS`
+  already held another address, 0x1FC59000. It held that until `xsdk_gpu_open`.
+- **`xsdk_gpu_open` stops it** (run 4). The splash shown again once the GPU was open stayed up until the first present,
+  about 14 s later.
+- **With the GPU opened first, the splash holds** (run 5). The title opened the GPU, then showed the splash, and
+  vulkan4xenon's open became a second one (`xsdk_gpu_open` counts opens). The splash was the first screenshot and the
+  only one until the app's first frame. `D1GRPH_PRIMARY_SURFACE_ADDRESS` read the splash's buffer throughout.
+- **XBDM's screenshot shows what's on screen.** It reports a 1280x720 tiled 8888 front buffer (format 0x98280186), and it
+  showed the boot animation, then the splash, then the app, as the user saw them.
+
+## A title's own splash image (2026-12-06)
+
+`xsdk_test` on the devkit, with `tests/test_splash.c` (log: `results/2026-12-06-splash-image/xsdk_test.log`): 671
+checks passed and 3 failed, the 3 network checks with no `net_host.txt` beside the title.
+
+- **A 640x360 image faded in and stayed up.** `xsdk_splash_begin` took at least the half second of the fade, and
+  `D1GRPH_PRIMARY_SURFACE_ADDRESS` then read a new buffer; `xsdk_splash_end` put back the address from before.
+- **A second begin kept it,** the display reading the same buffer.
+- **The GPU's opens count:** a second open and its close left the GPU running, its clock going on, and
+  `xsdk_gpu_close_all` closed both, the next open's set-up restarting the clock.
+- **On the TV, a 1280x720 image faded in as the logo does.** That was dotnet-runtime-xenon's host showing an app's
+  splash with the GPU open first, then the app's frames replacing it. The user watched it.
+
+## XAM's notifications over the splash (2026-12-07)
+
+A notification queued while the splash was up ("Player1 signed in", or `XNotifyQueueUI`) didn't show until the
+title's first frame: XAM draws its notifications only in a frame the title hands `VdSwap`, and the splash showed its
+buffer on the display without one. The splash's thread now goes on after the fade, handing the splash's buffer to
+`VdSwap` every 20 ms while the title has released the GPU (`xsdk_gpu_release`). The GPU's ring and xsdk's state are
+the title's thread's, so the lending works by the inline window: released, it stays closed, the title's next packet
+goes through `xsdk_gpu_reserve`, and that takes the GPU back, waiting for a frame the splash's thread is swapping
+under a lock. `xsdk_gpu_execute`, `record_begin`, `rectangle` and the last close take it back too. XAM's commands may
+change any of the GPU's state, so a release says nothing the title set is to carry over, and once XAM has drawn, the
+title's thread forgets xsdk's caches of what's set (shaders, target, hierarchical depth, clip control).
+
+`tests/splash_check.c` on the devkit (RGLoader, kernel 17559; logs in `results/2026-12-07-splash-notifications/`):
+7 of 7 passed.
+
+- **Released, the splash swapped about 200 frames in 6 s, XAM's commands in every one,** after an
+  `XNotifyQueueUI` (xam ordinal 0x290, type 14, any user, priority 2): `VdGetSystemCommandBuffer` gave 411 to 4,215
+  dwords of commands a frame from its three buffers in turn. The user saw the notification over the splash on the TV.
+- **XAM drew none of it into a surface the title shows.** Unlike the Guide, `VdSwap` gave back the title's own buffer:
+  word 2 of the system command buffer was 0 in every frame. XBDM's `screenshot` of the front buffer showed the logo
+  alone throughout, its mean bytes the same in all 15, while the TV showed the notification over it: XAM shows it
+  apart from the front buffer (the display's overlay is the likely place; not read).
+- **Held by the title, nothing went through:** after the title's own fence, 0 swaps in 6 s, and a notification queued
+  then waited.
+- **Released again, it showed:** 198 swaps, XAM drawing in each.
+
+`xsdk_test`'s `test_splash` checks the same lending without a notification (frames while released, none after the
+title's fence, frames again after a release): passed on the devkit, `results/2026-12-07-splash-notifications/xsdk_test.log`
+(the other failures there are the network checks, run without the PC's echo server and the insecure sockets flag, and
+the controller's, with no controller on).
+
+## A 1920x1080 front buffer shown 1:1 (2026-12-07)
+
+On a 1080p TV the console's output is 1920x1080, and a 1280x720 front buffer goes through the 2-tap scaler to get
+there: text drawn at 720p comes out soft beside the dashboard's, which draws at 1080p. `XSDK_DISPLAY_1080P` asks
+`xsdk_display_open` for a 1920x1080 front buffer where `VdQueryVideoMode` reports a 1920x1080, progressive, widescreen
+output and the letterbox isn't forced. The scaler is then left off, as for any front buffer the size of the output
+(`plan_values`), and the buffer is scanned out pixel for pixel. Anywhere else the open falls back to the 720p mode and
+says so through the size it returns.
+
+The splash runs at 1280x720 whatever the mode. `xsdk_present` opened at 1920x1080 changes the display's size with its
+first flip, as a flip of XAM's surface does. Until then the splash's own frames go on, so XAM's notifications ("Player1
+signed in") come and go over the splash while the title starts: XAM draws them by the display it was last told of, so
+`xsdk_present_open` tells it of the 1920x1080 front buffers only when the first frame begins, after the splash's frames
+have stopped. Told at the open, XAM drew into 1920x1080 surfaces the splash's frames couldn't show, and they were
+stopped at the open instead: a notification shown then stayed on screen until the title's first frame, more than ten
+seconds in a .NET app started with its JIT.
+
+On the devkit, at a 1080p output, Silverdash360 drew at 1920x1080 through vulkan4xenon's second display mode:
+
+- The first frame came at the same time as at 720p (18.9 s from the kernel's start, against 19.1 s before).
+- Scrolling the hub's first row, Skia's render took 14.3 and 9.0 ms a frame right and left, against 10.8 and 7.0 ms
+  at 720p; the median frame 28 and 17 ms, against 20 and 17 ms. A 1920x1080 front buffer is 2.25 times the pixels,
+  and a pass over it with a depth buffer no longer fits in eDRAM at once (vulkan4xenon tiles it).
+- Three 1920x1080 front buffers take 24.9 MB, against 11.1 MB at 1280x720.
+- Read back from the GPU, its text matched the dashboard's own at 1080p for sharpness; the 720p frame, scaled by the
+  console, was visibly softer.
+
+## The kernel's front buffer on standard-definition outputs (2026-12-11)
+
+The devkit on a composite and S-Video cable (AV pack 7), its mode set as a dashboard sets one, with
+`VdSetDisplayModeOverride` and then `VdSetDisplayMode(0)`, and the title started again. Display registers read in the
+running title; the kernel's mode from `VdQueryVideoMode`.
+
+- **`VdEnumerateVideoModes` lists 640x480 and 720x480 interlaced at 59.94 Hz and 640x576 and 720x576 interlaced at
+  50 Hz** on this cable; the kernel refuses an override for any other mode, 480p, 720p, 1080i and VGA's among them.
+- **The front buffer is the viewport, 0x6534 (`AVIVO_D1MODE_VIEWPORT_SIZE`):** 640x480, 704x480 for 720x480, 640x576
+  and 704x576 for 720x576. 0x6110's pitch and 0x6138's height follow it. The scaler is on (0x6590 = 1) with a vertical
+  ratio of 1.0 except at 640x480 after a start alone, which kept 1.333 (0x01555540 in 0x65C4).
+- **`VdSetDisplayMode(0)` takes the override into use.** Without it a title started again keeps the old viewport: an
+  override of 720x480 still gave 640x480. With it the viewport became 704x480 before the next start. `VdQueryVideoMode`
+  then reported 640x480 interlaced again: the kernel forgets the override as the title ends (below, "The output
+  keeps a title's mode").
+- **Widescreen and 4:3 give the same front buffer;** the kernel doesn't letterbox, so a title places its frame itself.
+- **vulkan4xenon's display on it:** its first mode takes `xsdk_display_planned_size`'s size, and an app drawing at
+  1280x720 into a texture of its own then draws that onto the swapchain image, across it when widescreen and in a 4:3
+  band otherwise. The front buffer, read back over XBDM, shows the frame whole in all four modes, 4:3 and widescreen (six of the eight pairs tried).
+- **The Guide still doesn't show there** (TODO.md), and the vulkan4xenon test title draws at a fixed 1280x720, so its
+  presenting tests can't pass on these outputs.
+
+## The output keeps a title's mode (2026-12-11)
+
+The devkit on HDMI (AV pack 8), its display listing 1080p at 60 and 50 Hz, 720p at 59.94 and 50 Hz, 576p at 50 Hz,
+480p, 640x480, 1024x768 and 1280x1024; the kernel takes an override for exactly those. Read from the debug kernel
+2.0.17489.0 with its symbols, and XAM's with its own, then checked on the devkit.
+
+- **`VdQueryVideoMode` doesn't read the output:** it works the mode out from the settings and the override now
+  (`VdpQueryVideoMode`, `VdpGetPreferredVideoModeIndex`). `VdQueryRealVideoMode` is the same without the substitution
+  of the driver's internal resolutions.
+- **The kernel forgets a title's override as it ends** (`VdpTerminateNotification` calls
+  `VdSetDisplayModeOverride(0, …)`) and leaves the output as it is. A D3D title sets it again as its device starts:
+  XAM's `D3D::VideoModeInitialize` calls `VdSetDisplayMode(0x40000000 | …)`. xsdk didn't, so after a title that set
+  576p at 50 Hz the next found the output there, 864x625 in the CRTC's totals, while `VdQueryVideoMode` said 1080p at
+  60 Hz. Its splash and display opened for 1080p, scaled 1280x720 up to 1080 lines on a 576-line output, and no
+  vblank came: nothing flipped and the title hung on its splash, the splash's top left corner on the screen.
+  xsdk now calls `VdSetDisplayMode` once a title before the display is first read (src/display.c, `take_kernel_mode`).
+  Its 0x40000000 flag sets bit 0 of 0x1E4E; xsdk keeps that bit as it finds it.
+- **On HDMI, the settings give only 60 Hz modes.** `VdpGetPreferredVideoModeIndex` reads the HDMI resolution
+  (setting 0x13, width high and height low, negative for progressive 1080) only where the output is HDMI's, and asks
+  for 60 Hz there; the cable's alternate timing (setting 0x2B, two bits a cable) picks among timings of that size and
+  rate. 1080p50, 720p50 and 576p50 are a title's override alone, for as long as it runs.
+- **XAM learns of a mode change from the kernel's graphics notifications** (`VdCallGraphicsNotificationRoutines`; its
+  `UIThreadVdCallback` copies the 0x58-byte display information and sets `g_fDisplayModeChanged`), and its render
+  worker then calls `D3DDevice_OnVideoModeChange` and sets its scaler up again.
+- **A title that sets a mode of its own while xsdk's splash shows** (a dashboard putting back a 50 Hz mode at its
+  start, say) gets a display opened anew for it: the splash isn't handed over (src/splash.c).
+- With these, Silverdash360 showed its frame whole in all nine modes, 576p50, 720p50 and 1080p50 too, and after a cold
+  start back into 576p50 (its own saved mode, set again before its display opens).
+
+## The splash fades from the boot animation's last frame (2026-12-12)
+
+On the devkit (kernel 17559, display on HDMI), each title started straight after a reboot, while the boot animation
+played (logs: [results/2026-12-12-splash-from-boot-frame](../results/2026-12-12-splash-from-boot-frame/)).
+
+- **The animation's frame stays on screen, readable.** `tests/probe_boot_frame.c` found the display showing a
+  1280x720 surface at 0x1FC59000, pitch 1280, `D1GRPH_CONTROL` 2, as the splash's own buffers show. Of the kernel's
+  physical windows, 0xBFC59000 (64 KB pages) wasn't mapped; 0xDFC59000 (16 MB pages) was, read-only, and
+  `MmGetPhysicalAddress` gave back 0x1FC59000; 0xFFC58000 (4 KB pages, a page lower) mapped it too. Every page of the
+  surface was valid, and its words summed the same at the start, 3 s later, after `xsdk_gpu_open` and 2 s after that:
+  the animation had ended on that frame, and `xsdk_gpu_open` doesn't touch it.
+- **It's laid out as the splash's buffers are.** The display shows both through the same `D1GRPH_CONTROL`, so the
+  splash copies it word for word, without untiling, and mixes it with the splash pixel by pixel in the same layout.
+- **So the splash fades from it.** `xsdk_splash_begin` copies the surface the display showed when it opened, if it's
+  1280x720 and every page maps through the 16 MB window to the address the display reads, and mixes that copy into
+  the splash over the half second. Otherwise, as from a dashboard (XAM's black 640x480 surface at 0) or in Xenia, it
+  fades from black as before.
+- **What the screen did** (`tests/probe_splash_fade.c`, sampling three words of the shown buffer every 40 ms): the
+  first two frames held the animation's words exactly, then each step moved them evenly to the splash's (light grey
+  B2B1B1 to black, F1F1F1 to the logo's purple 2C16AC) over 500 ms, a step about every 41 ms, which is what mixing a
+  whole frame takes. Begin returned after 101 ms (the copy, the splash at full brightness, the thread). The user saw
+  the boot animation's frame fade into the logo.
+- **Xenon's VMX has no integer multiplies.** The first try mixed with `vmuleub`, and the fade's thread stopped at it
+  with 0xC000001D (illegal instruction). The mix is now eight `vavgub`s, one for each bit of the level from the
+  lowest, averaging with the splash where the bit is set and with the old frame where it isn't: old + (splash - old)
+  * level / 256 in each byte, give or take rounding, with the last step the splash itself.
+- **`xsdk_test`** passed 706 checks with 0 failed, its splash checks among them, both begins fading from the
+  animation's frame. In Xenia the log matched the run without this change line for line.
+
+## Static at a title's start and end (2026-12-12)
+
+Started from the devkit's shell, an xsdk title flashed static before its splash, and again as it exited; the user
+saw both. Started during the boot animation, it didn't. Logs (`-from-shell`) in
+[results/2026-12-12-splash-from-boot-frame](../results/2026-12-12-splash-from-boot-frame/).
+
+- **The surface at a start from the shell isn't black.** `tests/probe_boot_frame.c` started from the shell found the
+  display on the 640x480 surface at address 0, readable through 0xC0000000: all 307,200 words non-zero, the centre
+  0x33F2E356, the same before and after `xsdk_gpu_open`. Whatever the kernel keeps at the bottom of memory. The screen
+  is black only because the LUT is ("A title's buffer on screen").
+- **xsdk filled the LUT as the display opened,** while that surface was still up, so it showed as static until the
+  splash's first buffer. At close xsdk put the surface back with the LUT still filled: static again, until XAM showed
+  its own.
+- **Now the LUT is filled with the first surface of the title's own,** in `xsdk_display_show` or
+  `xsdk_display_show_sized`, and set back to black at `xsdk_display_close` before the old surface returns: 256 zeros
+  through `DC_LUT_30_COLOR` (0x6494) from index 0, as XAM writes its ramp.
+- **The user saw no static at either end,** and the shell came back as before: its start loads its own ramp.
+  `xsdk_test` passed 706 checks with 0 failed after the change.
+## XAM's time comes at a line of the display (2026-12-06)
+
+On the devkit (192.168.11.237, kernel 2.0.17559.0, RGLoader with XBDM) XAM's UI froze over xsdk titles: guide_check's
+Guide stopped on the first frame of its opening, a white panel with the bar moving under it, and wouldn't close, nor
+the title end; `XamShowKeyboardUI` from a title was accepted, `XN_SYS_UI` opened and XAM drew every frame, yet the
+keyboard showed only once the title had exited. Commercial titles' Guide worked there. The logs and the probe's
+readings are in [results/2026-12-06-guide-devkit](../results/2026-12-06-guide-devkit/).
+
+- **The GPU did its part.** While frozen, the swap's fence landed every frame (the write-back word at 0x30 held the
+  value `VdGetSystemCommandBuffer` gave), and XAM's commands ran every frame, drawing the title's frame under them;
+  but XAM gave a new command buffer only 4 or 5 times in some 4,800 frames: its UI never built the next frame.
+- **XAM's UI thread never ran.** XBDM's thread list showed every XAM thread waiting but "XAM UI", whose saved context
+  stayed at the kernel's return from an interrupt (0x8009b154 after 0x8009bed8) on processor 2, with the console
+  stopped as well. It was in processor 2's ready list at priority 7 (PCR 0x80242000, list 0x802421A0, ready summary
+  0x80) beside XAM Scheduler, while processor 2 ran only its idle thread and a canary of the title's
+  (`tests/probe_ui_starve.c`, a sampler on another hardware thread reading each processor's running thread at PCR
+  0x80240000 + 0x1000 n, + 0x100). Sampling from XBDM instead sees only XBDM's "Devkit Command Thread", which serves the
+  read.
+- **The kernel lets system threads run only in slices.** Choosing a ready thread (0x8009e5f0), it takes only those
+  whose priority's bit is set in the processor's mask at PCR + 0x164: 0xF6DBFC03 normally, which leaves out priorities
+  2 to 9, XAM's; 0xEDB403FF during a system slice. A slice starts when PCR + 0x1A is set, by 0x8009a798 on the
+  processors in the mask at 0x801D06A0 (0x3C, hardware threads 2 to 5, by IPI to the others), and the decrementer
+  ends it after the length at 0x801D06A4 (0xC350).
+- **The slice comes from the display's line interrupt.** The display interrupt handler (0x80102dd0, after it calls the
+  title's graphics interrupt callback) grants it when the status register 0x1951 has bit 16, the line interrupt of
+  `D1MODE_VLINE_START_END` (0x194E, at 0x7FC86538). The kernel places that line 6% of the viewport before its end, even
+  (0x80102e80, the percentage at 0x801D21EC): 676 of the 720p viewport, 0x02A502A4.
+- **xsdk's sized flip moved the viewport from under it.** Since "Letterbox by drawing into 4:3 front buffers"
+  (`d42350f`, 2026-10-20), `xsdk_present` shows XAM's 852x480 surface through `xsdk_display_flip_sized`, which writes
+  the scaler itself: the line counter then counts 480 viewport lines and never reaches 676, so no system slice comes
+  and XAM, once its UI thread is preempted, never runs again. D3D sets the scaler through the kernel, which places the
+  line with it. The October pass on the retail console predates `d42350f`; nothing here is the devkit's own.
+- **The probe measured it.** With the keyboard open, processors 2 to 5 had the system mask in 0 of 4,000 samples
+  (79 of 991 before it opened, about 8%).
+
+So `write_scaler` (src/display.c) now places the line at the same share of each viewport it writes, the kernel's line
+scaled by the new height over the height it was placed in, and `xsdk_display_close` puts the kernel's back. With it:
+
+- **probe_ui_starve:** the line went to 450 (0x01C301C2) under XAM's surface; processors 2 to 5 had the system mask
+  in 160 of 4,000 samples with the keyboard open; and the keyboard showed while the title ran.
+- **guide_check passed 8 of 8 on the devkit** (`guide_check.log`): the user opened and closed the Guide twice over
+  the moving bar; XAM drew 1,058 frames, every one shown, its command buffer changing 642 times; no frame missed its
+  vblank.
+- **save_check passed 12 of 12 with Player1 signed in** (`save_check.log`): the keyboard showed and gave back
+  'xsdk', and the message box closed on its first button, the bar moving under both. The launch before it read back a
+  save from a launch with nobody signed in, and failed only the two read-back checks (`save_check_stale_marker.log`).
+- **ui_check** (`tests/ui_check.c`) checks it unattended: the title opens the keyboard itself, then for 5 s counts
+  XAM's new command buffers and samples hardware thread 2's ready mask, and has XAM end it as Xbox Home does. With
+  the fix it passed 6 of 6, XAM's commands changing 51 times and the thread in a system slice in 200 of 2,500
+  samples, and the console went back to the dashboard (`ui_check.log`). Built without it, it failed those two
+  checks, 0 changes and 0 samples, and the title presented on with the keyboard frozen until the console was
+  rebooted (`ui_check_without_fix.log`).
+## XAM's notifications over the splash (2026-12-07)
+
+A notification queued while the splash was up ("Player1 signed in", or `XNotifyQueueUI`) didn't show until the
+title's first frame: XAM draws its notifications only in a frame the title hands `VdSwap`, and the splash showed its
+buffer on the display without one. The splash's thread now goes on after the fade, handing the splash's buffer to
+`VdSwap` every 20 ms while the title has released the GPU (`xsdk_gpu_release`). The GPU's ring and xsdk's state are
+the title's thread's, so the lending works by the inline window: released, it stays closed, the title's next packet
+goes through `xsdk_gpu_reserve`, and that takes the GPU back, waiting for a frame the splash's thread is swapping
+under a lock. `xsdk_gpu_execute`, `record_begin`, `rectangle` and the last close take it back too. XAM's commands may
+change any of the GPU's state, so a release says nothing the title set is to carry over, and once XAM has drawn, the
+title's thread forgets xsdk's caches of what's set (shaders, target, hierarchical depth, clip control).
+
+`tests/splash_check.c` on the devkit (RGLoader, kernel 17559; logs in `results/2026-12-07-splash-notifications/`):
+7 of 7 passed.
+
+- **Released, the splash swapped about 200 frames in 6 s, XAM's commands in every one,** after an
+  `XNotifyQueueUI` (xam ordinal 0x290, type 14, any user, priority 2): `VdGetSystemCommandBuffer` gave 411 to 4,215
+  dwords of commands a frame from its three buffers in turn. The user saw the notification over the splash on the TV.
+- **XAM drew none of it into a surface the title shows.** Unlike the Guide, `VdSwap` gave back the title's own buffer:
+  word 2 of the system command buffer was 0 in every frame. XBDM's `screenshot` of the front buffer showed the logo
+  alone throughout, its mean bytes the same in all 15, while the TV showed the notification over it: XAM shows it
+  apart from the front buffer (the display's overlay is the likely place; not read).
+- **Held by the title, nothing went through:** after the title's own fence, 0 swaps in 6 s, and a notification queued
+  then waited.
+- **Released again, it showed:** 198 swaps, XAM drawing in each.
+
+`xsdk_test`'s `test_splash` checks the same lending without a notification (frames while released, none after the
+title's fence, frames again after a release): passed on the devkit, `results/2026-12-07-splash-notifications/xsdk_test.log`
+(the other failures there are the network checks, run without the PC's echo server and the insecure sockets flag, and
+the controller's, with no controller on).
+## The console's recv takes no flags (2026-12-07)
+
+On the devkit's debug kernel, `NetDll_recv` with `MSG_PEEK` (flags 2) stops on an assert: the code compares the flags
+argument with 0 (`cmpwi cr6,r25,0`, at 0x81862370 in kernel 17559) and traps when it isn't. .NET's sockets peek, and a
+Silverdash360 build that fetched HTTPS through .NET's HttpClient stopped there as its first download began. Curl
+never peeks, so Https360 never met it.
+
+`recv` now keeps `MSG_PEEK` itself. A peek receives up to 256 bytes into the socket's own buffer and hands out a copy.
+The receives after it take the buffered bytes first. A zero-byte peek reads a byte, so it waits for data as POSIX's
+does. `poll` and `select` report a socket with buffered bytes as readable at once. `send`, `sendto` and `recvfrom`
+pass the console no flags at all.
+
+Before `send` passed 0, a run of the same build hung the whole devkit, XBDM included, a few seconds into its
+downloads. With every flag left off, the same build fetched example.com over HTTPS (status 200) and set its clock over
+SNTP. Which call hung the devkit isn't known.
+
+## XAM's network calls assert on their arguments (2026-12-07)
+
+The devkit runs a debug XAM, whose network calls check their arguments with asserts where a retail console's go on or
+fail. Some of those checks sit under the network stack's one spinlock, which XBDM's own sockets take too, so a trap
+there stops every network user, the debugger included, and the devkit needs a power cycle. Reading the debug XAM's
+network calls against their symbols found these checks, so xsdk now turns the same arguments away with POSIX's errno
+before calling XAM (marked CHECKED in `src/socket.c`):
+
+- **Addresses:** `bind`, `connect` and `sendto` need a whole `sockaddr_in` of family `AF_INET`. A NULL address is
+  `EFAULT`, a shorter length `EINVAL` and another family `EAFNOSUPPORT`; XAM is always passed a length of 16. `bind`
+  to an address other than `INADDR_ANY` is `EADDRNOTAVAIL`, as the console binds to its own address only.
+- **Addresses XAM writes:** `recvfrom`, `getsockname` and `getpeername` give XAM a whole `sockaddr_in` of their own and
+  copy as much as fits back, as POSIX does.
+- **Buffers:** a NULL buffer with a length other than 0 is `EFAULT` in `send`, `recv`, `sendto` and `recvfrom`.
+- **`shutdown`:** `how` must be `SHUT_RD`, `SHUT_WR` or `SHUT_RDWR`.
+- **Options:** XAM reads options of 1 to 3 bytes as one and asserts on short ones. `setsockopt` with a NULL value is
+  `EFAULT` and with fewer than 4 bytes `EINVAL`; `getsockopt` with a NULL value or length is `EFAULT`, and with no room
+  `EINVAL`.
+- **Busy:** XAM gives `ERROR_IO_PENDING` (997) from `send`, `recv`, `connect` and `shutdown` while the stack is busy.
+  xsdk takes it as would-block: `EAGAIN`, or `EINPROGRESS` from `connect`.
+
+With these checks Silverdash360 still hung the devkit as its downloads began: the hang wasn't an argument (next section).
+
+## Closing a socket another call is using (2026-12-07)
+
+XAM's `closesocket` frees the socket at once. A call another thread is in on the same socket then works on freed memory.
+.NET does exactly that: its socket engine keeps one thread in `select` over every open socket, while the threads that
+own them close them, as when a request is cancelled. Silverdash360 hung the whole devkit, XBDM included, a second into
+its first downloads, in three of its runs that day.
+
+The trace in `src/net_trace.h` found it: with `make -B SDK_CFLAGS=-DXSDK_NET_TRACE=1`, every NetDll call goes to
+DbgPrint before and after, with its thread. XBDM's stream reaches the PC right up to a hang, so the last call started and
+not finished is the one that stopped the console.
+
+xsdk now counts the calls using each socket slot (`USERS` in `src/socket.c`). `poll` and `select` hold every socket they
+wait on until XAM's `select` returns. `close` frees the descriptor at once, as POSIX does, but if a call holds the
+socket, the last call to let go is the one that closes it in XAM. A close that has to wait always reports success.
+
+With the change, four clients fetching over HTTPS at once through Silverdash360's debug server, half of the fetches
+cancelled after a second against a server that answers slowly, all finished with the devkit up. 7 of the 26 closes came
+from a `select` thread just after its wait ended: before the change, those would have freed sockets XAM was still
+waiting on.
+
+## A 1920x1080 front buffer shown 1:1 (2026-12-07)
+
+On a 1080p TV the console's output is 1920x1080, and a 1280x720 front buffer goes through the 2-tap scaler to get
+there: text drawn at 720p comes out soft beside the dashboard's, which draws at 1080p. `XSDK_DISPLAY_1080P` asks
+`xsdk_display_open` for a 1920x1080 front buffer where `VdQueryVideoMode` reports a 1920x1080, progressive, widescreen
+output and the letterbox isn't forced. The scaler is then left off, as for any front buffer the size of the output
+(`plan_values`), and the buffer is scanned out pixel for pixel. Anywhere else the open falls back to the 720p mode and
+says so through the size it returns.
+
+The splash runs at 1280x720 whatever the mode. `xsdk_present` opened at 1920x1080 changes the display's size with its
+first flip, as a flip of XAM's surface does. Until then the splash's own frames go on, so XAM's notifications ("Player1
+signed in") come and go over the splash while the title starts: XAM draws them by the display it was last told of, so
+`xsdk_present_open` tells it of the 1920x1080 front buffers only when the first frame begins, after the splash's frames
+have stopped. Told at the open, XAM drew into 1920x1080 surfaces the splash's frames couldn't show, and they were
+stopped at the open instead: a notification shown then stayed on screen until the title's first frame, more than ten
+seconds in a .NET app started with its JIT.
+
+On the devkit, at a 1080p output, Silverdash360 drew at 1920x1080 through vulkan4xenon's second display mode:
+
+- The first frame came at the same time as at 720p (18.9 s from the kernel's start, against 19.1 s before).
+- Scrolling the hub's first row, Skia's render took 14.3 and 9.0 ms a frame right and left, against 10.8 and 7.0 ms
+  at 720p; the median frame 28 and 17 ms, against 20 and 17 ms. A 1920x1080 front buffer is 2.25 times the pixels,
+  and a pass over it with a depth buffer no longer fits in eDRAM at once (vulkan4xenon tiles it).
+- Three 1920x1080 front buffers take 24.9 MB, against 11.1 MB at 1280x720.
+- Read back from the GPU, its text matched the dashboard's own at 1080p for sharpness; the 720p frame, scaled by the
+  console, was visibly softer.
+
+## No lha, and multiplies at their cost (2026-12-08)
+
+The console's `lha` (load a halfword, sign-extended) is microcoded: about 21 cycles against `lhz`'s 2.4, and `mullw`
+takes 11.2 cycles, not pipelined, `mulli` 7.2, where an add or shift takes about 1.6 (FFmpeg-xenon's
+`xsdk/tests/hevcbench/micro.c`, on the devkit). GCC's cell costs gave `mullw` and `mulli` far less, so it turned shift
+and add sequences back into multiplies, and it loaded every signed `short` with `lha`. gcc-xsdk.patch (f448464):
+- **`-mlha`, off by default when tuning for the cell** (xsdk's spec): a signed halfword loads as `lhz` and `extsh`
+  (`*extendhi<mode>2`, and the update forms `lhzu`/`lhzux` in `*movhi_update3`). `-mlha` brings `lha` back.
+- **`mullw` costs 11 and `mulli` 7** in `ppccell_cost`, so a multiply by a constant becomes shifts and adds where
+  that's cheaper.
+- **What it changed:** FFmpeg-xenon's libavcodec went from 10,169 `lha` to none and from 14,790 `mulli` to 4,873;
+  `mullw`, mostly by variables, from 14,840 to 14,430 (libswscale: 1,151 `lha` to none, 305 `mulli` to 26). HEVC with
+  5 threads decoded 8-9% more frames a second on the devkit (480p 72.8 from 67.1, 720p 36.3 from 33.3, 1080p 17.1 from
+  15.7; FFmpeg-xenon `xsdk/results/2026-12-08-devkit/hevcbench-mc*.log`), one thread 5-6% more.
+- **Correct, on the console too:** on the devkit (2026-12-08), with libxsdk rebuilt on it, xsdk_test passed 702 of
+  702, its network checks against `tools/net_echo.py` among them; vulkan4xenon_test 570 of 570 and vkbench 17 of 17;
+  FFmpeg-xenon's 52 HEVC checks bit-exact, as in Xenia. Logs: `results/2026-12-08-cell-costs/`.
+  - vulkan4xenon ran at `cdaf2c1`: at `f7b55ad` its test harness and vkbench ask for one display mode, and on a 1080p
+    output, which now lists two, get `VK_INCOMPLETE`; the test then stops in `vkCmdBeginRenderPass` on a null
+    framebuffer with either toolchain (`vulkan4xenon_test_f7b55ad.log`).
+  - xsdk_test's link went from 67 `lha` to none and from 1,022 `mulli` to 50, vulkan4xenon_test's from 28 and 680 to
+    none and 1. vkbench's CPU time a frame, against the same sources built with the toolchain before it
+    (`vkbench_before.log`), stayed within 1% in 20 of its 22 scenes and took 1 and 2 us more in two of its shortest,
+    of 42 and 85 us: its paths hold few of either.
+- **The toolchain in use:** `~/xsdk-gcc` is now this one, built from gcc-xsdk.patch at `f448464`, with the one before
+  kept at `~/xsdk-gcc-cmpdi`. tools/toolchain/build.sh checks that a signed halfword doesn't load with `lha`, that a
+  multiply by 10 isn't a `mulli`, and that `-mlha` brings `lha` back.
+
+## An exit on another thread while the GPU's thread draws (2026-12-10)
+
+An AOT title of the Xbox 360 ADK aborted on a JIT thread (the runtime's code pool full) while its render thread was
+drawing. `_exit`'s `xsdk_gpu_close_all` wrote its fence into the ring on the aborting thread, while the render thread
+was between `xsdk_gpu_reserve` and its kick (XBDM's stacks: the aborting thread in `xsdk_gpu_fence` from `_exit`, the
+render thread in `ring_reserve` from `vkQueueSubmit`). The ring's API is one thread's: a reservation is filled later,
+so the two threads' packets interleaved, the GPU never went idle, and the console hung: the exit never logged its
+status, and after the title's end XAM timed out in `VdBlockUntilGUIIdle` (once an assertion in the kernel instead).
+
+- **`kick` records its thread**, by the stack base in the processor control region (`r13`, offset 0x70).
+- **A close on another thread writes nothing.** It stops further kicks, waits up to 1 s for the command processor's
+  read pointer (`CP_RB_RPTR`, register 0x1C4) to reach the last write pointer kicked, and calls `VdShutdownEngines`.
+  The ring, the stream and their memory stay: the GPU's thread may still be writing packets into them, which go
+  nowhere, and the title's end frees the memory. A later close returns at once.
+- **On the devkit**, the title that hung ended with `exit: status 134` (the abort), and later with status 3 from the
+  runtime's own handler for the full pool, on its UI thread and on a worker thread. Its normal ends take this path
+  too, as its main thread exits while its render thread is still up: they still end with status 0, with a display
+  and without, run after run, and the next title starts as before.
+- **A thread that ends** forgets itself as the one that kicked (in pthread's thread end, before a join returns), so
+  that `xsdk_splash_show`'s close on its caller after the fade thread drew is the ordinary one; and an open after a
+  close from another thread fails (with a log line) instead of counting an open of a GPU that's shut down.
+  splash_check passes with it on the devkit (12 of 12).
+
+## The kernel's front buffer on standard-definition outputs (2026-12-11)
+
+The devkit on a composite and S-Video cable (AV pack 7), its mode set as a dashboard sets one, with
+`VdSetDisplayModeOverride` and then `VdSetDisplayMode(0)`, and the title started again. Display registers read in the
+running title; the kernel's mode from `VdQueryVideoMode`.
+
+- **`VdEnumerateVideoModes` lists 640x480 and 720x480 interlaced at 59.94 Hz and 640x576 and 720x576 interlaced at
+  50 Hz** on this cable; the kernel refuses an override for any other mode, 480p, 720p, 1080i and VGA's among them.
+- **The front buffer is the viewport, 0x6534 (`AVIVO_D1MODE_VIEWPORT_SIZE`):** 640x480, 704x480 for 720x480, 640x576
+  and 704x576 for 720x576. 0x6110's pitch and 0x6138's height follow it. The scaler is on (0x6590 = 1) with a vertical
+  ratio of 1.0 except at 640x480 after a start alone, which kept 1.333 (0x01555540 in 0x65C4).
+- **`VdSetDisplayMode(0)` takes the override into use.** Without it a title started again keeps the old viewport: an
+  override of 720x480 still gave 640x480. With it the viewport became 704x480 before the next start. `VdQueryVideoMode`
+  then reported 640x480 interlaced again: the kernel forgets the override as the title ends (below, "The output
+  keeps a title's mode").
+- **Widescreen and 4:3 give the same front buffer;** the kernel doesn't letterbox, so a title places its frame itself.
+- **vulkan4xenon's display on it:** its first mode takes `xsdk_display_planned_size`'s size, and an app drawing at
+  1280x720 into a texture of its own then draws that onto the swapchain image, across it when widescreen and in a 4:3
+  band otherwise. The front buffer, read back over XBDM, shows the frame whole in all four modes, 4:3 and widescreen (six of the eight pairs tried).
+- **The Guide still doesn't show there** (TODO.md), and the vulkan4xenon test title draws at a fixed 1280x720, so its
+  presenting tests can't pass on these outputs.
+
+## The output keeps a title's mode (2026-12-11)
+
+The devkit on HDMI (AV pack 8), its display listing 1080p at 60 and 50 Hz, 720p at 59.94 and 50 Hz, 576p at 50 Hz,
+480p, 640x480, 1024x768 and 1280x1024; the kernel takes an override for exactly those. Read from the debug kernel
+2.0.17489.0 with its symbols, and XAM's with its own, then checked on the devkit.
+
+- **`VdQueryVideoMode` doesn't read the output:** it works the mode out from the settings and the override now
+  (`VdpQueryVideoMode`, `VdpGetPreferredVideoModeIndex`). `VdQueryRealVideoMode` is the same without the substitution
+  of the driver's internal resolutions.
+- **The kernel forgets a title's override as it ends** (`VdpTerminateNotification` calls
+  `VdSetDisplayModeOverride(0, …)`) and leaves the output as it is. A D3D title sets it again as its device starts:
+  XAM's `D3D::VideoModeInitialize` calls `VdSetDisplayMode(0x40000000 | …)`. xsdk didn't, so after a title that set
+  576p at 50 Hz the next found the output there, 864x625 in the CRTC's totals, while `VdQueryVideoMode` said 1080p at
+  60 Hz. Its splash and display opened for 1080p, scaled 1280x720 up to 1080 lines on a 576-line output, and no
+  vblank came: nothing flipped and the title hung on its splash, the splash's top left corner on the screen.
+  xsdk now calls `VdSetDisplayMode` once a title before the display is first read (src/display.c, `take_kernel_mode`).
+  Its 0x40000000 flag sets bit 0 of 0x1E4E; xsdk keeps that bit as it finds it.
+- **On HDMI, the settings give only 60 Hz modes.** `VdpGetPreferredVideoModeIndex` reads the HDMI resolution
+  (setting 0x13, width high and height low, negative for progressive 1080) only where the output is HDMI's, and asks
+  for 60 Hz there; the cable's alternate timing (setting 0x2B, two bits a cable) picks among timings of that size and
+  rate. 1080p50, 720p50 and 576p50 are a title's override alone, for as long as it runs.
+- **XAM learns of a mode change from the kernel's graphics notifications** (`VdCallGraphicsNotificationRoutines`; its
+  `UIThreadVdCallback` copies the 0x58-byte display information and sets `g_fDisplayModeChanged`), and its render
+  worker then calls `D3DDevice_OnVideoModeChange` and sets its scaler up again.
+- **A title that sets a mode of its own while xsdk's splash shows** (a dashboard putting back a 50 Hz mode at its
+  start, say) gets a display opened anew for it: the splash isn't handed over (src/splash.c).
+- With these, Silverdash360 showed its frame whole in all nine modes, 576p50, 720p50 and 1080p50 too, and after a cold
+  start back into 576p50 (its own saved mode, set again before its display opens).
+- **Checked with a D3D title too (2026-12-11):** with the output left at 576p50 (864 in the CRTC's horizontal total) by
+  a title that had set it, Microsoft's 2.0.9199 dashboard (its few XAM imports moved since put right in memory) started
+  on it and put the output back to the settings' 1080p at 60 Hz (2200): the next xsdk title found nothing to set again.
+
+
+## XAM's network memory: one pool a title, about 270 KB (2026-12-12)
+
+XAM keeps every TCP segment a title has received and not yet read in one pool that belongs to the title, shared by all
+its sockets, loopback ones too. The pool is 70 units of 4 KB, 280 KB. Its size is byte 13 of the startup parameters,
+which only a 76-byte form of the struct carries. On the devkit's debug XAM, `NetDll_XNetStartup` from a title stops on
+an assert given any struct but the 13-byte one, so there a title gets the 280 KB; what a retail XAM does with the
+76-byte form, and the debug one past its assert, is untried. A received segment takes its payload plus a small header,
+in 32-byte steps: the 277,936 bytes below filled the 286,720-byte pool. A segment that finds no room is dropped, as if the network had
+lost it, and the sender sends it again after its retransmission timeout. XAM's own ACKs come from the same pool.
+
+What a socket advertises as its window is its receive buffer less what it holds, whatever is left in the pool. A buffer
+of 255 KB (the most `SO_RCVBUF` gives) is a promise the pool can keep for one socket at a time; the console's own
+sends to it, over loopback included, then have what is left.
+
+`tests/probe_netpool.c` measures it (`tools/net_source.py` on the PC sends to each connection as fast as it is read).
+It fills some sockets from the PC with data it never reads, then moves 4 MB between two sockets over 127.0.0.1:
+
+| Unread elsewhere | Loopback reader | Loopback |
+| --- | --- | --- |
+| nothing | reads at once | 4 MB in 135 ms |
+| 1 socket of 255 KB: 259,880 bytes | reads at once | 4 MB in 138 ms |
+| 2 sockets of 255 KB: 277,936 bytes | reads at once | 16 KB sent, nothing received in 5 s |
+| 4 sockets of 255 KB: 277,400 bytes | reads at once | 16 KB sent, nothing received in 5 s |
+| nothing | stops 3 s every 512 KB | 4 MB in 21 s; 63,716 bytes queue while it waits |
+| 1 socket of 255 KB | stops 3 s every 512 KB | 16 KB queue while it waits; after the first stop, 11 to 17 KB/s |
+
+- **Two or four filled sockets hold the same 271 KB** between them: that is the pool, full. With it full, nothing
+  reaches a loopback socket at all. Read again, the filled sockets then take the PC's data at 8 to 10 MB/s.
+- **With 254 KB waiting on one socket, about 16 KB is left.** A reader that keeps up never needs more, and loopback runs
+  at full speed. A reader that stops for a moment, as a player does with its queues full, lets the sender fill its
+  send buffer; from then on every burst is larger than what the pool has left, part of it is dropped, and the rest
+  waits for a retransmission. The transfer doesn't stop, but it crawls.
+- **A send whose data is never acknowledged fails after about 21 s** with 10060 (WSAETIMEDOUT), as Silverdash360's relay
+  did: XAM retransmits a segment five times, each wait twice the last up to a limit, then ends the connection.
+
+So a title should keep the receive buffers of its sockets that may hold unread data at once well under 270 KB in sum,
+counting its loopback ones. A large buffer is safe on a socket that is read as fast as data comes, and a hazard on one
+whose reader waits on something else: a relay that reads from the internet and writes to a local player blocks on its
+write while its upstream socket fills the pool, which starves the very loopback socket it is waiting on. Silverdash360's
+media relay stalled exactly so with 255 KB upstream, and plays with the title's 63 KB. Parallel downloads add up the
+same way: eight sockets of 255 KB each promise 2 MB of window against the pool's 280 KB, and lose segments as soon as
+their reader falls behind. A buffer past 255 KB, which only a patched XAM gives, can't help with this pool: a window
+larger than the pool loses segments whenever the reader falls behind.
+
+## The splash fades from the boot animation's last frame (2026-12-12)
+
+On the devkit (kernel 17559, display on HDMI), each title started straight after a reboot, while the boot animation
+played (logs: [results/2026-12-12-splash-from-boot-frame](../results/2026-12-12-splash-from-boot-frame/)).
+
+- **The animation's frame stays on screen, readable.** `tests/probe_boot_frame.c` found the display showing a
+  1280x720 surface at 0x1FC59000, pitch 1280, `D1GRPH_CONTROL` 2, as the splash's own buffers show. Of the kernel's
+  physical windows, 0xBFC59000 (64 KB pages) wasn't mapped; 0xDFC59000 (16 MB pages) was, read-only, and
+  `MmGetPhysicalAddress` gave back 0x1FC59000; 0xFFC58000 (4 KB pages, a page lower) mapped it too. Every page of the
+  surface was valid, and its words summed the same at the start, 3 s later, after `xsdk_gpu_open` and 2 s after that:
+  the animation had ended on that frame, and `xsdk_gpu_open` doesn't touch it.
+- **It's laid out as the splash's buffers are.** The display shows both through the same `D1GRPH_CONTROL`, so the
+  splash copies it word for word, without untiling, and mixes it with the splash pixel by pixel in the same layout.
+- **So the splash fades from it.** `xsdk_splash_begin` copies the surface the display showed when it opened, if it's
+  1280x720 and every page maps through the 16 MB window to the address the display reads, and mixes that copy into
+  the splash over the half second. Otherwise, as from a dashboard (XAM's black 640x480 surface at 0) or in Xenia, it
+  fades from black as before.
+- **What the screen did** (`tests/probe_splash_fade.c`, sampling three words of the shown buffer every 40 ms): the
+  first two frames held the animation's words exactly, then each step moved them evenly to the splash's (light grey
+  B2B1B1 to black, F1F1F1 to the logo's purple 2C16AC) over 500 ms, a step about every 41 ms, which is what mixing a
+  whole frame takes. Begin returned after 101 ms (the copy, the splash at full brightness, the thread). The user saw
+  the boot animation's frame fade into the logo.
+- **Xenon's VMX has no integer multiplies.** The first try mixed with `vmuleub`, and the fade's thread stopped at it
+  with 0xC000001D (illegal instruction). The mix is now eight `vavgub`s, one for each bit of the level from the
+  lowest, averaging with the splash where the bit is set and with the old frame where it isn't: old + (splash - old)
+  * level / 256 in each byte, give or take rounding, with the last step the splash itself.
+- **`xsdk_test`** passed 706 checks with 0 failed, its splash checks among them, both begins fading from the
+  animation's frame. In Xenia the log matched the run without this change line for line.
+
+## Static at a title's start and end (2026-12-12)
+
+Started from the devkit's shell, an xsdk title flashed static before its splash, and again as it exited; the user
+saw both. Started during the boot animation, it didn't. Logs (`-from-shell`) in
+[results/2026-12-12-splash-from-boot-frame](../results/2026-12-12-splash-from-boot-frame/).
+
+- **The surface at a start from the shell isn't black.** `tests/probe_boot_frame.c` started from the shell found the
+  display on the 640x480 surface at address 0, readable through 0xC0000000: all 307,200 words non-zero, the centre
+  0x33F2E356, the same before and after `xsdk_gpu_open`. Whatever the kernel keeps at the bottom of memory. The screen
+  is black only because the LUT is ("A title's buffer on screen").
+- **xsdk filled the LUT as the display opened,** while that surface was still up, so it showed as static until the
+  splash's first buffer. At close xsdk put the surface back with the LUT still filled: static again, until XAM showed
+  its own.
+- **Now the LUT is filled with the first surface of the title's own,** in `xsdk_display_show` or
+  `xsdk_display_show_sized`, and set back to black at `xsdk_display_close` before the old surface returns: 256 zeros
+  through `DC_LUT_30_COLOR` (0x6494) from index 0, as XAM writes its ramp.
+- **The user saw no static at either end,** and the shell came back as before: its start loads its own ramp.
+  `xsdk_test` passed 706 checks with 0 failed after the change.
+
+## The picture off-centre at 480p (2026-12-13)
+
+On the devkit's HDMI output at 640x480 (`VdQueryVideoMode`: 640x480, progressive, 4:3, 60.000 Hz, standard 3; the TV
+reported a 640x480 signal) Silverdash360's picture sat to the left, its left edge cut and black down the right, about
+a tenth of the width; another time it hung on its splash. Logs in
+[results/2026-12-13-480p-window](../results/2026-12-13-480p-window/).
+
+- **The CRTC is plain VGA 640x480:** `D1CRTC_H_TOTAL` 0x31F (800 a line) and `D1CRTC_H_BLANK_START_END` 0x008F030F,
+  active from 143 to 783, 640; 0x6010 0x20C (525 lines) and 0x6014 0x00230203, active lines 35 to 515, 480. xsdk
+  never writes these, and they were the same in every run.
+- **Two registers xsdk didn't write held what the title or the system before had left:**
+  - `AVIVO_D1MODE_VIEWPORT_START` (0x6580): after a start at boot (`probe_scaler480.log`) the display was XAM's
+    1280x720 surface at 0x1FC59000 with the viewport at x 160, 960x720, scaled by 1.5 each way: the middle 960x720
+    of the frame filling 4:3. xsdk set the viewport's size, 1280x960, and kept the start, so the viewport began 160
+    pixels into the surface, 80 of the output's 640: the left edge cut and black past the surface's right
+    edge, the picture the user saw.
+  - 0x6044 and 0x6048, with 0x604C and 0x6050 (libxenon's `D1CRTC_MVP_*`, which it writes 0): after a start from the
+    shell (`probe_letterbox_read.log`) they held 60, 60, 0 and 0, where `VdGetCurrentDisplayInformation` gave a
+    window overscan of 0, 60, 0 and 60 and the kernel's 640x480 surface scaled to 640x360 (its scaler parameters 4
+    and 5; the vertical scale 0x01555560, 480 over 360). At 1080p all four read 0 with no overscan
+    (`results/2026-10-20-milestone-54/probe_letterbox_read.log`). So they place the output's window inside the
+    CRTC's active area; the kernel's scaler builder writes them ("The kernel's scaler packets name the registers but
+    carry zeros"). xsdk scaled 960 lines to the 480 of the output while the window took 360: the line counter stood at
+    60 when the first show's 50 ms wait ran out, no vblank followed, `xsdk_present_begin` timed out at frame 1
+    (`probe_letterbox_fill.log`), and with no line interrupt XAM and XBDM got no time ("XAM's time comes at a line of
+    the display"). Silverdash's hang on its splash after a start from the shell fits it.
+- **The scaler itself runs every size tried there** (`probe_scaler480.log`, the window at 0 and the start left at
+  x 160, as the probe never wrote it): 1280x960, 1280x720, 960x720, 640x480, 1280x480 and 640x960 on the 2-tap filter,
+  and 1280x960 with phases of (taps + 1) / 2 alone, all 15 frames in 250 ms with the line counter passing the
+  viewport's height. Its "xsdk: 1280x960" variant is xsdk's writes in the shifted state itself: 0x6580 0x00A00000
+  with the viewport 1280x960.
+- **Now xsdk writes both with the scaler:** the viewport from the surface's top left and the window 0 all round, the
+  whole output (src/display.c, `plan_values`), and puts the old values back at close with the rest. On the same
+  output, started from the shell with the window at 60 and 60 (`cal_fixed.log`): the window read 0 and the start 0
+  once shown, the counter passed 960 14 ms after the first show, and 1,800 frames flipped on 1,800 vblanks with none
+  missed or late; after the title the window read 60 and 60 again. The user saw the calibration picture fill the
+  screen's width, with bars above and below as a 16:9 frame letterboxed on 4:3 has.
+- **Both builds of the calibration title, each started by a cold boot into it** (XBDM `magicboot ... cold`, as the
+  kit's Run-OnDevkit.ps1 starts an app with a reboot), found the display as the boot left it: viewport 960x720 from
+  x 160, window 0 (`probe_letterbox_read_from_boot.log`). The build before the fix scanned its 1280x960 buffer from
+  x 160 (`cal_old_from_boot.log`, 0x6580 0x00A00000 once shown); the fixed one from 0 (`cal_fixed_from_boot.log`).
+  Both flipped every vblank. After the fixed one's close the start read x 160 again.
+- **`xsdk_test` at the 640x480 output** passed 687 of 688 (`xsdk_test.log`), every scale check among them with the
+  start and the window in its expected values; the one failure was `net_host.txt`, with no echo server on the PC.
+- **The user saw the calibration title (`make calibration`) whole** at 480p 4:3 and widescreen, 720p and 1080p
+  (`cal_fixed_1080p.log`). At 1080i the output is interlaced, so xsdk shows the kernel's mode, a 640x480 front
+  buffer there; the title first asked for 1280x720 and ended, and now draws at the size it gets.
+- **The bars aren't quite even:** the frame starts at row 128 of the 960 (src/present.c), so 64 lines above it and
+  56 below at 480.
+- **The same holds for every scaled output** (progressive, from 480p to 1080p and the VGA modes): each opens through
+  `plan_values`, so none keeps a start or window a title before left. The kernel's mode (`XSDK_DISPLAY_KERNEL`, and
+  the interlaced outputs) still writes neither; it shows its front buffer at the viewport's size as it finds it.
+
+## XAM's UI on interlaced outputs (2026-12-13)
+
+At 1080i, and at 480i and 576i, the Guide and XAM's dialogs never showed over an xsdk title, though the title's own
+picture did. There xsdk keeps the kernel's mode, as it doesn't scale onto interlaced outputs, and present showed XAM's
+surface only on its own scaling: on the kernel's mode it logged that the surface couldn't show and went on flipping the
+title's buffers. Logs in [results/2026-12-13-interlaced-guide](../results/2026-12-13-interlaced-guide/).
+
+- **How the system scales for an interlaced output,** from the debug kernel 2.0.17489.0 (`VdpInternalScalerSetup`,
+  0x80101778) and XAM's copy of the same code (0x81A14110): the vertical scale register holds source lines over the
+  output's, 480 over 1080 at 1080i, as on a progressive output, though each field takes only every other output line;
+  the filter is built for twice that, a field's step. The top field starts at (scale + taps + 1) / 2 in 16.16 (0x6548,
+  as xsdk's `phase` gives it), and the bottom field, 0x65DC, at (3 * scale + taps + 1) / 2: one scale step later, the
+  source distance of one output line. Both keep only the bits from 1/64 up. The kernel's 640x480 at 1080i read top
+  0x0003B800 and bottom 0x00042A00 with 6 taps down (`cal_fixed_1080i_before_any_size.log` in 2026-12-13-480p-window). The
+  output's window (0x6044 to 0x6050) is the active area less the output, in whole frame lines, 0 at 1080i.
+- **xsdk now plans other surfaces on the kernel's mode too** (src/display.c, `plan_kernel`): at open it keeps the
+  kernel's scaler, works out the output it fills from its scale (1920x1080 at 1080i), and plans XAM's surface onto
+  that output on the 2-tap built-in filter, with the viewport from the surface's top left, the kernel's window as it
+  was, and on an interlaced output the bottom field's phase. The title's own front buffer keeps the kernel's scaler
+  exactly. `xsdk_present_open` tells XAM of the front buffer and that output through event 1 there as well.
+- **On the devkit at 1080i** (`guide_check_1080i.log`), the kernel's front buffer was 1280x720 (scale 0x00AAAAA0 each
+  way, 10 taps across and 5 down, 0x904). The user opened the Guide twice and saw it over the moving bar each time,
+  the bar back after each close. While it showed, the display scanned XAM's 852x480 surface at 0x01C0F000, pitch 864,
+  scale 0x00719980 across and 0x0071C700 down; after each close, the title's buffer and the kernel's values again.
+  guide_check passed 8 of 8: XAM drew 1,050 frames and its surface showed in place of each, 0 missed vblanks.
+
+
+## Letterboxing in the output's window (2026-12-13)
+
+On a 4:3 screen xsdk letterboxed a 1280x720 frame by putting it on rows 128 to 847 of a 1280x960 front buffer and
+scaling the whole buffer to the output: 64 lines of bar above and 56 below at 480p. The splash, a 1280x720 surface
+shown as it was, filled the screen, stretched. Logs in
+[results/2026-12-13-letterbox-window](../results/2026-12-13-letterbox-window/).
+
+- **The kernel's own letterboxing uses the output's window** ("The picture off-centre at 480p"): at 480p it scales
+  640x480 to 640x360 and the window holds 60 lines above and 60 below. Now xsdk does the same
+  (src/display.c, `plan_area`): on a 4:3 screen the mode's 1280x720 surface is scaled into the middle three quarters
+  of the output's lines (`letterbox_lines`, even), with the window above it (output - lines) / 2 and the rest below;
+  elsewhere the window is 0 and the surface fills the output. Front buffers are 1280x720 on every screen, and
+  `xsdk_present_begin` gives the buffer's own address. The splash's frames are planned the same way
+  (`xsdk_display_mode_plan`), so it keeps its shape.
+- **Moving the viewport instead doesn't keep the bars black:** a 968-row buffer with the viewport from row 8 gave even
+  bars too, but it is still a 960-row scan of a buffer, and its bars are rows the title must keep black.
+- **On the devkit at 480p 4:3** the user saw the splash in shape, even bars, and the Guide over the moving bar
+  (guide_check 8 of 8, 0 missed or late flips), on a build before the fix below: there the splash may have been the
+  kernel's 4:3 crop, not the window. The registers after the fix are in "The final build in each mode". At 720p and 1080p the window reads 0 and guide_check passed 8 of 8,
+  the Guide opened and closed by XBDM autoinput (`guide_check_720p.log`, `guide_check_1080p.log`). Those outputs were
+  set from the PC by `tests/probe_set_mode.c`, named for the mode, as `probe_set_mode_1920x1080i.xex` or
+  `probe_set_mode_640x480p_n.xex` (`_n` for 4:3): it writes the cable's resolution, timing and widescreen settings as
+  the Display settings do, then the mode through `VdSetDisplayModeOverride` and `VdSetDisplayMode` (`set_mode.log`).
+  Autoinput's presses go to whatever runs, so a press after the title ends lands in the launcher.
+- **The plan read the open before it:** `xsdk_display_open` set `scaling` from `plan_scaler`'s result, and the plan
+  (`plan_area`) read `scaling` as it went, so it still held the last open's value: false at a title's first open and
+  after the kernel's mode. Then the 4:3 plan was the kernel's own scaler, 960x720 from x 160 with no window, and only a
+  scaled open before it gave the window (`probe_lb_seq_before.log`, the scaler after each of test_scale's steps;
+  xsdk_test's letterbox check failed at 480p 4:3 after its kernel's-mode check). `scaling` now holds the open being made
+  before the plan, and every step has the window (`probe_lb_seq.log`). It came with "XAM's UI on interlaced outputs",
+  which made the plan copy the kernel's scaler when not scaling.
+- **`xsdk_test` with the fix** passed 687 of 688 at 480p 4:3 and 686 of 687 at 1080i (`xsdk_test_480p.log`,
+  `xsdk_test_1080i.log`), the one failure each `net_host.txt`, with no echo server on the PC. On an interlaced output
+  test_scale now expects the kernel's scaler, as xsdk keeps the kernel's mode there; it had expected xsdk's own and
+  failed at 1080i. The debug kernel stops the test twice at "Invalid handle specified", a check a retail kernel doesn't
+  make, which XBDM's `go` resumes. guide_check at 480p 4:3 passed 8 of 8 with the window from its first frame
+  (`guide_check_480p_fixed.log`); the user saw the tear below there too.
+- **A tear at 480p that every layout has:** a bar moving 8 pixels a frame (`tests/probe_flip480.c`) showed its top
+  eighth or so a frame behind, in the 960-row layout from row 0 as much as in the window, and a little less with the
+  viewport from row 8 (`probe_flip480.log`). The probe flips in its own vblank callback as present does; the display
+  took each flip at once (the double-buffer bit clear on the first read) with the line counter at the viewport's end, 0
+  missed. The CRTC's position couldn't be read: 0x6024 and 0x60A0 read 0 throughout. In a title the user saw it now and
+  then before this change and more often after it, and steadily in guide_check at 480p 4:3 and 1080i, the Guide open or
+  closed.
+- **How the flip is written matters to the probe, not yet to present:** D3D's vertical blank interrupt and swap callback
+  (XAM, `D3D::VerticalBlankInterrupt`, `D3D::SwapCallback`) write only the surface address, 0x6110, never 0x60EC. In the
+  window layout at 480p 4:3 the user saw the probe's bar tear when flipped as xsdk flips (the address, then 0x60EC to
+  take it at once) and when the address alone was written at the line interrupt before vblank, but not when the address
+  alone was written at vblank (`probe_flip480_methods.log`). With `xsdk_display_flip` writing the address alone,
+  guide_check still tore all the time (`guide_check_480p_address_flip.log`), so that change was taken out: the rest lies
+  in present's path, where the GPU resolves each frame and a fence frees the buffer. Not fixed.
+- **The final build in each mode** (`guide_check_final_*.log`, `probe_splash_lb_*.log`): guide_check passed 8 of 8 at
+  1080i, 720p, 1080p and 480p 4:3, the Guide opened and closed by autoinput. At 480p 4:3 the splash itself, the
+  present's hand-over and its frames all showed the 1280x720 surface at scale 2 in the window, 60 lines above and below;
+  on the widescreen outputs the window read 0.
+
+## Monitor sizes and 1080i (2026-12-14)
+
+Logs in results/2026-12-14-monitor-sizes.
+
+- **`VdQueryVideoMode` gives 1280x720 for 1440x900 and 1680x1050:** `VdpQueryVideoMode` (debug kernel 2.0.17489.0,
+  0x800f6c60) swaps a size in its two-entry table of the driver's internal resolutions
+  (`VdpIsVideoResolutionDriverInternal`, 0x80049ba0: 1440x900 and 1680x1050, each to 1280x720) unless its second
+  argument is 1, which only `VdQueryRealVideoMode` (#0x2D2, also in the retail 17559 kernel) passes. So xsdk planned
+  1280x720 on a 16:10 monitor and the picture filled only its top left. xsdk now reads the mode with
+  `VdQueryRealVideoMode`, zeroed first, and falls back to `VdQueryVideoMode` where that gives no size (src/display.c,
+  `query_mode`).
+- **The letterbox follows the screen's shape:** a TV's sizes (480 or 576 lines up to 720 wide, 1280x720, 1920x1080) take
+  their shape from the widescreen setting, 16:9 or 4:3; a monitor's take the size's own shape, its pixels square. A
+  1280x720 picture fills the output's width and the lines that width gives at 16:9, on an even line, between even bars;
+  where the bars would be under 1% of the lines (1360x768, 1366x768) it fills every line. A forced letterbox takes no
+  more lines than 4:3 would. Before, every monitor size counted as 16:9 by the widescreen setting, so 1280x1024 and
+  1024x768 were stretched.
+- **On the devkit over HDMI:** at 1280x1024 the splash, present's hand-over and its frames showed 1280x720 1:1 with 152
+  lines above and below (window 0x98/0x98); at 1024x768 scaled by 1.25 both ways (scale 0x01400000) with 96 lines above
+  and below. Before xsdk opened, the kernel's scaler stretched its 640x480 over all of either output (vertical scale
+  0x00780000 at 1024 lines) (`probe_splash_lb_1280x1024.log`, `probe_splash_lb_1024x768.log`). `xsdk_test` at 1024x768
+  passed all but `net_host.txt` (`xsdk_test_1024x768.log`). The TV went black as the output changed to 1024x768 and
+  showed the picture once a title ran there. The devkit's HDMI listing has no 1440x900 or 1680x1050, so those ran in no
+  test: planned only.
+- **1080i is scaled:** the scaler's interlaced path (each field's phase, 0x1977 a scale step below 0x1972), written for
+  XAM's surface on the kernel's mode, now also scales xsdk's 1280x720 front buffer onto 1920x1080 interlaced, 1.5 both
+  ways, in place of the kernel's 640x480. guide_check passed 8 of 8 with it, and the user saw the Guide show and look
+  right, XAM's 852x480 surface shown while the Guide was open, 0x1977 0x00027E00 at 1.5 and 0x00022A00 under XAM's
+  surface (`guide_check_1080i_scaled.log`, `probe_splash_lb_1080i_scaled.log`). 480i and 576i, which only the composite
+  and component cables give, keep the kernel's mode: no test has run there. To go back to the kernel's mode at 1080i,
+  `scales_to` needs only `!video->is_interlaced` again.
+- **vulkan4xenon's 1920x1080 mode** asks `xsdk_display_planned_size` for the 1080p mode instead of reading the output
+  itself, so it follows a forced letterbox and the real mode.
+- **Nothing else moved:** at 480p 4:3 the bars stayed 60 lines (window 0x3C/0x3C, scale 2) and at 1080p the picture
+  filled the output; guide_check passed 8 of 8 at both, and `xsdk_test` passed all but `net_host.txt` at 1080i and at
+  480p 4:3, with the kernel's own scaling now failing the check at 1080i too.
+
+## Composite 480i and 576i (2026-12-14)
+
+Logs in results/2026-12-14-composite-480i.
+
+- **The setup:** a composite cable in the AV port beside HDMI, nothing on its other end; the console took it (AV pack 5)
+  and gave 640x480 interlaced at 59.94 Hz. Read by registers and logs only, nobody watching. PAL60 is this 480i timing
+  with PAL colour; to the display it is the same mode.
+- **The kernel letterboxes 4:3 at 480i too:** 640x480 squashed to 360 lines (vertical scale 0x01555540), window 60/60,
+  10 and 6 taps (0x905), with the letterbox setting cleared, as at 480p (`probe_splash_lb_480i_4x3_kernel.log`).
+  Widescreen, its front buffer was 1280x720 on the whole output, 2 across and 1.5 down, while the output had just come
+  from HDMI 1080i (`probe_splash_lb_480i_wide_after_hdmi.log`).
+- **No GPU stall at 480i:** an earlier version of this section had xsdk's GPU stalling there. It was the test:
+  guide_check's bar scene draws and resolves 1280x720 whatever the display, and on the kernel's 640x480 mode, which 480i
+  kept then, present's buffers were 640x480, so every frame wrote past them. The runs followed one another without a
+  reboot, and the next title inherited the wrecked GPU, hanging on its way out with "VD: Time out in
+  VdBlockUntilGUIIdle()!". Taken a step at a time at 480i, every fence landed and the GPU closed cleanly
+  (`probe_gpu_steps_480i.log`); with present on 1280x720 buffers scaled to 480i widescreen, probe_stall gave 30 frames,
+  28 flips, 0 missed (`probe_stall_480i_wide.log`). The stalled runs stay in the folder for the record
+  (`guide_check_480i_*_0899bbe.log`, `probe_splash_lb_480i_4x3_scaled_tried.log`,
+  `guide_check_480i_4x3_one_to_one_tried.log`, `xam_gpu_hung_debug.txt`, the last a GPU opened after
+  `tests/probe_vblank_bits.c` had taken XAM's interrupt callback for good).
+- **The interleave bit decides whether an interlaced output reaches its vblank:** bit 0 of 0x194A
+  (`D1MODE_DATA_FORMAT`, 0x6528 in xf86-video-radeonhd) has the display interleave the two fields from the surface's
+  lines. The kernel sets it for an interlaced mode in VdpInitializePrimarySurface and writes 0 with its scaler on in
+  VdInitializeScaler (kernel 2.0.17559.0), the scaler making the fields itself (`D1SCL_VERT_FILTER_INIT_BOT`, 0x1977,
+  being the bottom field's start). The kernel's 576i has the scaler off and the bit set; xsdk's scaler on with the bit
+  left set wrapped the line counter at 432 of the 720 viewport lines, and no vblank came in 200 ms, at every vertical
+  scale from 1.25 to 2. Cleared, 10 vblanks in 200 ms (50 Hz) and the counter up to 745
+  (`probe_downscale_576i_interleaved.log`, `probe_downscale_576i_cleared.log`). The kernel's 4:3 letterbox at 480i is
+  the other way round, scaler on and the bit clear, and xsdk turning the scaler off there for XAM's 640x480 surface,
+  1:1, stopped XAM: 3 frames of the Guide in 5 s, against 517 with the scaler kept on (`guide_check_480i_4x3_off.log`,
+  `guide_check_480i_4x3.log`). xsdk keeps the scaler on for an interlaced output, at 1:1 too, clears the bit while it
+  shows, and puts the kernel's value back at close.
+- **A vertical scale of exactly 2 stops an interlaced output:** 1280x720 letterboxed into 480i 4:3's 360 lines is 2, a
+  field's step 4 source lines; the line counter stayed at its first few lines. 0x01FFFFE0, one step under, ran, as did
+  every scale tried from 1.5 to 0x01FF0000 (`probe_downscale_480i_4x3.log`). xsdk takes a scale of 2 one step under on
+  an interlaced output, a picture 1/65536 of a line taller.
+- **The system's line works as placed:** at 480i 4:3 the kernel's line, moved into xsdk's 720-line viewport
+  (0x2A6), raised its interrupt 60 times a second, the two fields alternating between lines 678 and 680
+  (`probe_downscale_480i_vline.log`).
+- **576i:** composite stores no size setting, and the kernel picks 576 lines itself only for a PAL AV region without
+  the PAL60 flag (VdpGetPreferredVideoModeIndex), so on this devkit 576i was set from inside each test, through
+  VdSetDisplayModeOverride at 50 Hz and VdSetDisplayMode (`tests/mode_from_name.h`: `probe_stall_640x576i.xex`). XAM
+  isn't told: its D3D kept its 640x480 device, refused XAM's 640x576 surface ("Scaled width (640) or height (576)
+  bigger than display size(640x480)") and the Guide never drew (`guide_check_576i_mid_title.log`,
+  `guide_check_576i_mid_title_debug.txt`). A switch to the mode already set did the same at 480i
+  (`guide_check_480i_mid_title.log`), the Guide drawing as usual once the mode was set by a title of its own first, so
+  the Guide at 576i waits for a console whose region boots there (TODO.md).
+- **After,** by registers and logs; on screen, only 480i widescreen's 1.5 down turned out right ("480i and 576i on
+  screen, and the kernel's scaler setup"):
+
+  | Output | Plan | probe_stall | guide_check | xsdk_test |
+  | --- | --- | --- | --- | --- |
+  | 480i widescreen | 1280x720 on 640x480, 2 across, 1.5 down | 28 flips, 0 missed | 8 of 8 | not run |
+  | 480i 4:3 | letterboxed into 360 lines, 0x01FFFFE0, window 60/60 | 28 flips, 0 missed | 8 of 8 | 687 of 688 |
+  | 576i widescreen | 1280x720 on 640x576, 2 across, 1.25 down | 28 flips, 0 missed | not tried (above) | 687 of 688 |
+  | 576i 4:3 | letterboxed into 432 lines, 1.67 down, window 72/72 | 28 flips, 0 missed | not tried (above) | 689 of 690 |
+
+  The 576i 4:3 run had test_scale's two checks of the interleave bit, cleared while shown and the kernel's back at
+  close; the others ran before them. xsdk_test's one failure is `net_host.txt` naming the PC, as on every output (`xsdk_test_480i_4x3.log`,
+  `xsdk_test_576i_wide.log`, `xsdk_test_576i_4x3.log`; probe_stall and guide_check: `probe_stall_*.log`,
+  `guide_check_480i_wide.log`, `guide_check_480i_4x3.log`).
+
+## 480i and 576i on screen, and the kernel's scaler setup (2026-12-14)
+
+The previous section's runs were read from registers and logs. On a TV over composite, with `tests/calibration.c`
+stepping through scaler settings on A (the user's photos; logs in `results/2026-12-14-composite-480i/`), the picture
+wasn't right:
+
+- **576i widescreen, 1.25 down, showed a faint copy of the picture on alternate lines,** shifted right by about 0.4 of
+  a line. The devkit's menu over the same cable was clean, so it is xsdk's scaler. Setting the bottom field's phase
+  equal to the top's, as the kernel does, or half a line apart left it.
+- **480i 4:3 at 0x01FFFFE0 showed only a band at the top,** the frame squeezed into it and the rest black, although
+  the vblanks kept coming.
+- **At 576i, from 1280 wide, by vertical scale:** 1.0 stopped the display (the title's present timed out and it
+  exited), as did 1.0 across with 1.25 down; 1.25, 1.40 and 1.45 showed the copy, fainter towards 1.5; 1.33 and 1.5
+  were clean, the whole frame in view; 1.55, 1.6, 1.67 and 2.0 collapsed into the band, from 960 wide as from 1280.
+  More than two taps without filter coefficients loaded gave a solid green screen.
+
+xsdk writes two taps and never loads the scaler's filter coefficients, so the scaler filters with whatever table it
+holds; which phases land on usable coefficients would explain a copy that comes and goes with the scale. A title
+built with D3D doesn't write the scaler itself: the kernel builds the filters.
+
+### The kernel's scaler setup
+
+From the 17559 kernel's decompile and the debug kernel's symbols (`VdpInternalScalerSetup`, typed as taking five
+`ULONG`s, a filter type, filter settings, a filter type, filter settings and a hardware scaler block), and from D3D's
+`SetupScaler` as linked into the debug XAM:
+
+- **`VdInitializeScaler` (xboxkrnl 0x1C4) takes nine arguments:** the source rectangle's corner and size, the
+  output's corner and size, the front buffer's size, then the vertical filter's type and settings and the horizontal
+  filter's type and settings. Positions are x << 16 | y, sizes width << 16 | height. The ninth goes in the caller's
+  slot at 0x54, as xsdk's GCC passes it. It builds the hardware block itself on its stack, so it needs no buffer.
+  D3D centres the output: x is half of the display's width less the output's, y the same for height.
+- **Filter types:** 0 lets the kernel choose, 7 at 1:1 (5 vertically on an interlaced output), 1 to enlarge and 5 to
+  shrink. D3D's filter profile 1 asks for 3 both ways, profile 0 for 0; it passes all-zero settings with both.
+- **What it checks:** a source under 320x200 traps (the console stops). It refuses, printing why and returning 0, a
+  horizontal ratio (source width over output width) over 4, a vertical ratio over 4, counted per field on an
+  interlaced output (source lines times 2 over output lines), a product of the two over the GPU clock over the
+  output's pixel rate, and too few vertical taps for the ratio: taps are 7680 over the source width less 1, at most 6,
+  and a vertical ratio from 2 needs 3, from 3 needs 4. So 1280x720 into 480i 4:3's 360 lines, a ratio of 4 per field
+  with 5 taps, is within what it takes.
+- **What it writes,** under the scaler's update lock and the ANA lock: the scaler's enable, taps, scales and phases
+  (the bottom field's one output line below the top's, as xsdk writes it), the viewport, the window (left and top from the output's corner, right and bottom what is
+  left of the active area, the height doubled on an interlaced output), `D1GRPH` pitch and ends from the front
+  buffer's size (width rounded up to 32, height to 2), 0x194A set to 0, and the coefficient tables through 0x195E
+  and 0x195F. It moves the system's line (`VdpInitializeScanlineInterrupt`, from the refresh rate and the source's
+  height), and records the source, output, sizes and filters in its globals, under the lock XAM reads them with. It
+  leaves the surface's address alone.
+- **`VdInitializeScalerCommandBuffer` (0x1C5) only writes out a block that is already built:** its tenth argument is
+  the hardware block, which D3D builds with its own copy of the setup first, then the ring buffer and its size in
+  words (at least 200). Given a zeroed block, it wrote 43 words of register writes carrying zeros (2026-10-10); given
+  one filled with a marker, it read the marker as a tap count and never returned ("The kernel's scaler builder ends
+  the title"). Its arguments weren't wrong; the block was.
+
+### The kernel's setup on screen
+
+`tests/calibration.c`'s variant 1 calls `VdInitializeScaler` over xsdk's open display for the whole 1280x720 frame
+from (0, 0), on the whole output widescreen and letterboxed to 3/4 of the lines on 4:3, filter type 0 and zeroed
+settings. On the TV, each was the whole frame, clean, no copy and no band:
+
+| Output | Lines | Scale down | Taps | Phases top, bottom | Log |
+| --- | --- | --- | --- | --- | --- |
+| 576i widescreen | 576 | 1.25 (0x01400000) | 0x904 | 0x3A000, 0x4E000 | `calibration_576i_wide_kernel_setup.log` |
+| 576i 4:3 | 432, window 72/72 | 0x01AAAAA0 | 0x904 | 0x3D600, 0x58000 | `calibration_576i_4x3_kernel_setup.log` |
+| 480i 4:3 | 360, window 60/60 | 0x01FFFFE0 | 0x904 | 0x40000, 0x60000 | `calibration_480i_4x3_kernel_setup.log` |
+| 480i widescreen | 480 | 1.5 (0x01800000) | 0x904 | 0x3C000, 0x54000 | `calibration_480i_wide_kernel_setup.log` |
+
+Every case returned "set", and present kept up: 0 missed over about 1800 frames each. 2.0 across in every case. The
+kernel's 480i 4:3 scale is 0x01FFFFE0, the value xsdk clamps to, and its windows are xsdk's; what differs is 10 taps
+across and 5 down with coefficients loaded, where xsdk had 2 and 2 with none. The system's line (0x194E) stayed where
+xsdk had put it. The variants before it are in `calibration_576i_wide_variants_*.log`.
+
+### xsdk's display on the kernel's setup
+
+`src/display.c` now has the kernel set the scaler whenever xsdk scales to a TV's size (`kernel_setup`), interlaced
+or progressive: source from the plan's viewport, output from its windows, the source's size as the front buffer, filter
+type 0 and zeroed settings. It keeps the registers the kernel left, and `apply` then writes the surface's pitch and
+ends as before. Where the kernel refuses (it returns 0), or where the source is under 320x200 (the kernel would stop
+the console), or on a monitor's size (the kernel works its window out from its own mode, not the output's), xsdk
+writes its own two taps as before. On a progressive output the kernel clears `D1MODE_DATA_FORMAT`; xsdk puts the
+system's value back.
+
+The kernel takes its locks (`HalAcquireAnaLock`, a critical section), so it isn't called from the vblank interrupt,
+where `xsdk_display_flip_sized` switches between the title's plan and XAM's surface while the Guide is up. There xsdk
+writes the registers it kept from the kernel's last setup when the picture is the same (the title's own frames after
+the Guide), or its own two taps (XAM's 640x480 surface); the coefficient tables loaded for the title stay. On close
+the kernel sets the system's own scaling again, so its tables are back for the dashboard, then the old registers go
+back.
+
+On the TV (composite, 2026-12-14), through `xsdk_present` with no calibration variant:
+
+- 576i widescreen: the whole frame, clean, no copy; the kernel's setup for 1280x720 to 640x576, taps 0x904.
+- 480i 4:3: letterboxed to 360 lines, clean, the whole frame (the case that showed only a band).
+- 576i 4:3: letterboxed to 432 lines, clean, the whole frame.
+- The Guide over `guide_check` at 480i 4:3: 8/8 checks; on the TV the Guide was clean and the title's frames came back
+  right. XAM's surface showed with taps 0x101 on the title's tables; closing, the kernel's setup for 640x480 to 640x360
+  (taps 0x905), the system's own.
+- The Guide over `guide_check` with the console set to PAL-50 (576i): 8/8 checks in both aspects, and on the TV the
+  Guide and the devkit menu after it were clean. 4:3: the title letterboxed into 432 lines. Widescreen: XAM's surface
+  is 852x480, stretched to 576 lines on xsdk's two taps (vertical scale 0.83) over the title's tables. Closing, the
+  kernel's setup for the system's 640x480 (to 640x360 in 4:3, to 640x576 widescreen).
+
+`tests/test_scale.c` takes the kernel's taps, filter controls and phases as they are when they aren't xsdk's two
+taps, and still checks the scales, viewport and windows.
+
+On HDMI (2026-12-14), widescreen, every case on the TV whole and clean (logs `*_kernel_scaler.log` in
+`results/2026-12-14-composite-480i`):
+
+- 1080i, the console's own mode: the kernel's setup for 1280x720 to 1920x1080, taps 0x904. The Guide over
+  `guide_check` 8/8 and clean, XAM's 852x480 surface on xsdk's two taps; the devkit menu right after it.
+- 1080p from the file name: taps 0x504.
+- 480p from the file name: 1280x720 to 640x480, taps 0x904.
+- 720p doesn't scale, so it never calls the kernel.
+
+480p 4:3 couldn't be set from the name: over HDMI the kernel reported widescreen whatever the setting. The name's
+4:3 writes the console's widescreen setting (`tests/mode_from_name.c`), which stays after the title. Run a
+widescreen-named copy to put it back.
+
+## A display that comes on after the title (2026-12-22)
+
+A console started with no HDMI display is in 480i. When the display comes on, XAM ends the title and starts the
+dashboard, in the new mode. An xsdk title froze the console there, black, on a retail console and the devkit alike;
+Aurora went back to the dashboard. On the devkit, stopped as it froze, every thread's stack read over XBDM:
+
+- **XAM draws the title's last frame while the next title loads,** scaled as the kernel's record of the display says
+  (`VdGetCurrentDisplayInformation`): 1280x720 scaled to 640x480, from the scaler's setup as the title opened. The
+  mode is 1080p by then, 148.5 MHz against 480i's 13.5, and the scaler can't take 1280 pixels down to 640 at that rate.
+  XAM's debug build asserts in its scaler setup; the retail one goes on and the console hangs.
+- **The kernel's title-terminate routines run from the highest priority down.** The one that shuts the title's engines
+  down and gives the display to XAM is at 0x6D000000, an earlier part of it at 0x6E800000, and `xsdk_on_terminate`'s
+  at 0, so putting the display back from there is too late: XAM is drawing already, and the console froze at the next
+  ordinary start of a title.
+- **What didn't do,** from a routine at 0x6E900000: telling XAM the new size with
+  `VdCallGraphicsNotificationRoutines`, which doesn't change the kernel's record; and `VdInitializeScaler`, which
+  asserts a valid mode, as the kernel has none between reading the new display's modes and the next
+  `VdSetDisplayMode`.
+- **What does:** `VdInitializeScalerCommandBuffer` there, for the old mode's size shown 1:1. It writes the record and
+  commands that nothing runs, and touches no register. The frames are made black first, as XAM reads them at that
+  size for a moment. `present.c` does it only where the mode isn't the one described and the frames were scaled down.
+- That call broke the way back to the dashboard on 2026-10-10 ("0x65BC isn't it, and calling the kernel's scaler
+  builder breaks the way back"). XAM going by the record it left explains that, though it wasn't run again.
+
+Checked with the display turned on over a running title, .NET's host on both: the devkit went to its dashboard, the
+retail console to its default title 7 s later, at 1080p. Ordinary restarts from one title to the next, 7 in a row on
+the retail console, and leaving with the mode faked over XBDM, 3 on the devkit, went as before.

@@ -26,16 +26,18 @@
 # - terminate_noregister, of terminate_check: xsdk_on_terminate never registers; the read case after a run fails
 #   "terminate check: the routine ran as the title was ended from outside" and "the routine that ran is the one
 #   registered last". It takes nothing out, as a registration left in place freezes the console.
-# - letterbox_row0: a letterboxed frame resolves at the front buffer's row 0, its bars all below it; fails "scale:
-#   letterboxed, the front buffer is black above row 128 and from row 848, the frame between" alone.
+# - letterbox_row0: the letterboxed frame's window at the top of the output, its bars all below it; fails "scale:
+#   letterboxed, the display shows a 1280x720 front buffer in the window's three quarters of the lines" alone on a
+#   widescreen output, and the first scaler check too on a 4:3 one.
 # - ftruncate_nozeros: a file's size is set with no zeros written over what it adds; fails "ftruncate and truncate:
 #   shorten a file, then lengthen it with zeros" alone.
 # - fsync_socket: fsync of a socket returns 0; fails "fsync: flushes a file and fails on a socket" alone.
 # - statvfs_sector: statvfs's block is the sector, not the allocation unit; fails "statvfs: a written file takes its
 #   allocation units from the free ones, fstatvfs agreeing on the unit" alone.
 # - language_zero: xsdk_system_language gives 0; fails "settings: the console's language and country read" alone.
-# - letterbox_720: the 1280x960 front buffer's display and scaler planned for 720 rows; fails "scale: letterboxed, the
-#   display shows a 1280x960 front buffer, the scaler planned for it" alone.
+# - letterbox_720: the letterboxed frame scaled to every line of the output, stretched; fails "scale: letterboxed, the
+#   display shows a 1280x720 front buffer in the window's three quarters of the lines" alone on a widescreen output, and
+#   the first scaler check too on a 4:3 one.
 # - letterbox_kept: letterboxing's scaler isn't taken back as the present closes; fails "scale: letterboxing's scaler is
 #   taken back as the present closes" alone. The scaler stays letterboxed until the dashboard sets its own.
 # - usb_mass1: usb: names \Device\Mass1\; with a stick in the first port, fails "drives: usb: lists its root as

@@ -1,0 +1,10 @@
+log: game:\probe_vblank_bits.log
+log: named after \Device\Harddisk0\Partition1\DEVKIT\probe_vblank_bits\probe_vblank_bits.xex
+log: no net_log.txt beside the .xex, so not over the network
+vblank_bits: 640x480, interlaced 1, widescreen 0, 59.940 Hz
+vblank_bits: before: 1951=00000000 194C=00000290 1827=00000000
+vblank_bits: 240 calls in 2000 ms, 0 of other kinds
+vblank_bits: 1951=00010000 60 times, line first 678 last 678
+vblank_bits: 1951=00000011 120 times, line first 721 last 721
+vblank_bits: 1951=00110000 60 times, line first 676 last 676
+exit: status 0
