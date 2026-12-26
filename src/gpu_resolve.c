@@ -323,14 +323,14 @@ static void put_window(GpuPackets *packets, const Area *area)
 // Xe_ResolveInto, less its scratch write, with the layout Xe_SetRenderTarget gives the target (xe.c:998-1165), its
 // rectangle and scissor at the area.
 static void resolve(uint32_t source, uint32_t target, uint32_t address, const Area *area, uint32_t width,
-	uint32_t height, uint32_t pitch, uint32_t dest_info, uint32_t dest_bytes, const uint32_t clear[2])
+	uint32_t height, uint32_t pitch, uint32_t dest_info, uint32_t dest_bytes, const uint32_t clear[2], uint32_t sample)
 {
 	assert(width % 32 == 0);
 	const uint32_t vertices = xsdk_gpu_rectangle(area->x, area->y, area->width, area->height);
 	const uint32_t viewport[] = { 0x44000000, 0x44000000, 0xC3B40000, 0x43B40000, 0x3F800000, 0 };
 	// A depth resolve can't clear colour (xenia:src/xenia/gpu/xenos.h:925-931).
 	const uint32_t copy_clears = source == COPY_SOURCE_DEPTH ? clears & COPY_CONTROL_DEPTH_CLEAR : clears;
-	const uint32_t select = xsdk_gpu_copy_sample_select(source == COPY_SOURCE_DEPTH);
+	const uint32_t select = xsdk_gpu_copy_sample_select(source == COPY_SOURCE_DEPTH, sample);
 	const uint32_t copy[] = { COPY_CONTROL_CONVERT | select << COPY_SAMPLE_SELECT_SHIFT | copy_clears | source, address,
 		pitch | height << 16, dest_info };
 	const uint32_t program[] = { PROGRAM_CNTL_RESOLVE, 0 };
@@ -413,7 +413,7 @@ void xsdk_gpu_resolve(uint32_t address, uint32_t width, uint32_t height, uint32_
 	const Area area = whole_area(width, height);
 	const uint32_t clear[2] = { packed_8888(clear_argb), packed_8888(clear_argb) };
 	resolve(COPY_SOURCE_COLOR_0, 0, address, &area, width, height, width, COPY_DEST_INFO_8888_SWAP,
-		xsdk_gpu_resolve_bytes(width, height), clear);
+		xsdk_gpu_resolve_bytes(width, height), clear, XSDK_RESOLVE_DEFAULT);
 }
 
 void xsdk_gpu_set_resolve_clears(bool color, bool depth_stencil)
@@ -462,7 +462,7 @@ void xsdk_gpu_resolve_texture_rect(
 	const Area area = { .x = x, .y = y, .width = right - x, .height = height };
 	const uint32_t clear[2] = { packed_8888(clear_argb), packed_8888(clear_argb) };
 	resolve(COPY_SOURCE_COLOR_0, 0, texture->address, &area, texture->pitch, texture->height, texture->pitch,
-		texture_dest_info(texture->format), texture->size_bytes, clear);
+		texture_dest_info(texture->format), texture->size_bytes, clear, XSDK_RESOLVE_DEFAULT);
 }
 
 // The texture format each target format resolves into, converted on the way as Xenia models it: unpacked to floats,
@@ -497,7 +497,7 @@ void xsdk_gpu_resolve_target(uint32_t target, const XsdkTexture *texture, const 
 	clear_words(format, clear_rgba, clear);
 	const Area area = whole_area(texture->pitch, texture->height);
 	resolve(COPY_SOURCE_COLOR_0, target, texture->address, &area, texture->pitch, texture->height, texture->pitch,
-		target_dest_info(format, texture->format), texture->size_bytes, clear);
+		target_dest_info(format, texture->format), texture->size_bytes, clear, XSDK_RESOLVE_DEFAULT);
 }
 
 // Direct3D 9 copies depth as k_8_8_8_8 (xenia:src/xenia/gpu/draw_util.cc:968-972): the eDRAM sample's word, depth
@@ -511,7 +511,7 @@ void xsdk_gpu_resolve_depth_texture(const XsdkTexture *texture)
 	const Area area = whole_area(texture->pitch, texture->height);
 	const uint32_t clear[2] = { 0, 0 };
 	resolve(COPY_SOURCE_DEPTH, 0, texture->address, &area, texture->pitch, texture->height, texture->pitch,
-		DEPTH_DEST_INFO, texture->size_bytes, clear);
+		DEPTH_DEST_INFO, texture->size_bytes, clear, XSDK_RESOLVE_DEFAULT);
 }
 
 uint32_t xsdk_gpu_depth_clear(void)
@@ -522,7 +522,7 @@ uint32_t xsdk_gpu_depth_clear(void)
 // The band's rows of a tiled texture start top * pitch texels in, as a tiled texture's rows go in steps of 32
 // (docs/HARDWARE.md, "Tiling's registers and packets, milestone 44 step 1"); the copy is the band's surface whole.
 void xsdk_gpu_resolve_band(uint32_t target, const XsdkTexture *texture, const float clear_rgba[4], uint32_t top,
-	uint32_t rows, bool clear_color, bool clear_depth)
+	uint32_t rows, bool clear_color, bool clear_depth, uint32_t sample)
 {
 	assert(texture->tiled && top % XSDK_TILE_ROWS == 0 && top + rows <= texture->height);
 	const bool depth = target == XSDK_TILE_DEPTH;
@@ -539,6 +539,6 @@ void xsdk_gpu_resolve_band(uint32_t target, const XsdkTexture *texture, const fl
 	clears = (clear_color ? COPY_CONTROL_COLOR_CLEAR : 0) | (clear_depth ? COPY_CONTROL_DEPTH_CLEAR : 0);
 	resolve(depth ? COPY_SOURCE_DEPTH : COPY_SOURCE_COLOR_0, depth ? 0 : target, texture->address + moved, &area,
 		texture->pitch, rows, texture->pitch, dest_info,
-		xsdk_gpu_resolve_bytes(texture->pitch, rows) << (texel_log2 - 2), clear);
+		xsdk_gpu_resolve_bytes(texture->pitch, rows) << (texel_log2 - 2), clear, sample);
 	clears = kept;
 }

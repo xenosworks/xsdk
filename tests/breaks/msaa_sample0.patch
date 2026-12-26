@@ -1,9 +1,9 @@
 --- a/src/gpu_draw.c
 +++ b/src/gpu_draw.c
-@@ -328,7 +328,8 @@
- 	if (probe_sample_select != UINT32_MAX)
- 		return probe_sample_select;
+@@ -344,7 +344,8 @@
  #endif
+ 	if (sample >= XSDK_RESOLVE_SAMPLE_0 && sample <= XSDK_RESOLVE_SAMPLE_3)
+ 		return sample - XSDK_RESOLVE_SAMPLE_0;
 -	return depth ? 0 : copy_sample_selects[samples_log2(target_samples)];
 +	// Broken on purpose: every resolve copies sample 0.
 +	return depth ? 0 : copy_sample_selects[0];

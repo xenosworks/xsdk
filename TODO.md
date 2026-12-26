@@ -103,6 +103,8 @@ work begins.
   fragment outputs at locations 1 to 3 to oC1 to oC3, ps_export_mode counting them (docs/HARDWARE.md, "Float, 10-bit
   and 64-bit targets and four at once"). Since milestone 44 step 3 xsdk draws them at 2 and 4 samples too
   (`xsdk_gpu_set_targets_samples`); left: the layer's (vulkan4xenon milestone 17).
+- **A tiled resolve's choice of sample on the console.** `XsdkTileResolve.sample` passes in Xenia's fork for xsdk; run
+  xsdk_test and `xsdk_test_tile_sample_default` on the console (docs/scope/44-tiling-and-msaa.md, "The API").
 - **More target formats.** vulkan4xenon milestone 25 added 2_10_10_10, its 7e3 float, 16_16_16_16 and the 16- and
   32-bit floats at one sample, each resolved into a texture of the format it converts to (`xsdk_gpu_set_targets`,
   `xsdk_gpu_resolve_target`). Left: 16_16, 32_32_FLOAT, 8_8_8_8_GAMMA and the two AS_ formats

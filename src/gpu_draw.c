@@ -334,14 +334,16 @@ uint32_t xsdk_gpu_color_target_format(uint32_t target)
 	return color_targets[target].format;
 }
 
-// Depth averages under the averaging selects too, so its resolves copy sample 0, one sample's depth
+// Depth averages under the averaging selects too, so its default is sample 0, one sample's depth
 // (results/2026-10-20-milestone-44-step-3/probe_msaa_depth_4.log).
-uint32_t xsdk_gpu_copy_sample_select(bool depth)
+uint32_t xsdk_gpu_copy_sample_select(bool depth, uint32_t sample)
 {
 #ifdef XSDK_MSAA_PROBE
 	if (probe_sample_select != UINT32_MAX)
 		return probe_sample_select;
 #endif
+	if (sample >= XSDK_RESOLVE_SAMPLE_0 && sample <= XSDK_RESOLVE_SAMPLE_3)
+		return sample - XSDK_RESOLVE_SAMPLE_0;
 	return depth ? 0 : copy_sample_selects[samples_log2(target_samples)];
 }
 

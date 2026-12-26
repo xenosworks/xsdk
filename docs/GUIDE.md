@@ -220,6 +220,9 @@ until a resolve copies it out, and the resolve then clears eDRAM for the next fr
   passes (`xsdk_gpu_begin_tiles`); 2 and 4 samples, several targets and float formats are `xsdk_gpu_set_target_samples`,
   `xsdk_gpu_set_targets` and `xsdk_gpu_set_targets_samples`, which takes 16_16_FLOAT, 16_16_16_16_FLOAT and 32_FLOAT at
   1 sample only.
+- **A tiled pass's resolve averages colour's samples and copies depth's sample 0,** unless `XsdkTileResolve.sample`
+  names one: `XSDK_RESOLVE_SAMPLE_0` to `_3`, or `XSDK_RESOLVE_AVERAGE` for colour. To read a target's samples apart,
+  name it once a sample in `xsdk_gpu_end_tiles`, each into its own texture.
 - **Depth runs from 0, near, to 1, far,** and a resolve clears it to far unless `xsdk_gpu_set_depth_clear` says
   otherwise; `xsdk_gpu_set_resolve_clears` turns either clear off. Clip space is y up, as D3D's.
 - **Texture coordinates** run as D3D's: v = 0 is the texture's first row, the one an upload writes first, so a quad

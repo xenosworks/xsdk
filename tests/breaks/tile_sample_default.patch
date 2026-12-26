@@ -1,0 +1,13 @@
+--- a/src/gpu_tiles.c
++++ b/src/gpu_tiles.c
+@@ -241,7 +241,9 @@
+ 		const bool color = !resolved_again(resolves, count, i, before);
+ 		const bool depth = pass.depth && !pass.depth_whole && i == last;
+ 		xsdk_gpu_resolve_band(
+-			r->target, r->texture, r->clear_rgba, band * band_rows, rows_in(band), color, depth, r->sample);
++			r->target, r->texture, r->clear_rgba, band * band_rows, rows_in(band), color, depth,
++			// Broken on purpose: every resolve copies the default.
++			XSDK_RESOLVE_DEFAULT);
+ 	}
+ }
+ 

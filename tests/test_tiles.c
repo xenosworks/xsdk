@@ -32,6 +32,8 @@
 // - a pass drawing its own texture back first, as vulkan4xenon loads an attachment, band 0's clear leaving it alone;
 // - two passes laid out the same back to back, clearing to different colours, the second's band 0 its own clear;
 // - four targets of four formats at 1280x720 with depth, in as many bands as they need, each read by value;
+// - one pass at 2 and at 4 samples resolved a sample at a time, its samples averaged and by default, its depth's
+//   samples too, over upright edges through pixels' centres, which part their samples;
 // - 2048x2048 depth alone in bands, its depth resolved a band at a time and each texel checked, then sampled by a quad
 //   in a tiled pass of its own, each texel checked again.
 // Each frame shows for a capture, each variant in its own colours.
@@ -73,6 +75,13 @@ enum {
 	LABEL_BYTES = 160,
 	// The square, the triangles, and quads over the 2048x2048 target, the screen from it, and a 1280x720 frame.
 	VERTEX_BUFFERS = 5,
+	SAMPLED_WIDTH = 320,
+	SAMPLED_HEIGHT = 128,
+	SAMPLED_ROWS = 64,
+	MAX_SAMPLES = 4,
+	// The default, each sample and the average.
+	SAMPLED_COLORS = MAX_SAMPLES + 2,
+	SAMPLED_DEPTHS = MAX_SAMPLES + 1,
 };
 
 // Rectangles in pixels, right and bottom exclusive, and their depth.
@@ -172,6 +181,14 @@ static const Rect big_rects[BIG_RECTS] = {
 	{ 500, 100, 1500, 1900, 0.625f },
 	{ 1000, 1000, 1100, 1100, 0.25f },
 };
+
+// A rectangle in each band, one the nearer.
+static const Rect sampled_rects[SAMPLED_HEIGHT / SAMPLED_ROWS] = {
+	{ 40, 0, 200, SAMPLED_ROWS, 0.25f },
+	{ 120, SAMPLED_ROWS, 280, SAMPLED_HEIGHT, 0.5f },
+};
+// The clear, the rectangles and their halfway.
+static const uint32_t sampled_argb[3] = { 0xFF204060, 0xFFA04020, 0xFF604040 };
 
 static const XsdkVertexElement square_layout[] = {
 	{ .usage = XSDK_USAGE_POSITION, .format = XSDK_VERTEX_FLOAT4, .offset_bytes = 0 },
@@ -689,10 +706,16 @@ static void check_drawn_back(Scene *s)
 		drawn && differing == 0);
 }
 
-// Pixels of a 1280x720 B8G8R8A8 texture other than argb; a resolve stores B, G, R, A from the top byte.
+// A resolve stores B, G, R, A from the top byte.
+static uint32_t resolved_word(uint32_t argb)
+{
+	return (argb & 0xFF) << 24 | (argb >> 8 & 0xFF) << 16 | (argb >> 16 & 0xFF) << 8 | argb >> 24;
+}
+
+// Pixels of a 1280x720 B8G8R8A8 texture other than argb.
 static uint32_t count_other(const XsdkTexture *texture, uint32_t argb)
 {
-	const uint32_t want = (argb & 0xFF) << 24 | (argb >> 8 & 0xFF) << 16 | (argb >> 16 & 0xFF) << 8 | argb >> 24;
+	const uint32_t want = resolved_word(argb);
 	uint32_t other = 0;
 	for (uint32_t done = 0; done < HEIGHT; done += CHUNK_ROWS) {
 		const uint32_t count = HEIGHT - done < CHUNK_ROWS ? HEIGHT - done : CHUNK_ROWS;
@@ -728,6 +751,179 @@ static void check_back_to_back(Scene *s)
 		drawn && other == 0);
 	if (drawn)
 		show(s, &s->frames[1]);
+}
+
+static bool draw_samples_apart(Scene *s, uint32_t samples, const XsdkTexture *colors, const XsdkTexture *depths)
+{
+	const XsdkTiling tiling = { .width = SAMPLED_WIDTH,
+		.height = SAMPLED_HEIGHT,
+		.samples = samples,
+		.targets = { { .format = XSDK_TARGET_8_8_8_8 } },
+		.count = 1,
+		.depth = true,
+		.band_rows = SAMPLED_ROWS };
+	XsdkTileResolve resolves[SAMPLED_COLORS + SAMPLED_DEPTHS];
+	uint32_t count = 0;
+	for (uint32_t i = 0; i < samples + 2; i++) {
+		const uint32_t sample = i <= samples ? i : XSDK_RESOLVE_AVERAGE;
+		resolves[count] = (XsdkTileResolve){ .target = 0, .texture = &colors[i], .sample = sample };
+		rgba_of(sampled_argb[0], resolves[count++].clear_rgba);
+	}
+	for (uint32_t i = 0; i <= samples; i++)
+		resolves[count++] = (XsdkTileResolve){ .target = XSDK_TILE_DEPTH, .texture = &depths[i], .sample = i };
+	if (!NT_SUCCESS(xsdk_gpu_begin_tiles(&tiling, &s->commands)))
+		return false;
+	xsdk_gpu_set_shaders(&s->rect_vertex, &s->flat_pixel);
+	xsdk_gpu_set_vertices(0, s->square, sizeof square);
+	xsdk_gpu_set_depth_stencil(&s->less);
+	// The sides through pixels' centres, the top and bottom between rows.
+	const float half_row = 1.0f / SAMPLED_HEIGHT;
+	for (uint32_t i = 0; i < sizeof sampled_rects / sizeof sampled_rects[0]; i++) {
+		const Rect *const r = &sampled_rects[i];
+		place_square(clip_x(r->x0, SAMPLED_WIDTH), clip_y(r->y0, SAMPLED_HEIGHT) + half_row,
+			clip_x(r->x1, SAMPLED_WIDTH), clip_y(r->y1, SAMPLED_HEIGHT) + half_row, r->depth, sampled_argb[1]);
+	}
+	return NT_SUCCESS(xsdk_gpu_end_tiles(resolves, count)) && finished("samples apart");
+}
+
+// Whether a sample left or right of its pixel's centre is in its band's rectangle.
+static bool side_covered(const Rect *r, uint32_t x, bool right)
+{
+	return right ? x >= r->x0 && x < r->x1 : x > r->x0 && x <= r->x1;
+}
+
+static bool word_near(uint32_t a, uint32_t b)
+{
+	bool near = true;
+	for (uint32_t shift = 0; shift < 32; shift += 8)
+		near &= difference(a >> shift & 0xFF, b >> shift & 0xFF) <= CHANNEL_TOLERANCE;
+	return near;
+}
+
+// Pixels of a colour picture unlike its samples left of the centre and right of it averaged; one side alone is both.
+static uint32_t count_wrong_sides(const XsdkTexture *texture, bool left, bool right)
+{
+	uint32_t wrong = 0;
+	for (uint32_t y = 0; y < SAMPLED_HEIGHT; y++) {
+		const Rect *const r = &sampled_rects[y / SAMPLED_ROWS];
+		for (uint32_t x = 0; x < SAMPLED_WIDTH; x++) {
+			const bool a = side_covered(r, x, !left);
+			const bool b = side_covered(r, x, right);
+			const uint32_t want = resolved_word(sampled_argb[a != b ? 2 : a]);
+			const uint32_t stored = texture->texels[tiled_index(x, y, texture->pitch)];
+			if (word_near(stored, want))
+				continue;
+			if (wrong++ < MAX_MISSES_LOGGED)
+				xsdk_log_write("tiles: samples apart: (%u, %u) stored %08X, for %08X", (unsigned)x, (unsigned)y,
+					(unsigned)stored, (unsigned)want);
+		}
+	}
+	return wrong;
+}
+
+static uint32_t count_wrong_side_depths(const XsdkTexture *texture, bool right)
+{
+	uint32_t wrong = 0;
+	for (uint32_t y = 0; y < SAMPLED_HEIGHT; y++) {
+		const Rect *const r = &sampled_rects[y / SAMPLED_ROWS];
+		for (uint32_t x = 0; x < SAMPLED_WIDTH; x++) {
+			const float depth = side_covered(r, x, right) ? r->depth : 1.0f;
+			const uint32_t want = (uint32_t)(depth * (double)DEPTH_24_MAX + 0.5);
+			const uint32_t stored = texture->texels[tiled_index(x, y, texture->pitch)];
+			if (difference(stored >> 8, want) <= DEPTH_24_TOLERANCE)
+				continue;
+			if (wrong++ < MAX_MISSES_LOGGED)
+				xsdk_log_write("tiles: samples apart: (%u, %u) holds %08X, for depth %06X", (unsigned)x, (unsigned)y,
+					(unsigned)stored, (unsigned)want);
+		}
+	}
+	return wrong;
+}
+
+// At 2 and 4 samples the odd ones lie right of the centre on the console (docs/HARDWARE.md, "Multisampled formats and
+// targets, milestone 44 step 3").
+static void check_samples_apart(Scene *s, uint32_t samples, const XsdkTexture *colors, const XsdkTexture *depths)
+{
+	const bool drawn = draw_samples_apart(s, samples, colors, depths);
+	char name[LABEL_BYTES];
+	for (uint32_t i = 0; i < samples; i++) {
+		const bool right = i % 2;
+		const uint32_t color = drawn ? count_wrong_sides(&colors[XSDK_RESOLVE_SAMPLE_0 + i], !right, right) : 0;
+		const uint32_t depth = drawn ? count_wrong_side_depths(&depths[XSDK_RESOLVE_SAMPLE_0 + i], right) : 0;
+		xsdk_log_write("tiles: sample %u of %u: %u pixels' colour and %u pixels' depth wrong", (unsigned)i,
+			(unsigned)samples, (unsigned)color, (unsigned)depth);
+		snprintf(name, sizeof name, "tiles: sample %u of %u resolved alone, colour and depth", (unsigned)i,
+			(unsigned)samples);
+		check(name, drawn && color == 0 && depth == 0);
+	}
+	const uint32_t average = drawn ? count_wrong_sides(&colors[samples + 1], true, true) : 0;
+	const uint32_t color = drawn ? count_wrong_sides(&colors[XSDK_RESOLVE_DEFAULT], true, true) : 0;
+	const uint32_t depth = drawn ? count_wrong_side_depths(&depths[XSDK_RESOLVE_DEFAULT], false) : 0;
+	xsdk_log_write("tiles: %u samples averaged: %u pixels wrong; by default %u, and %u pixels' depth",
+		(unsigned)samples, (unsigned)average, (unsigned)color, (unsigned)depth);
+	snprintf(name, sizeof name, "tiles: %u samples averaged, by name and by default, depth's default sample 0",
+		(unsigned)samples);
+	check(name, drawn && average == 0 && color == 0 && depth == 0);
+}
+
+typedef struct {
+	uint32_t samples;
+	uint32_t target;
+	uint32_t sample;
+} RefusedSample;
+
+// Samples a pass doesn't have, depth's average, and past the last choice.
+static void check_refused_samples(Scene *s, const XsdkTexture *color, const XsdkTexture *depth)
+{
+	static const RefusedSample refused[] = {
+		{ 1, 0, XSDK_RESOLVE_SAMPLE_1 },
+		{ 2, 0, XSDK_RESOLVE_SAMPLE_2 },
+		{ 2, XSDK_TILE_DEPTH, XSDK_RESOLVE_SAMPLE_3 },
+		{ 2, XSDK_TILE_DEPTH, XSDK_RESOLVE_AVERAGE },
+		{ 4, 0, XSDK_RESOLVE_AVERAGE + 1 },
+	};
+	bool right = true;
+	for (uint32_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
+		const RefusedSample *const r = &refused[i];
+		const XsdkTiling tiling = { .width = SAMPLED_WIDTH,
+			.height = SAMPLED_HEIGHT,
+			.samples = r->samples,
+			.targets = { { .format = XSDK_TARGET_8_8_8_8 } },
+			.count = 1,
+			.depth = true };
+		const XsdkTileResolve resolve = {
+			.target = r->target, .texture = r->target == XSDK_TILE_DEPTH ? depth : color, .sample = r->sample
+		};
+		right = right && NT_SUCCESS(xsdk_gpu_begin_tiles(&tiling, &s->commands)) &&
+			xsdk_gpu_end_tiles(&resolve, 1) == STATUS_INVALID_PARAMETER;
+	}
+	check("tiles: resolves of samples the pass doesn't have, and of depth's average, refused", right);
+}
+
+static void check_resolve_samples(Scene *s)
+{
+	XsdkTexture colors[SAMPLED_COLORS] = { 0 };
+	XsdkTexture depths[SAMPLED_DEPTHS] = { 0 };
+	bool made = true;
+	for (uint32_t i = 0; made && i < SAMPLED_COLORS; i++)
+		made =
+			NT_SUCCESS(xsdk_texture_create(&colors[i], XSDK_FORMAT_B8G8R8A8, SAMPLED_WIDTH, SAMPLED_HEIGHT, 1, true));
+	for (uint32_t i = 0; made && i < SAMPLED_DEPTHS; i++)
+		made = NT_SUCCESS(xsdk_texture_create(&depths[i], XSDK_FORMAT_D24S8, SAMPLED_WIDTH, SAMPLED_HEIGHT, 1, true));
+	check("tiles: the textures for samples resolved apart", made);
+	if (made) {
+		check_refused_samples(s, &colors[0], &depths[0]);
+		check_samples_apart(s, 2, colors, depths);
+		check_samples_apart(s, MAX_SAMPLES, colors, depths);
+	}
+	for (uint32_t i = 0; i < SAMPLED_COLORS; i++) {
+		if (colors[i].texels)
+			xsdk_texture_free(&colors[i]);
+	}
+	for (uint32_t i = 0; i < SAMPLED_DEPTHS; i++) {
+		if (depths[i].texels)
+			xsdk_texture_free(&depths[i]);
+	}
 }
 
 typedef struct {
@@ -948,6 +1144,7 @@ static void run(Scene *s)
 	check_back_to_back(s);
 	for (uint32_t i = 0; i < sizeof sampled_variants / sizeof sampled_variants[0]; i++)
 		check_variant(s, &sampled_variants[i]);
+	check_resolve_samples(s);
 	check_four(s);
 	check_big(s);
 	if (s->has_display)

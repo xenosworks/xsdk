@@ -240,7 +240,8 @@ static void resolve_band(const XsdkTileResolve *resolves, uint32_t count, uint32
 			continue;
 		const bool color = !resolved_again(resolves, count, i, before);
 		const bool depth = pass.depth && !pass.depth_whole && i == last;
-		xsdk_gpu_resolve_band(r->target, r->texture, r->clear_rgba, band * band_rows, rows_in(band), color, depth);
+		xsdk_gpu_resolve_band(
+			r->target, r->texture, r->clear_rgba, band * band_rows, rows_in(band), color, depth, r->sample);
 	}
 }
 
@@ -277,6 +278,21 @@ static void put_whole(void)
 	xsdk_gpu_put_frag_coord_top(0);
 }
 
+// Whether each resolve names samples the pass has.
+static bool samples_held(const XsdkTileResolve *resolves, uint32_t count)
+{
+	for (uint32_t i = 0; i < count; i++) {
+		const XsdkTileResolve *const r = &resolves[i];
+		const bool averaged = r->sample == XSDK_RESOLVE_AVERAGE && r->target != XSDK_TILE_DEPTH;
+		if (r->sample == XSDK_RESOLVE_DEFAULT || averaged || r->sample - XSDK_RESOLVE_SAMPLE_0 < pass.samples)
+			continue;
+		xsdk_log_write("gpu: resolve %u of a pass at %u samples can't copy sample choice %u of target %u", (unsigned)i,
+			(unsigned)pass.samples, (unsigned)r->sample, (unsigned)r->target);
+		return false;
+	}
+	return true;
+}
+
 NTSTATUS xsdk_gpu_end_tiles(const XsdkTileResolve *resolves, uint32_t count)
 {
 	assert(tiling && count >= 1);
@@ -285,6 +301,8 @@ NTSTATUS xsdk_gpu_end_tiles(const XsdkTileResolve *resolves, uint32_t count)
 	const NTSTATUS status = xsdk_gpu_record_end();
 	if (!NT_SUCCESS(status))
 		return status;
+	if (!samples_held(resolves, count))
+		return STATUS_INVALID_PARAMETER;
 	// Band 0's clear: its resolves of what eDRAM holds, which the band then draws over.
 	if (!same_layout(resolves, count))
 		resolve_band(resolves, count, 0, true);

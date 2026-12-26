@@ -263,9 +263,8 @@ void xsdk_gpu_put_surface(GpuPackets *packets, uint32_t width, uint32_t height, 
 uint32_t xsdk_gpu_color_target_format(uint32_t target);
 // Whether a colour target of the format can be drawn at the samples, its resolves averaging them.
 bool xsdk_gpu_target_takes_samples(uint32_t format, uint32_t samples);
-// RB_COPY_CONTROL's sample select for a resolve of the last target: its colour's samples averaged, or one sample's
-// depth.
-uint32_t xsdk_gpu_copy_sample_select(bool depth);
+// RB_COPY_CONTROL's sample select for a resolve of the last target's XSDK_RESOLVE_* `sample`.
+uint32_t xsdk_gpu_copy_sample_select(bool depth, uint32_t sample);
 // For a resolve: draws need the target set again.
 void xsdk_gpu_undo_target(void);
 // The viewport's size in pixels, as the last target or viewport set it.
@@ -295,10 +294,10 @@ void xsdk_gpu_tiles_forget(void);
 void xsdk_gpu_predicate_draws(bool predicated);
 // Writes gl_FragCoord's constant for a band from row top, 0 outside tiled passes (include/xsdk/xsc.h).
 void xsdk_gpu_put_frag_coord_top(uint32_t top);
-// A tiled pass's resolve of colour target `target` or XSDK_TILE_DEPTH: the band at eDRAM's top into rows top to top +
-// rows - 1 of the texture, top a multiple of XSDK_TILE_ROWS, then clearing what it's told.
+// A tiled pass's resolve of colour target `target` or XSDK_TILE_DEPTH, its XSDK_RESOLVE_* `sample`: the band at eDRAM's
+// top into rows top to top + rows - 1 of the texture, top a multiple of XSDK_TILE_ROWS, then clearing what it's told.
 void xsdk_gpu_resolve_band(uint32_t target, const XsdkTexture *texture, const float clear_rgba[4], uint32_t top,
-	uint32_t rows, bool clear_color, bool clear_depth);
+	uint32_t rows, bool clear_color, bool clear_depth, uint32_t sample);
 // Points the shown surface at another buffer of its size; for the vblank callback, so it never sleeps.
 void xsdk_display_flip(uint32_t address);
 

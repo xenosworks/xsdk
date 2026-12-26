@@ -235,6 +235,7 @@ typedef struct {
 	uint32_t target; // a colour target, or XSDK_TILE_DEPTH
 	const XsdkTexture *texture;
 	float clear_rgba[4];
+	uint32_t sample; // XSDK_RESOLVE_*, 0 for the default
 } XsdkTileResolve;
 
 uint32_t xsdk_gpu_tiling_bands(const XsdkTiling *tiling);
@@ -248,6 +249,19 @@ NTSTATUS xsdk_gpu_end_tiles(const XsdkTileResolve *resolves, uint32_t count);
   - If the last tiled pass had the same layout, its last band's resolve already cleared band 0 for this pass.
   - Otherwise `xsdk_gpu_end_tiles` first resolves band 0 into the first resolve's texture with the clear, copying junk
     that the pass then overwrites, as the layer does today (vulkan4xenon:docs/SUPPORT.md, Render passes).
+- **Which sample a resolve copies** (added 2026-12-25): `XsdkTileResolve.sample`, for a game that draws at 2 samples
+  and mixes them in a shader of its own.
+  - 0, the default, is what every resolve did before: `RB_COPY_CONTROL`'s sample select 0, 4 or 6 for colour at 1, 2 or
+    4 samples, the average, and 0 for depth, sample 0.
+  - `XSDK_RESOLVE_SAMPLE_0` to `_3` are selects 0 to 3, which step 3's probe saw copy one sample each, colour and
+    depth. `XSDK_RESOLVE_AVERAGE` is colour's default by name.
+  - A sample the pass doesn't have, or depth's average, fails `xsdk_gpu_end_tiles` with `STATUS_INVALID_PARAMETER`.
+  - Left out: the pairs at 4 samples, selects 4 and 5, and the choice for untiled resolves, as nothing needs them.
+  - **Tested** by `test_tiles.c`: upright edges through pixels' centres part the samples at 2 and 4, each resolved
+    alone, colour and depth, in 2 bands. Break: `tile_sample_default`. In the fork of Xenia for xsdk all of it passes.
+    Stock Xenia passes at 2 samples; at 4 it has samples 1 and 2 the other way round across, and some depth texels off
+    the edges wrong, which the same words don't give in the fork, so samples 1 to 3 of 4 fail there.
+  - **Not run on the console** as xsdk_test (TODO.md).
 - **What can't go inside:**
   - nothing a recording can't hold: fences, resolves, executes;
   - visibility queries, as a query's end would write its bit once a band, and the last band would decide.

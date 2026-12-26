@@ -229,10 +229,25 @@ enum {
 	XSDK_TILE_DEPTH = XSDK_COLOR_TARGETS,
 };
 
+// Which of a pixel's samples an XsdkTileResolve copies; their places at 2 and 4 samples are in docs/HARDWARE.md,
+// "Multisampled formats and targets, milestone 44 step 3".
+enum {
+	// Colour's samples averaged, depth's sample 0.
+	XSDK_RESOLVE_DEFAULT = 0,
+	// One sample alone, of the pass's 1, 2 or 4; XSDK_RESOLVE_SAMPLE_0 + i for sample i.
+	XSDK_RESOLVE_SAMPLE_0 = 1,
+	XSDK_RESOLVE_SAMPLE_1 = 2,
+	XSDK_RESOLVE_SAMPLE_2 = 3,
+	XSDK_RESOLVE_SAMPLE_3 = 4,
+	// All the pass's samples averaged; a colour target's only.
+	XSDK_RESOLVE_AVERAGE = 5,
+};
+
 typedef struct {
 	uint32_t width;
 	uint32_t height;
-	// 1, 2 or 4, each colour target's format taking that many (xsdk_gpu_set_targets_samples); resolves average them.
+	// 1, 2 or 4, each colour target's format taking that many (xsdk_gpu_set_targets_samples); resolves average them
+	// unless XsdkTileResolve.sample names one.
 	uint32_t samples;
 	// The colour targets' formats, xsdk placing them. With none the pass draws depth alone, in eDRAM's depth-only mode,
 	// which runs no pixel shader by Xenia's reading (xenia:src/xenia/gpu/xenos.h:886-910).
@@ -258,6 +273,9 @@ typedef struct {
 	float clear_rgba[4];
 	// The recording draws the texture back over the whole target first, so band 0's clear resolves nothing into it.
 	bool drawn_back;
+	// XSDK_RESOLVE_*, 0 for the default. To keep samples apart, name the target once a sample, each into its own
+	// texture.
+	uint32_t sample;
 } XsdkTileResolve;
 
 // The bands a pass takes, or 0 if it can't be tiled: samples other than 1, 2 or 4, or a format that doesn't take them,
@@ -279,7 +297,8 @@ void xsdk_gpu_set_draw_rows(uint32_t top, uint32_t bottom);
 // last of them depth too, unless the pass before was laid out the same, cleared each of their targets to the same and
 // its depth to the same, and since then no target was set, resolved or run from a recording; with every resolve drawn
 // back, nothing clears band 0's depth. A colour target no resolve names isn't cleared between bands. Fails as
-// xsdk_gpu_record_end does, queuing nothing.
+// xsdk_gpu_record_end does, or with STATUS_INVALID_PARAMETER for a sample the pass doesn't have or depth's average,
+// queuing nothing.
 NTSTATUS xsdk_gpu_end_tiles(const XsdkTileResolve *resolves, uint32_t count);
 
 // Loads both shaders with IM_LOAD and sets the program registers, an HLSL pair as xsdk_shader_link linked it; a resolve
