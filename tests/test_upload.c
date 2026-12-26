@@ -12,7 +12,8 @@
 
 // Tiled uploads (src/texture.c). From word-aligned rows, whole tiles go at once, their offsets worked out a tile at a
 // time; every case must come out byte for byte as a block at a time leaves it, from the same rows a byte off word
-// alignment. Then 512x512 uploads from cached memory, timed.
+// alignment. Uploads into part of each row (xsdk_texture_upload_slice_rect) must change those blocks alone. Then
+// 512x512 uploads from cached memory, timed, and part rows: a glyph atlas's updates, as vulkan4xenon makes them.
 
 enum {
 	// Both textures' words hold this first, so a byte written where it shouldn't be shows.
@@ -165,6 +166,89 @@ static bool upload_matches(const UploadCase *c)
 	return same;
 }
 
+// Regions of a level: their first block, its row, and how many blocks across and down, as fractions of the level so
+// one list fits every case; each region also goes from rows a byte off word alignment.
+typedef struct {
+	uint32_t x_eighths;
+	uint32_t y_eighths;
+	uint32_t width_eighths;
+	uint32_t height_eighths;
+	// Blocks added to the first column and the width: an odd column or width leaves part words at the edges.
+	uint32_t x_extra;
+	uint32_t width_extra;
+} RectCase;
+
+static const RectCase rects[] = {
+	{ 0, 0, 8, 8, 0, 0 },
+	{ 1, 1, 3, 2, 0, 0 },
+	{ 1, 1, 3, 2, 1, 0 },
+	{ 2, 3, 4, 1, 3, 1 },
+	{ 5, 0, 1, 8, 1, 2 },
+	{ 0, 7, 0, 1, 0, 1 },
+	{ 3, 2, 5, 6, 5, 0 },
+};
+
+static uint8_t level_before[MAX_SOURCE_BYTES] __attribute__((aligned(16)));
+static uint8_t level_after[MAX_SOURCE_BYTES] __attribute__((aligned(16)));
+
+// One region into one level's face or slice: the level read back after must be the level before with the region's
+// blocks replaced, and nothing else changed.
+static bool rect_matches(XsdkTexture *texture, const UploadCase *c, uint32_t level, uint32_t slice, const RectCase *r,
+	bool unaligned)
+{
+	const uint32_t columns = blocks(level_size(c->width, level), c->block_log2);
+	const uint32_t rows = blocks(level_size(c->height, level), c->block_log2);
+	uint32_t x = columns * r->x_eighths / 8 + r->x_extra;
+	uint32_t width = columns * r->width_eighths / 8 + r->width_extra;
+	const uint32_t y = rows * r->y_eighths / 8;
+	uint32_t height = rows * r->height_eighths / 8;
+	x = x < columns ? x : columns - 1;
+	width = width == 0 ? 1 : x + width <= columns ? width : columns - x;
+	height = height == 0 ? 1 : y + height <= rows ? height : rows - y;
+	const uint32_t level_row_bytes = columns * c->block_bytes;
+	const uint32_t rect_row_bytes = (width * c->block_bytes + 3) / 4 * 4 + ROW_PAD_BYTES;
+	if (level_row_bytes * rows > MAX_SOURCE_BYTES || rect_row_bytes * height > MAX_SOURCE_BYTES) {
+		xsdk_log_write("uploads: %s: level %u is past the source rows", c->name, (unsigned)level);
+		return false;
+	}
+	xsdk_texture_download_slice_rows(texture, level, slice, 0, rows, level_before, level_row_bytes);
+	for (uint32_t i = 0; i < rect_row_bytes * height; i++)
+		aligned_rows[i] = (uint8_t)((i * 2246822519u + x * 13 + y * 5 + level) >> 11);
+	memcpy(unaligned_rows + 1, aligned_rows, rect_row_bytes * height);
+	xsdk_texture_upload_slice_rect(texture, level, slice, x, y, width, height,
+		unaligned ? unaligned_rows + 1 : aligned_rows, rect_row_bytes);
+	for (uint32_t row = 0; row < height; row++)
+		memcpy(level_before + (y + row) * level_row_bytes + x * c->block_bytes, aligned_rows + row * rect_row_bytes,
+			width * c->block_bytes);
+	xsdk_texture_download_slice_rows(texture, level, slice, 0, rows, level_after, level_row_bytes);
+	for (uint32_t i = 0; i < level_row_bytes * rows; i++) {
+		if (level_after[i] != level_before[i]) {
+			xsdk_log_write("uploads: %s: level %u slice %u, %ux%u at %u,%u%s: byte %u of the level holds 0x%02X, "
+						   "not 0x%02X",
+				c->name, (unsigned)level, (unsigned)slice, (unsigned)width, (unsigned)height, (unsigned)x, (unsigned)y,
+				unaligned ? " from unaligned rows" : "", (unsigned)i, level_after[i], level_before[i]);
+			return false;
+		}
+	}
+	return true;
+}
+
+static bool rects_match(const UploadCase *c)
+{
+	XsdkTexture texture = { .texels = NULL };
+	bool same = make_texture(&texture, c);
+	const uint32_t slices = c->dimension == XSDK_TEXTURE_2D ? 1 : c->depth;
+	// Compressed levels go in blocks too, but vulkan4xenon writes part rows of uncompressed ones only.
+	for (uint32_t level = 0; same && c->block_log2 == 0 && level < c->levels; level++)
+		for (uint32_t slice = 0; same && slice < slices; slice++)
+			for (uint32_t i = 0; same && i < sizeof rects / sizeof rects[0]; i++)
+				same = rect_matches(&texture, c, level, slice, &rects[i], false) &&
+					rect_matches(&texture, c, level, slice, &rects[i], true);
+	if (texture.texels)
+		xsdk_texture_free(&texture);
+	return same;
+}
+
 static int64_t now_us(void)
 {
 	struct timespec time;
@@ -197,12 +281,69 @@ static void check_upload_time(const TimedUpload *t)
 	xsdk_texture_free(&texture);
 }
 
+// A glyph atlas's updates, as Skia makes them (4-byte aligned edges) and vulkan4xenon replays them: 64 of 24x32 R8
+// regions into a 512x512 atlas, from cached memory. Reading each row back to merge them took 311 KB of write-combined
+// reads a frame in AvaloniaBench's scrolling list, where the regions alone are 39 KB: here the rows read back would be
+// 1 MB, about 50 ms at 20 MB/s. On the devkit the 64 took 718 us (2026-12-09).
+static void check_rect_time(void)
+{
+	enum { GLYPHS = 64, GLYPH_WIDTH = 24, GLYPH_HEIGHT = 32 };
+	XsdkTexture texture;
+	const NTSTATUS status = xsdk_texture_create(&texture, XSDK_FORMAT_R8, TIMED_SIZE, TIMED_SIZE, 1, true);
+	if (!NT_SUCCESS(status)) {
+		check("uploads: 64 24x32 R8 regions take under 1000 us", false);
+		return;
+	}
+	for (uint32_t i = 0; i < GLYPH_WIDTH * GLYPH_HEIGHT; i++)
+		aligned_rows[i] = (uint8_t)(i * 3);
+	const int64_t start = now_us();
+	for (uint32_t i = 0; i < GLYPHS; i++)
+		xsdk_texture_upload_slice_rect(&texture, 0, 0, 4 + i % 16 * (GLYPH_WIDTH + 4), i / 16 * (GLYPH_HEIGHT + 2),
+			GLYPH_WIDTH, GLYPH_HEIGHT, aligned_rows, GLYPH_WIDTH);
+	const int64_t elapsed = now_us() - start;
+	xsdk_log_write("uploads: 64 24x32 R8 regions took %u us", (unsigned)elapsed);
+	check("uploads: 64 24x32 R8 regions take under 1000 us", elapsed < 1000);
+	xsdk_texture_free(&texture);
+}
+
+// A path mask, as Skia's software path renderer uploads it: rows of any length (301 bytes) into an approximately sized
+// R8 texture, from a column that isn't a multiple of 4. A block at a time, each byte read its word back from
+// write-combined memory: frames of Silverdash's Blades took 2 s on the devkit (2026-12-09). Through a row on the
+// stack it took 376-378 us there.
+static void check_mask_time(void)
+{
+	enum { MASK_WIDTH = 301, MASK_HEIGHT = 203 };
+	XsdkTexture texture;
+	uint8_t *const mask = malloc(MASK_WIDTH * MASK_HEIGHT);
+	const NTSTATUS status = xsdk_texture_create(&texture, XSDK_FORMAT_R8, TIMED_SIZE, TIMED_SIZE, 1, true);
+	if (!mask || !NT_SUCCESS(status)) {
+		check("uploads: a 301x203 R8 mask from unaligned rows takes under 1000 us", false);
+		free(mask);
+		return;
+	}
+	for (uint32_t i = 0; i < MASK_WIDTH * MASK_HEIGHT; i++)
+		mask[i] = (uint8_t)(i * 5);
+	const int64_t start = now_us();
+	xsdk_texture_upload_slice_rect(&texture, 0, 0, 3, 1, MASK_WIDTH, MASK_HEIGHT, mask, MASK_WIDTH);
+	const int64_t elapsed = now_us() - start;
+	xsdk_log_write("uploads: a 301x203 R8 mask from unaligned rows took %u us", (unsigned)elapsed);
+	check("uploads: a 301x203 R8 mask from unaligned rows takes under 1000 us", elapsed < 1000);
+	free(mask);
+	xsdk_texture_free(&texture);
+}
+
 void test_upload(void)
 {
 	bool same = true;
 	for (uint32_t i = 0; i < sizeof cases / sizeof cases[0]; i++)
 		same = upload_matches(&cases[i]) && same;
 	check("uploads: tiled uploads from word-aligned rows write what a block at a time does, byte for byte", same);
+	same = true;
+	for (uint32_t i = 0; i < sizeof cases / sizeof cases[0]; i++)
+		same = rects_match(&cases[i]) && same;
+	check("uploads: uploads into part of each row change those blocks alone, from aligned rows and not", same);
 	for (uint32_t i = 0; i < sizeof timed / sizeof timed[0]; i++)
 		check_upload_time(&timed[i]);
+	check_rect_time();
+	check_mask_time();
 }

@@ -65,6 +65,8 @@ enum {
 	COPY_SOURCE_COLOR_0 = 0,
 	COPY_SOURCE_DEPTH = 4,
 	COPY_DEST_INFO_8888 = 6 << 7,
+	// k_8 (xenia:src/xenia/gpu/xenos.h:605).
+	COPY_DEST_INFO_8 = 2 << 7,
 	// RB_COPY_CONTROL's clears (xenia:src/xenia/gpu/registers.h:860-861).
 	COPY_CONTROL_COLOR_CLEAR = 1 << 8,
 	COPY_CONTROL_DEPTH_CLEAR = 1 << 9,
@@ -421,7 +423,9 @@ void xsdk_gpu_set_resolve_clears(bool color, bool depth_stencil)
 	clears = (color ? COPY_CONTROL_COLOR_CLEAR : 0) | (depth_stencil ? COPY_CONTROL_DEPTH_CLEAR : 0);
 }
 
-// eDRAM packs red low, so the byte-order formats copy as they are, or with red and blue swapped.
+// eDRAM packs red low, so the byte-order formats copy as they are, or with red and blue swapped. R8 takes red: a k_8
+// destination stores red without the swap, alpha or blue with it, as D3D resolves L8 and A8 (xenia:src/xenia/gpu/
+// shaders/resolve.xesli:358-367, 970-974).
 static uint32_t texture_dest_info(uint32_t format)
 {
 	switch (format) {
@@ -429,6 +433,8 @@ static uint32_t texture_dest_info(uint32_t format)
 		return COPY_DEST_INFO_8888_SWAP | COPY_DEST_ENDIAN_8IN32;
 	case XSDK_FORMAT_B8G8R8A8:
 		return COPY_DEST_INFO_8888_SWAP;
+	case XSDK_FORMAT_R8:
+		return COPY_DEST_INFO_8;
 	default:
 		assert(format == XSDK_FORMAT_R8G8B8A8);
 		return COPY_DEST_INFO_8888;
