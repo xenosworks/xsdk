@@ -29,9 +29,14 @@ enum {
 // What _exit launches; empty, it goes back to the dashboard.
 static char launch_path[XSDK_PATH_BYTES];
 
-void xsdk_exit_launching(const char *xam_path)
+void xsdk_exit_set_launch(const char *xam_path)
 {
 	(void)snprintf(launch_path, sizeof launch_path, "%s", xam_path);
+}
+
+void xsdk_exit_launching(const char *xam_path)
+{
+	xsdk_exit_set_launch(xam_path);
 	exit(EXIT_SUCCESS);
 }
 
