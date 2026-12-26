@@ -98,6 +98,8 @@ enum {
 
 // Volatile, so every store stays 32 bits: a merged 64-bit one can fault here (docs/HARDWARE.md).
 static volatile uint32_t *ring;
+// Opens not yet closed: a title can open the GPU before a library that opens it too (a splash up from its first line).
+static uint32_t opens;
 static volatile uint32_t *writeback;
 static uint32_t writeback_physical;
 static uint32_t write_index;
@@ -351,7 +353,10 @@ uint32_t xsdk_gpu_address(volatile const uint32_t *memory)
 
 NTSTATUS xsdk_gpu_open(void)
 {
-	assert(!ring);
+	if (ring) {
+		opens++;
+		return STATUS_SUCCESS;
+	}
 	// Write-combined, as titles allocate the ring (xenia:src/xenia/kernel/xboxkrnl/xboxkrnl_video.cc:235-238).
 	ring = allocate(RING_BYTES, PAGE_WRITECOMBINE);
 	// Uncached, so the CPU sees what the GPU writes back.
@@ -397,6 +402,7 @@ NTSTATUS xsdk_gpu_open(void)
 	const NTSTATUS status = xsdk_gpu_wait(xsdk_gpu_fence(), SET_UP_TIMEOUT_MS);
 	direct = false;
 	open_window();
+	opens = 1;
 	if (!NT_SUCCESS(status))
 		xsdk_log_write("gpu: the set-up didn't finish: 0x%08X", (unsigned)status);
 	return status;
@@ -406,6 +412,11 @@ NTSTATUS xsdk_gpu_close(void)
 {
 	if (!ring)
 		return STATUS_SUCCESS;
+	if (opens > 1) {
+		opens--;
+		return STATUS_SUCCESS;
+	}
+	opens = 0;
 	xsdk_gpu_put_back();
 	const NTSTATUS status = xsdk_gpu_wait(xsdk_gpu_fence(), CLOSE_TIMEOUT_MS);
 	if (!NT_SUCCESS(status)) {
@@ -422,6 +433,13 @@ NTSTATUS xsdk_gpu_close(void)
 	VdShutdownEngines();
 	free_memory();
 	return STATUS_SUCCESS;
+}
+
+NTSTATUS xsdk_gpu_close_all(void)
+{
+	if (opens > 1)
+		opens = 1;
+	return xsdk_gpu_close();
 }
 
 static volatile uint32_t *reserve_recorded(uint32_t dword_count)
