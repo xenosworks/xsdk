@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include "file_private.h"
+#include "xsdk/file.h"
 #include "xsdk/kernel.h"
 #include "xsdk/log.h"
 
@@ -22,6 +23,8 @@ struct __xsdk_dir {
 	// Where the next entry starts in buffer.
 	uint32_t next_offset;
 	struct dirent entry;
+	// What the listing says of entry, for xsdk_readdir_stat; entry's name is empty before the first.
+	FILE_NETWORK_OPEN_INFORMATION information;
 	// Room for an entry with a full-length name; uint64_t keeps the entry's 64-bit fields aligned.
 	uint64_t buffer[(sizeof(FILE_DIRECTORY_INFORMATION) + sizeof(((struct dirent *)0)->d_name) + 7) / 8];
 };
@@ -70,6 +73,7 @@ DIR *fdopendir(int fd)
 	dir->fd = fd;
 	dir->restart = true;
 	dir->next_offset = ENTRIES_USED;
+	dir->entry.d_name[0] = '\0';
 	return dir;
 }
 
@@ -105,13 +109,44 @@ struct dirent *readdir(DIR *dir)
 	memset(&dir->entry, 0, sizeof(dir->entry));
 	dir->entry.d_type = information->attributes & FILE_ATTRIBUTE_DIRECTORY ? DT_DIR : DT_REG;
 	memcpy(dir->entry.d_name, information->file_name, name_bytes);
+	dir->information = (FILE_NETWORK_OPEN_INFORMATION){
+		.creation_time = information->creation_time,
+		.last_access_time = information->last_access_time,
+		.last_write_time = information->last_write_time,
+		.change_time = information->change_time,
+		.allocation_size = information->allocation_size,
+		.end_of_file = information->end_of_file,
+		.attributes = information->attributes,
+	};
 	return &dir->entry;
+}
+
+int xsdk_readdir_stat(DIR *dir, struct stat *info)
+{
+	if (!dir->entry.d_name[0]) {
+		errno = EINVAL;
+		return -1;
+	}
+	// The entry's kernel path, as stat resolves it: its identity comes from that.
+	char path[XSDK_PATH_BYTES + sizeof(dir->entry.d_name)];
+	const int error = xsdk_file_directory_path(dir->fd, path);
+	if (error) {
+		errno = error;
+		return -1;
+	}
+	size_t length = strlen(path);
+	if (length > 0 && path[length - 1] != '\\')
+		path[length++] = '\\';
+	strcpy(path + length, dir->entry.d_name);
+	xsdk_file_stat(&dir->information, path, info);
+	return 0;
 }
 
 void rewinddir(DIR *dir)
 {
 	dir->restart = true;
 	dir->next_offset = ENTRIES_USED;
+	dir->entry.d_name[0] = '\0';
 }
 
 int dirfd(DIR *dir)

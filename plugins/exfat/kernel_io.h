@@ -257,7 +257,6 @@ enum {
 	// Volume information classes (xenia:src/xenia/kernel/info/volume.h:17-22).
 	FILE_FS_VOLUME_INFORMATION_CLASS = 1,
 	FILE_FS_DEVICE_INFORMATION_CLASS = 4,
-	FILE_FS_ATTRIBUTE_INFORMATION_CLASS = 5,
 
 	// What the USB mass-storage class driver answers (kernel_seam.md, section 2).
 	IOCTL_DISK_GET_DRIVE_GEOMETRY = 0x70000,

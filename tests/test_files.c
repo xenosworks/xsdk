@@ -19,6 +19,7 @@
 
 #include "file_private.h"
 #include "tests.h"
+#include "xsdk/file.h"
 #include "xsdk/log.h"
 
 enum {
@@ -441,6 +442,113 @@ static void check_drive(const char *drive, const char *device_root)
 	check(name, listed || empty);
 }
 
+// A drive's kernel path, with '/' and no closing separator as .NET gives it, lists what the kernel lists, and has a
+// size.
+static void check_kernel_root(const char *path, const char *device_root)
+{
+	NTSTATUS device_status;
+	const int device_entries = count_device_entries(device_root, &device_status);
+	errno = 0;
+	const int entries = count_entries(path);
+	const int open_errno = errno;
+	struct stat info;
+	const bool folder = stat(path, &info) == 0 && S_ISDIR(info.st_mode);
+	struct statvfs volume = { 0 };
+	const bool sized = statvfs(path, &volume) == 0 && volume.f_bsize > 0;
+	xsdk_log_write("drives: %s lists %d entries (errno %d), %s %d (0x%08X); %s, %s", path, entries, open_errno,
+		device_root, device_entries, (unsigned)device_status, folder ? "a folder" : "not a folder",
+		sized ? "with a size" : "without a size");
+	char name[DRIVE_CHECK_NAME_BYTES];
+	(void)snprintf(name, sizeof(name), "drives: %s is the root the kernel lists, or none where it has none", path);
+	check(name, device_entries >= 0 ? entries == device_entries && folder && sized : entries < 0 && !folder && !sized);
+	char system[32] = "";
+	const int named = xsdk_file_system_name(path, system, sizeof(system));
+	xsdk_log_write("drives: %s: file system '%s' (%d, errno %d)", path, system, named, named ? errno : 0);
+}
+
+static bool same_time(struct timespec a, struct timespec b)
+{
+	return a.tv_sec == b.tv_sec && a.tv_nsec == b.tv_nsec;
+}
+
+// What a listing says of each entry is what stat says of it, but for the time it was read, which FATX's listings don't
+// have, and for the test's own log, which is growing.
+static void check_readdir_stat(const char *folder)
+{
+	DIR *const dir = opendir(folder);
+	if (!dir) {
+		xsdk_log_write("files: SKIP the stats of %s's listing, as it doesn't open", folder);
+		return;
+	}
+	struct stat listed;
+	errno = 0;
+	bool same = xsdk_readdir_stat(dir, &listed) == -1 && errno == EINVAL;
+	int entries = 0;
+	int64_t listed_us = 0;
+	int64_t stat_us = 0;
+	for (const struct dirent *entry; (entry = readdir(dir)); entries++) {
+		char path[DRIVE_PATH_BYTES + sizeof(entry->d_name)];
+		(void)snprintf(path, sizeof(path), "%s/%s", folder, entry->d_name);
+		struct timespec start;
+		struct timespec between;
+		struct timespec end;
+		struct stat asked;
+		(void)clock_gettime(CLOCK_MONOTONIC, &start);
+		const int listed_result = xsdk_readdir_stat(dir, &listed);
+		(void)clock_gettime(CLOCK_MONOTONIC, &between);
+		const int asked_result = stat(path, &asked);
+		(void)clock_gettime(CLOCK_MONOTONIC, &end);
+		listed_us += (between.tv_sec - start.tv_sec) * 1000000LL + (between.tv_nsec - start.tv_nsec) / 1000;
+		stat_us += (end.tv_sec - between.tv_sec) * 1000000LL + (end.tv_nsec - between.tv_nsec) / 1000;
+		const size_t name_bytes = strlen(entry->d_name);
+		if (name_bytes > 4 && strcasecmp(entry->d_name + name_bytes - 4, ".log") == 0)
+			continue;
+		if (listed_result != 0 || asked_result != 0 || listed.st_mode != asked.st_mode ||
+			listed.st_size != asked.st_size || listed.st_dev != asked.st_dev || listed.st_ino != asked.st_ino ||
+			!same_time(listed.st_mtim, asked.st_mtim) || !same_time(listed.st_ctim, asked.st_ctim)) {
+			xsdk_log_write("files: %s: the listing says mode %o, %lld bytes; stat %d, mode %o, %lld bytes", path,
+				(unsigned)listed.st_mode, (long long)listed.st_size, asked_result, (unsigned)asked.st_mode,
+				(long long)asked.st_size);
+			xsdk_log_write("files:   modified %lld and %lld, changed %lld and %lld", (long long)listed.st_mtime,
+				(long long)asked.st_mtime, (long long)listed.st_ctime, (long long)asked.st_ctime);
+			same = false;
+		}
+	}
+	(void)closedir(dir);
+	xsdk_log_write("files: %s: %d entries' stats took %lld us from the listing, %lld us from stat", folder, entries,
+		(long long)listed_us, (long long)stat_us);
+	char name[DRIVE_CHECK_NAME_BYTES];
+	(void)snprintf(name, sizeof(name), "files: xsdk_readdir_stat gives stat's answers for %s", folder);
+	check(name, same);
+}
+
+// The first file in a drive of the kernel's own list opens by the path its listing gives.
+static void check_drive_list_file(const char *root)
+{
+	DIR *const dir = opendir(root);
+	if (!dir) {
+		xsdk_log_write("drives: SKIP a file on %s, which doesn't open", root);
+		return;
+	}
+	char path[DRIVE_PATH_BYTES + sizeof(((struct dirent *)0)->d_name)] = "";
+	for (const struct dirent *entry; !path[0] && (entry = readdir(dir));) {
+		if (entry->d_type == DT_REG)
+			(void)snprintf(path, sizeof(path), "%s/%s", root, entry->d_name);
+	}
+	(void)closedir(dir);
+	if (!path[0]) {
+		xsdk_log_write("drives: SKIP a file on %s, which has none", root);
+		return;
+	}
+	struct stat info;
+	char byte;
+	const int fd = open(path, O_RDONLY);
+	const bool read_one = fd >= 0 && fstat(fd, &info) == 0 && (info.st_size == 0 || read(fd, &byte, 1) == 1);
+	if (fd >= 0)
+		(void)close(fd);
+	check("drives: a file on a drive of the kernel's list opens and reads", read_one);
+}
+
 static bool write_small_file(const char *path)
 {
 	FILE *file = fopen(path, "w");
@@ -858,4 +966,13 @@ void test_files(void)
 	check_drive("usb:", "\\Device\\Mass0\\");
 	check_drive("dvd:", "\\Device\\Cdrom0\\");
 	check_drive("mu:", "\\Device\\Mu0\\");
+	check_kernel_root("/Device/Harddisk0/Partition1", "\\Device\\Harddisk0\\Partition1\\");
+	check_kernel_root("/Device/Harddisk0/SystemAuxPartition", "\\Device\\Harddisk0\\SystemAuxPartition\\");
+	check_kernel_root("/Device/Mass0", "\\Device\\Mass0\\");
+	check_kernel_root("/Device/Cdrom0/", "\\Device\\Cdrom0\\");
+	check_kernel_root("/System?\?/SysCache0:", "\\System??\\SysCache0:\\");
+	check_readdir_stat("/Device/Harddisk0/Partition1");
+	check_readdir_stat("/Device/Mass0");
+	check_readdir_stat("game:");
+	check_drive_list_file("/System?\?/SysCache0:");
 }
