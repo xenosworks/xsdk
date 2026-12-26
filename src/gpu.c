@@ -1,6 +1,7 @@
 #include "xsdk/gpu.h"
 
 #include <assert.h>
+#include <pthread.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -98,6 +99,8 @@ enum {
 
 // Volatile, so every store stays 32 bits: a merged 64-bit one can fault here (docs/HARDWARE.md).
 static volatile uint32_t *ring;
+// Opens not yet closed: a title can open the GPU before a library that opens it too (a splash up from its first line).
+static uint32_t opens;
 static volatile uint32_t *writeback;
 static uint32_t writeback_physical;
 static uint32_t write_index;
@@ -142,6 +145,46 @@ static uint32_t wait_spin_us;
 // position; everything here that reads or moves those closes it first and opens it again after.
 GpuWindow xsdk_gpu_window;
 
+// The GPU shared with the splash's frames (xsdk_gpu_release): while the title has released it, the splash's thread may
+// swap a frame, under the lock, and the window stays closed, so that the title's next packet goes through
+// xsdk_gpu_reserve, which takes the GPU back (claim), waiting out a swap under way. sharing is set while a splash's
+// frames may run, so that a release costs nothing otherwise.
+static pthread_mutex_t share_lock = PTHREAD_MUTEX_INITIALIZER;
+static volatile bool sharing;
+static volatile bool released;
+// The splash's thread while it swaps, for which the window and the GPU work as they do for the title.
+static volatile bool swapping;
+static pthread_t swapper;
+// XAM drew in a frame the splash swapped: what the title last set on the GPU is gone (xsdk_gpu_swap).
+static bool drew_while_released;
+
+static bool is_swapper(void)
+{
+	return swapping && pthread_equal(swapper, pthread_self());
+}
+
+static void forget_state(void)
+{
+	xsdk_gpu_undo_target();
+	xsdk_gpu_hiz_drop();
+	xsdk_gpu_forget_shaders();
+	xsdk_gpu_forget_clip_control();
+}
+
+// Takes a released GPU back for the title: from now on the splash swaps nothing until the next release.
+static void claim(void)
+{
+	if (!released || is_swapper())
+		return;
+	(void)pthread_mutex_lock(&share_lock);
+	released = false;
+	const bool drew = drew_while_released;
+	drew_while_released = false;
+	(void)pthread_mutex_unlock(&share_lock);
+	if (drew)
+		forget_state();
+}
+
 static bool window_open(void)
 {
 	return xsdk_gpu_window.next != NULL;
@@ -150,6 +193,7 @@ static bool window_open(void)
 // Takes the window's position back into the recording's count or the stream's.
 static void close_window(void)
 {
+	claim();
 	if (!window_open())
 		return;
 	if (recording)
@@ -164,6 +208,9 @@ static void close_window(void)
 static void open_window(void)
 {
 	assert(!window_open());
+	// Released, it stays closed for the title, whose next packet takes the GPU back.
+	if (released && !is_swapper())
+		return;
 	if (recording) {
 		if (recording_overflowed)
 			return;
@@ -351,7 +398,10 @@ uint32_t xsdk_gpu_address(volatile const uint32_t *memory)
 
 NTSTATUS xsdk_gpu_open(void)
 {
-	assert(!ring);
+	if (ring) {
+		opens++;
+		return STATUS_SUCCESS;
+	}
 	// Write-combined, as titles allocate the ring (xenia:src/xenia/kernel/xboxkrnl/xboxkrnl_video.cc:235-238).
 	ring = allocate(RING_BYTES, PAGE_WRITECOMBINE);
 	// Uncached, so the CPU sees what the GPU writes back.
@@ -397,6 +447,7 @@ NTSTATUS xsdk_gpu_open(void)
 	const NTSTATUS status = xsdk_gpu_wait(xsdk_gpu_fence(), SET_UP_TIMEOUT_MS);
 	direct = false;
 	open_window();
+	opens = 1;
 	if (!NT_SUCCESS(status))
 		xsdk_log_write("gpu: the set-up didn't finish: 0x%08X", (unsigned)status);
 	return status;
@@ -406,6 +457,12 @@ NTSTATUS xsdk_gpu_close(void)
 {
 	if (!ring)
 		return STATUS_SUCCESS;
+	if (opens > 1) {
+		opens--;
+		return STATUS_SUCCESS;
+	}
+	claim();
+	opens = 0;
 	xsdk_gpu_put_back();
 	const NTSTATUS status = xsdk_gpu_wait(xsdk_gpu_fence(), CLOSE_TIMEOUT_MS);
 	if (!NT_SUCCESS(status)) {
@@ -422,6 +479,13 @@ NTSTATUS xsdk_gpu_close(void)
 	VdShutdownEngines();
 	free_memory();
 	return STATUS_SUCCESS;
+}
+
+NTSTATUS xsdk_gpu_close_all(void)
+{
+	if (opens > 1)
+		opens = 1;
+	return xsdk_gpu_close();
 }
 
 static volatile uint32_t *reserve_recorded(uint32_t dword_count)
@@ -510,6 +574,8 @@ uint32_t xsdk_gpu_rectangle(uint32_t x, uint32_t y, uint32_t width, uint32_t hei
 {
 	// A recorded resolve could outlive its slot.
 	assert(!recording);
+	// It reads the last fence, which a splash's frame moves on.
+	claim();
 	const uint32_t slot = rectangle_slot(x, y, width, height);
 	// The resolve about to use it is queued before the next fence.
 	rectangles[slot].fence = last_fence + 1;
@@ -603,6 +669,12 @@ uint64_t xsdk_gpu_clock(void)
 
 void xsdk_gpu_stats(XsdkGpuStats *stats)
 {
+	// Released, the window is closed already, and reading the counts doesn't take the GPU back.
+	if (released) {
+		*stats = ring_stats;
+		stats->swap_fence_landed = writeback ? writeback[SYSTEM_FENCE_OFFSET / 4] : 0;
+		return;
+	}
 	close_window();
 	*stats = ring_stats;
 	if (stream)
@@ -662,6 +734,59 @@ bool xsdk_gpu_swap(volatile const uint32_t *front_buffer, uint32_t width, uint32
 		.height = shown_height,
 		.pitch = (shown_width + SURFACE_PITCH_ALIGNMENT - 1) & ~(uint32_t)(SURFACE_PITCH_ALIGNMENT - 1),
 	};
+	return true;
+}
+
+void xsdk_gpu_release(void)
+{
+	if (!sharing || released)
+		return;
+	assert(!recording && !direct);
+	close_window();
+	(void)pthread_mutex_lock(&share_lock);
+	released = true;
+	(void)pthread_mutex_unlock(&share_lock);
+}
+
+void xsdk_gpu_share(bool on)
+{
+	(void)pthread_mutex_lock(&share_lock);
+	sharing = on;
+	const bool was_released = released;
+	const bool drew = drew_while_released;
+	if (!on) {
+		released = false;
+		drew_while_released = false;
+	}
+	(void)pthread_mutex_unlock(&share_lock);
+	// Back to the title: the window opens at its next packet (it was closed while released).
+	if (!on && was_released && drew)
+		forget_state();
+}
+
+bool xsdk_gpu_shared_swap(
+	volatile const uint32_t *front_buffer, uint32_t width, uint32_t height, GpuSurface *shown, uint32_t *fence)
+{
+	if (!released)
+		return false;
+	(void)pthread_mutex_lock(&share_lock);
+	if (!released || !ring) {
+		(void)pthread_mutex_unlock(&share_lock);
+		return false;
+	}
+	swapper = pthread_self();
+	swapping = true;
+	const uint32_t draws = ring_stats.system_draws;
+	GpuSurface system;
+	const bool system_shown = xsdk_gpu_swap(front_buffer, width, height, &system);
+	*fence = xsdk_gpu_fence();
+	// Closed again, so the title's next packet takes the GPU back.
+	close_window();
+	if (ring_stats.system_draws != draws)
+		drew_while_released = true;
+	swapping = false;
+	(void)pthread_mutex_unlock(&share_lock);
+	*shown = system_shown ? system : (GpuSurface){ 0 };
 	return true;
 }
 

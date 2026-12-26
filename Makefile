@@ -52,7 +52,7 @@ TEST_SOURCES := tests/main.c tests/test_image.c tests/test_memory.c tests/test_t
 	tests/test_input.c tests/test_audio.c tests/audio_frame.c tests/test_cpp_objects.cpp tests/test_cpp_threads.cpp \
 	tests/test_cpp_atomics.cpp tests/test_cpp_exceptions.cpp tests/test_cpp_unwind.cpp tests/test_fp_align.cpp \
 	tests/test_cpp_chrono.cpp tests/test_cpp_filesystem.cpp \
-	tests/test_cpp_format.cpp tests/test_gpu.c tests/test_present.c tests/test_triangle.c tests/test_texture.c \
+	tests/test_cpp_format.cpp tests/test_gpu.c tests/test_present.c tests/test_splash.c tests/test_triangle.c tests/test_texture.c \
 	tests/test_render.c tests/test_pacing.c tests/bar_scene.c tests/test_scale.c tests/test_constants.c \
 	tests/test_indexed.c tests/test_depth.c tests/test_depth_clamp.c tests/test_raster.c tests/test_sampling.c \
 	tests/test_anisotropy.c \
@@ -84,7 +84,7 @@ PROBES := probe_spin probe_print probe_cp probe_ring probe_interrupt probe_expor
 	probe_display probe_guide probe_resolve probe_triangle probe_vblank probe_720p probe_constants probe_mip_tail \
 	probe_draw_after_resolve probe_pixel_rate probe_unroll probe_hiz probe_net probe_texel_rate probe_draw_cost \
 	probe_gpu_draw_cost probe_fault probe_depth_export probe_queries probe_occlusion probe_objects probe_exec probe_query_memory \
-	probe_audio probe_byterev probe_exfat_seam probe_exfat_write probe_mass_speed probe_dump_launch probe_hdd_security probe_storage_state probe_xam_exports probe_signin probe_profile_create
+	probe_audio probe_byterev probe_exfat_seam probe_exfat_write probe_mass_speed probe_dump_launch probe_hdd_security probe_storage_state probe_xam_exports probe_signin probe_profile_create probe_boot_frame probe_splash_fade
 # vulkan4xenon milestone 28's tries at the sample counts, a probe_occlusion_<try>.xex each, in the order to run them
 # (results/2026-10-16-vulkan4xenon-milestone-28/builds.sh); outside all.
 OCCLUSION_TRIES := registers viz_query reset reset_copy reset_event flush resolve no_counters group_all group_clock \
@@ -105,7 +105,7 @@ UNROLL_LOOPS_OBJECTS := $(BUILD)/tests/unroll_loops_o2.o $(BUILD)/tests/unroll_l
 # (step 5, and milestone 78's drive).
 EXFAT_TITLES := exfat_load exfat_check exfat_check_hdd exfat_corrupt exfat_format
 
-all: $(BUILD)/m55_check.xex $(BUILD)/xsdk_test.xex $(BUILD)/host/libxsc.so $(BUILD)/libxsdk_plugin.a \
+all: $(BUILD)/m55_check.xex $(BUILD)/splash_check.xex $(BUILD)/xsdk_test.xex $(BUILD)/host/libxsc.so $(BUILD)/libxsdk_plugin.a \
 	$(BUILD)/audio_check.xex $(BUILD)/pacing_test.xex \
 	$(BUILD)/guide_check.xex $(BUILD)/save_check.xex $(BUILD)/save_check_t2.xex $(BUILD)/terminate_check.xex \
 	$(BUILD)/launch_check.xex $(BUILD)/launch_target.xex $(PROBES:%=$(BUILD)/%.xex) \
@@ -553,6 +553,10 @@ $(BUILD)/host/exfat_host: $(EXFAT_HOST_SOURCES) include/xsdk/exfat.h src/exfat_p
 .PHONY: exfat_check
 exfat_check: $(BUILD)/host/exfat_host
 	$(PYTHON) tests/exfat_host/run.py $<
+
+# The splash's frames under XAM's notifications, held long enough to see and screenshot on the console.
+$(BUILD)/splash_check.elf: $(BUILD)/tests/splash_check.o $(BUILD)/libxsdk.a src/xsdk.ld
+	$(CC) $(LDFLAGS) -o $@ $(BUILD)/tests/splash_check.o $(LIBS)
 
 # The same M55 checks without the GPU suite, for quick console and deliberate-break runs.
 M55_OBJECTS := $(addprefix $(BUILD)/tests/,m55_check.o test_pthread.o test_objects.o test_thread_control.o \
