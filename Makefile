@@ -104,11 +104,13 @@ UNROLL_LOOPS_OBJECTS := $(BUILD)/tests/unroll_loops_o2.o $(BUILD)/tests/unroll_l
 # Milestone 77: the titles that load and check the exFAT module (docs/scope/77-exfat.md, step 3), and the formatter
 # (step 5, and milestone 78's drive).
 EXFAT_TITLES := exfat_load exfat_check exfat_check_hdd exfat_corrupt exfat_format
+DLL_TARGETS := dll_target dll_target_ordinals dll_plain
 
 all: $(BUILD)/m55_check.xex $(BUILD)/xsdk_test.xex $(BUILD)/host/libxsc.so $(BUILD)/libxsdk_plugin.a \
 	$(BUILD)/audio_check.xex $(BUILD)/pacing_test.xex \
 	$(BUILD)/guide_check.xex $(BUILD)/save_check.xex $(BUILD)/save_check_t2.xex $(BUILD)/terminate_check.xex \
-	$(BUILD)/launch_check.xex $(BUILD)/launch_target.xex $(PROBES:%=$(BUILD)/%.xex) \
+	$(BUILD)/launch_check.xex $(BUILD)/launch_target.xex $(BUILD)/dll_check.xex $(DLL_TARGETS:%=$(BUILD)/%.xex) \
+	$(PROBES:%=$(BUILD)/%.xex) \
 	$(BUILD)/exfat.xex $(EXFAT_TITLES:%=$(BUILD)/%.xex)
 
 # Configures CMake project $(1) in $(2) with this toolchain, afresh when $(2) was configured with another, whose
@@ -179,6 +181,34 @@ $(BUILD)/launch_check.xex: $(BUILD)/launch_check.elf tools/elf2xex.py
 
 $(BUILD)/launch_target.xex: $(BUILD)/launch_target.elf tools/elf2xex.py
 	$(PYTHON) tools/elf2xex.py --title-id 0x58534453 --title-name "xsdk launch_target" $< $@
+
+# The DLLs dll_check loads from beside itself, one after another (docs/GUIDE.md, "DLLs"; milestone 74). Their base is
+# clear of the title's image and free on a console, where 0x8E000000 is taken (docs/HARDWARE.md, "A DLL on the
+# console"); elf2xex reads it from the ELF, and tests/dll_check.c checks the exports' addresses against it.
+DLL_TARGET_BASE := 0x8F000000
+
+$(BUILD)/dll_target.elf: $(BUILD)/tests/dll_target.o $(BUILD)/libxsdk.a src/xsdk_dll.ld
+	$(CC) -static -nostdlib -T src/xsdk_dll.ld -Wl,--defsym=xsdk_dll_base=$(DLL_TARGET_BASE) -o $@ $< $(LIBS)
+
+$(BUILD)/dll_target.xex: $(BUILD)/dll_target.elf tools/elf2xex.py
+	$(PYTHON) tools/elf2xex.py --title-dll --export-name add=dll_target_add --export-name dll_target_count $< $@
+
+# The same ELF with its exports by ordinal alone, so the kernel finds them in the export table.
+$(BUILD)/dll_target_ordinals.xex: $(BUILD)/dll_target.elf tools/elf2xex.py
+	$(PYTHON) tools/elf2xex.py --title-dll $< $@
+
+# A DLL that imports nothing, so links no library and gets no import libraries header.
+$(BUILD)/dll_plain.elf: $(BUILD)/tests/dll_plain.o src/xsdk_dll.ld
+	$(CC) -static -nostdlib -T src/xsdk_dll.ld -Wl,--defsym=xsdk_dll_base=$(DLL_TARGET_BASE) -o $@ $<
+
+$(BUILD)/dll_plain.xex: $(BUILD)/dll_plain.elf tools/elf2xex.py
+	$(PYTHON) tools/elf2xex.py --title-dll $< $@
+
+$(BUILD)/dll_check.elf: $(BUILD)/tests/dll_check.o $(BUILD)/libxsdk.a src/xsdk.ld
+	$(CC) $(LDFLAGS) -o $@ $< $(LIBS)
+
+$(BUILD)/dll_check.xex: $(BUILD)/dll_check.elf tools/elf2xex.py
+	$(PYTHON) tools/elf2xex.py --title-id 0x58534454 --title-name "xsdk dll_check" $< $@
 
 $(BUILD)/probe_%.elf: $(BUILD)/tests/probe_%.o $(BUILD)/libxsdk.a src/xsdk.ld
 	$(CC) $(LDFLAGS) -o $@ $(BUILD)/tests/probe_$*.o $(LIBS)

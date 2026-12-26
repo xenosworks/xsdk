@@ -1046,6 +1046,12 @@ gap that something running on xsdk meets becomes a milestone; the rest wait (aft
     libultraship game pays the GPU layer's cost for a draw rather than vulkan4xenon's; and a depth clamp setting in
     xsdk's raster state, which Fast3D turns on.
 
+74. **DLLs a title loads.** Agreed on 2026-11-09 (xenosworks/xsdk pull request 4), narrow: `elf2xex --title-dll`, which
+    makes a `.xex` that is a title module and a DLL; its exports by ordinal (`XSDK_EXPORT`) and by name
+    (`--export-name`); `src/xsdk_dll.ld`; `XexLoadImage` and `XexUnloadImage`; and dll_check on the console
+    (HARDWARE.md, "A DLL on the console"). The C runtime inside a DLL and CMake's `xsdk_add_xex()` for one are left out.
+    A plugin, a system DLL, is milestone 69's (docs/scope/69-usb-ethernet.md).
+
 **Networking**, a scope of its own rather than a numbered milestone: sockets, and TLS 1.2 in the title's own code.
 Agreed and done on 2026-10-14: docs/scope/networking.md.
 
