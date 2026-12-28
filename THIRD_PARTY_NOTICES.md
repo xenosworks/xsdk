@@ -76,6 +76,21 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
+### fdlibm
+
+In `src/math.c`, its `sin` and `cos`, from fdlibm as newlib's `libm/math/k_sin.c`, `k_cos.c` and `e_rem_pio2.c`
+carry it, the cosine kernel as musl's `src/math/__cos.c` revised it. Its notice asks only to be kept; newlib's libm,
+linked into titles too, carries it already (`COPYING.NEWLIB`).
+
+```
+Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+
+Developed at SunPro, a Sun Microsystems, Inc. business.
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.
+```
+
 ## In titles that draw text, needing no notice
 
 `assets/fonts/10x20.bdf`, and `src/text_font.h` that tools/gen_font.py generates from it, which `libxsdk.a` links into

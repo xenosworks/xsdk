@@ -5445,3 +5445,20 @@ folder on the same boot (logs: `results/2026-11-16-malloc-16/`: `xsdk_test.log` 
   small sizes, calloc's, mapped blocks and realloc's. Of the 22, 4 file checks failed on an exFAT drive, 16 network
   checks on a socket refused 10013 at boot, and 2 controller checks with no pad connected (0x48F). The map, realloc,
   memalign, calloc and fragmentation checks passed in both.
+
+## A load-hit-store and a branch on a floating-point compare cost tens of cycles (2026-12-06)
+
+`build/probe_sin.xex`, and the same probe built with `-DXSDK_PROBE_NEWLIB_SIN` and linked with newlib's `s_sin.o`,
+`k_sin.o`, `k_cos.o`, `e_rem_pio2.o` and `s_fabs.o` from `libm.a`, their globals renamed `newlib_*` with objcopy,
+on a devkit (RGLoader, kernel 2.0.17559.0); the time base runs at 50 MHz. Each figure is a million calls' mean, the
+same in both passes of both runs within 1 ns (logs: `results/2026-12-06-libm/`).
+- **A double stored and read back as an integer costs about 25 ns, some 80 cycles:** `fabs` as newlib writes it,
+  through memory, took 58.6 ns a call against 33.0 for the `fabs` instruction.
+- **A branch on `fcmpu` that the data decides costs about 17 ns more than `fsel`:** a chain picking `s * 0.5` or
+  `s + 0.5` by `s >= 0.25` took 25-26 ns a step by a branch, 8.4 by `fsel`.
+- **So src/math.c's `sin` takes 148 ns where newlib's takes 291,** on `sin(i * 0.001)` for i to a million, their sums
+  agreeing to 13 digits. `xsdk_test` checked src/math.c against glibc on the same devkit:
+  669 checks passed and 3 failed, the 3 network checks with no `net_host.txt` beside the title.
+- **The RGH console agrees to 0.3 ns:** the same probe there gave 147.7 ns a sin, 290.2 newlib's, 58.4 and 32.9 for
+  fabs, 25.1 and 8.3 for the chain (`rgh/`). Its `xsdk_test`, launched from Silverdash360, passed the five math
+  checks: 663 passed and 8 failed, the 3 network checks and 5 pacing checks that XAM drew over ("XAM drew 30").
