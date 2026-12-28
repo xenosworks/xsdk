@@ -1932,6 +1932,61 @@
  (define_insn "*altivec_lvesfx"
    [(parallel
      [(set (match_operand:V4SF 0 "register_operand" "=v")
+@@ -4269,38 +4354,38 @@
+   "lvrxl %0,%y1"
+   [(set_attr "type" "vecload")])
+ 
++;; Xbox 360 SDK: these write part of the 16 bytes at their address, or before
++;; it, so their memory is a block of unknown size, as the loads' is.  As a
++;; V16QI at the address, a later store there made an stvrx look dead, and an
++;; stvlx did that to an earlier store.  Worth reporting upstream.
+ (define_insn "altivec_stvlx"
+-  [(parallel
+-    [(set (match_operand:V16QI 0 "memory_operand" "=Z")
+-	  (match_operand:V16QI 1 "register_operand" "v"))
+-     (unspec [(const_int 0)] UNSPEC_STVLX)])]
++  [(set (match_operand:BLK 0 "memory_operand" "=Z")
++	(unspec:BLK [(match_operand:V16QI 1 "register_operand" "v")]
++		    UNSPEC_STVLX))]
+   "TARGET_ALTIVEC && rs6000_cpu == PROCESSOR_CELL"
+   "stvlx %1,%y0"
+   [(set_attr "type" "vecstore")])
+ 
+ (define_insn "altivec_stvlxl"
+-  [(parallel
+-    [(set (match_operand:V16QI 0 "memory_operand" "=Z")
+-	  (match_operand:V16QI 1 "register_operand" "v"))
+-     (unspec [(const_int 0)] UNSPEC_STVLXL)])]
++  [(set (match_operand:BLK 0 "memory_operand" "=Z")
++	(unspec:BLK [(match_operand:V16QI 1 "register_operand" "v")]
++		    UNSPEC_STVLXL))]
+   "TARGET_ALTIVEC && rs6000_cpu == PROCESSOR_CELL"
+   "stvlxl %1,%y0"
+   [(set_attr "type" "vecstore")])
+ 
+ (define_insn "altivec_stvrx"
+-  [(parallel
+-    [(set (match_operand:V16QI 0 "memory_operand" "=Z")
+-	  (match_operand:V16QI 1 "register_operand" "v"))
+-     (unspec [(const_int 0)] UNSPEC_STVRX)])]
++  [(set (match_operand:BLK 0 "memory_operand" "=Z")
++	(unspec:BLK [(match_operand:V16QI 1 "register_operand" "v")]
++		    UNSPEC_STVRX))]
+   "TARGET_ALTIVEC && rs6000_cpu == PROCESSOR_CELL"
+   "stvrx %1,%y0"
+   [(set_attr "type" "vecstore")])
+ 
+ (define_insn "altivec_stvrxl"
+-  [(parallel
+-    [(set (match_operand:V16QI 0 "memory_operand" "=Z")
+-	  (match_operand:V16QI 1 "register_operand" "v"))
+-     (unspec [(const_int 0)] UNSPEC_STVRXL)])]
++  [(set (match_operand:BLK 0 "memory_operand" "=Z")
++	(unspec:BLK [(match_operand:V16QI 1 "register_operand" "v")]
++		    UNSPEC_STVRXL))]
+   "TARGET_ALTIVEC && rs6000_cpu == PROCESSOR_CELL"
+   "stvrxl %1,%y0"
+   [(set_attr "type" "vecstore")])
 --- a/gcc/config/rs6000/rs6000-builtin.cc
 +++ b/gcc/config/rs6000/rs6000-builtin.cc
 @@ -2074,6 +2074,23 @@

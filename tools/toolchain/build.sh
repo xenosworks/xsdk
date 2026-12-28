@@ -139,6 +139,23 @@ if grep -qwE 'lha|mulli' half.txt; then
 fi
 "$TARGET-gcc" -O2 -mlha -c half.c -o half_lha.o
 "$TARGET-objdump" -d half_lha.o | grep -qw lha
+# stvlx and stvrx write part of the 16 bytes at their address or before it. GCC took each for all 16 at the address,
+# so a store there after an stvrx removed it (gcc-xsdk.patch, altivec.md; tests/test_vmx_unaligned.c runs them).
+step "check: two unaligned vector stores keep their four instructions"
+printf '#include <altivec.h>
+void store_two(unsigned char *p, __vector unsigned char v)
+{
+	vec_stvlx(v, 0, p);
+	vec_stvrx(v, 16, p);
+	vec_stvlx(v, 0, p + 16);
+	vec_stvrx(v, 16, p + 16);
+}
+' >unaligned.c
+"$TARGET-gcc" -O2 -c unaligned.c -o unaligned.o
+if [ "$("$TARGET-objdump" -d unaligned.o | grep -cwE 'stvlx|stvrx')" != 4 ]; then
+	echo "an stvlx or stvrx dropped from two unaligned 16-byte stores" >&2
+	exit 1
+fi
 
 # The patch's own test of binutils: the words and the text of VMX128's instructions, from Xenia's tables.
 step "check: VMX128's instructions assemble and disassemble"

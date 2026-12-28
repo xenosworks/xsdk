@@ -679,3 +679,8 @@ The compiler avoids two slow instructions of the console's. A signed `short` loa
 `extsh`, not with `lha`, which is microcoded and takes about 21; `-mlha` brings `lha` back. A multiply by a constant
 becomes shifts and adds wherever they cost less than `mulli`, 7 cycles, or `mullw`, 11 and not pipelined
 (docs/HARDWARE.md, "No lha, and multiplies at their cost"). Assembly and objects built with another compiler keep theirs.
+
+`vec_stvlx` and `vec_stvrx`, the two halves of a 16-byte store at any address, need the toolchain built from this
+gcc-xsdk.patch: GCC 15.3 took each for a store of all 16 bytes at its address, so it removed a `vec_stvrx(v, 16, p)`
+before a store at `p + 16`, and a store that a `vec_stvlx` only seemed to cover. `vec_lvlx` and `vec_lvrx` were right.
+tools/toolchain/build.sh checks it, and xsdk_test runs them at every offset (tests/test_vmx_unaligned.c).

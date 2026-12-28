@@ -61,6 +61,7 @@ int main(int argc, char **argv)
 	test_cpp_exceptions();
 	test_cpp_unwind();
 	test_fp_align();
+	test_vmx_unaligned();
 	test_cpp_chrono();
 	test_cpp_filesystem();
 	test_cpp_format();

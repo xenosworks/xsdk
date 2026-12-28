@@ -99,6 +99,8 @@ void test_cpp_exceptions(void);
 void test_cpp_unwind(void);
 // Floats and doubles at every byte offset, which the console faults on in float registers (milestone 23).
 void test_fp_align(void);
+// Vector stores and loads at every byte offset, which GCC dropped stores around (tools/toolchain/gcc-xsdk.patch).
+void test_vmx_unaligned(void);
 void test_cpp_chrono(void);
 void test_cpp_filesystem(void);
 void test_cpp_format(void);
