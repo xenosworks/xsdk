@@ -60,6 +60,9 @@ typedef struct {
 
 static uint32_t self_slot = TLS_OUT_OF_INDEXES;
 static void (*key_destructors[KEY_SLOTS])(void *);
+// When each key was made, so destructors run newest first (run_key_destructors).
+static uint32_t key_order[KEY_SLOTS];
+static uint32_t keys_made;
 static RTL_CRITICAL_SECTION once_lock;
 static RTL_CRITICAL_SECTION creation_lock;
 static uint32_t yield_count;
@@ -124,18 +127,41 @@ static void release_thread(Thread *thread)
 	free(thread);
 }
 
+// Newest key first. GCC's emulated TLS keeps a thread's thread_local storage under a key made when the first
+// thread_local is touched; libstdc++ keeps the thread's thread_local destructors under a key made after it, when the
+// first such object is constructed (gcc:libgcc/emutls.c, libstdc++-v3/libsupc++/atexit_thread.cc). Run oldest first,
+// emutls freed the storage and then the destructors ran on it: xqbittorrent's libtorrent threads ended in a
+// thread_local std::seed_seq's destructor freeing a pointer read from freed memory, which the kernel refused
+// (0xC000009F) or, landing on another region's base, released someone else's pages, and the console died seconds
+// later. POSIX leaves the order open; glibc's emulation of the same runs libstdc++'s first.
 static void run_key_destructors(void)
 {
 	for (int round = 0; round < DESTRUCTOR_ROUNDS; round++) {
 		bool ran = false;
-		for (uint32_t slot = 0; slot < KEY_SLOTS; slot++) {
+		uint32_t below = UINT32_MAX;
+		for (;;) {
+			// The newest key made before `below` that has a destructor and a value.
+			uint32_t slot = KEY_SLOTS;
+			uint32_t newest = 0;
+			for (uint32_t s = 0; s < KEY_SLOTS; s++) {
+				const uint32_t order = __atomic_load_n(&key_order[s], __ATOMIC_ACQUIRE);
+				if (order >= below || (slot != KEY_SLOTS && order <= newest))
+					continue;
+				if (!__atomic_load_n(&key_destructors[s], __ATOMIC_ACQUIRE) || !KeTlsGetValue(s))
+					continue;
+				slot = s;
+				newest = order;
+			}
+			if (slot == KEY_SLOTS)
+				break;
+			below = newest;
 			void (*destructor)(void *) = __atomic_load_n(&key_destructors[slot], __ATOMIC_ACQUIRE);
-			void *value = destructor ? KeTlsGetValue(slot) : NULL;
-			if (!value)
-				continue;
+			void *value = KeTlsGetValue(slot);
 			(void)KeTlsSetValue(slot, NULL);
-			destructor(value);
-			ran = true;
+			if (destructor && value) {
+				destructor(value);
+				ran = true;
+			}
 		}
 		if (!ran)
 			return;
@@ -377,6 +403,7 @@ int pthread_key_create(pthread_key_t *key, void (*destructor)(void *))
 		(void)KeTlsFree(slot);
 		return EAGAIN;
 	}
+	__atomic_store_n(&key_order[slot], __atomic_add_fetch(&keys_made, 1, __ATOMIC_ACQ_REL), __ATOMIC_RELEASE);
 	__atomic_store_n(&key_destructors[slot], destructor, __ATOMIC_RELEASE);
 	*key = slot;
 	return 0;
