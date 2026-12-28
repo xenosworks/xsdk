@@ -1354,6 +1354,15 @@
    "@
     rldicl. %0,%1,0,32
     #"
+@@ -3904,7 +3903,7 @@
+   (clobber (match_scratch:DI 0 "=r,r"))
+   (clobber (reg:CC CR0_REGNO))]
+   "rs6000_is_valid_rotate_dot_mask (operands[2], DImode)
+-  && TARGET_POWERPC64"
++  && TARGET_64BIT"
+   "#"
+   "&& reload_completed"
+   [(pc)]
 @@ -5237,7 +5236,7 @@
  
  (define_insn_and_split "*extendsfdf2_fpr"
