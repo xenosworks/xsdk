@@ -1,0 +1,32 @@
+log: game:\default.log
+log: named after \Device\Harddisk0\Partition1\DEVKIT\XzNotifySplash\default.xex
+log: no net_log.txt beside the .xex, so not over the network
+splash_check: XAM's notifications over the splash's frames
+PASS: GPU open
+display: 1280x720 scaled to the 1920x1080 output
+PASS: splash up
+display: the kernel's scaler setup for 1280x720 to 1920x1080: taps 0x504
+display: the line counter reached 725 after 16462 us
+splash_check: released, a notification queued
+splash_check: 262 swaps, 252 with XAM's drawing
+PASS: released, the splash swaps its frames
+PASS: XAM draws the notification into them
+splash_check: held by the title, a notification queued
+splash_check: 0 swaps, 0 with XAM's drawing
+PASS: held, the splash swaps nothing
+splash_check: released again
+splash_check: 262 swaps, 262 with XAM's drawing
+PASS: released again, the waiting notification shows
+PASS: the present takes the splash over
+splash_check: the present open at 1920x1080
+splash_check: taken over and released, a notification queued
+splash_check: 262 swaps, 262 with XAM's drawing
+PASS: taken over, the splash still swaps its frames
+PASS: XAM draws the notification into them
+display: the kernel's record now 1920x1080 on 1920x1080
+PASS: the first frame begins
+PASS: after the first frame, the splash swaps nothing
+display: the kernel's scaler setup for 640x480 to 1920x1080: taps 0x505
+PASS: GPU close
+splash_check: 12 passed, 0 failed
+exit: status 0

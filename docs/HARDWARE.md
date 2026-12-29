@@ -6487,3 +6487,7 @@ half the width and 57% of the height, and at 720p one ending at 37% of the width
   edge. The title left for the shell each time.
 - `tests/mode_check.c` on the same display, which takes no 1080i: the kernel refused that step's mode and the
   steps after it failed, 6 of 12, the same with and without the change (`mode_check.log`, `mode_check_before.log`).
+- **The change as it stands** (`notify_check_final.log`, 18 of 18 at 1080p; `splash_check.log`, 12 of 12). A .NET app
+  on it showed its five popups in place with the console set to 480p, 720p and 1080p, and at 1080p another copy
+  started over the running one three times in a row came up each time. Leaving through the Guide's Xbox Home, and
+  interlaced outputs, weren't run with it.
