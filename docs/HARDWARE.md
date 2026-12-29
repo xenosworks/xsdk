@@ -6469,16 +6469,17 @@ half the width and 57% of the height, and at 720p one ending at 37% of the width
   1080p output, before the change (`notify_check_before.log`): over 1920x1080 frames the overlays ran from (0, 36) to
   (152, 96) top left, (256, 36) to (591, 96) top right and (256, 384) to (591, 444) bottom right, all inside the
   record's 640x480; over 1280x720 frames, where the kernel's setup had written the record, they were in place.
-- **`xsdk_display_describe` now writes the record too,** for the frames it tells XAM of, where the record doesn't
-  hold their picture already: `VdInitializeScalerCommandBuffer` with a plan that holds nothing, which writes the
+- **`xsdk_display_describe` now writes the record too,** for the frames it tells XAM of, where they show with the
+  scaler off (scaled frames keep to the kernel's setup, and the call by itself hasn't run on an interlaced output): `VdInitializeScalerCommandBuffer` with a plan that holds nothing, which writes the
   record and commands nothing runs ("A display that comes on after the title"), filter type 7 where nothing is scaled.
   `xsdk_display_close` writes the record back as the display opened, from what `VdGetCurrentDisplayInformation` gave
   then: the source rectangle, the window's left and top as the output's corner, the scaled size, the front buffer's
   size and the two filters. Read back at 1080p, the record matched the one before, byte for byte. Written alone, the
   record's window comes out 0 whatever the output's corner: at 480p, where the system's record has a window of 60
   lines above and below, close leaves the record to the kernel's setup for the scaler as it was, which
-  `xsdk_display_close` already calls there and which writes the window too (`notify_check_480p.log`). A monitor's
-  size, where xsdk scales by itself into a window, hasn't been run.
+  `xsdk_display_close` already calls there and which writes the window too (`notify_check_480p.log`, from a build
+  that wrote the record for scaled frames as well). On a monitor's size, where xsdk scales by itself into a window,
+  the record stays the system's, as before.
 - **After the change** (`notify_check.log`, 18 of 18): over 1920x1080 frames the overlays ran from (0, 80) to
   (457, 216) top left, (1280, 80) to (1775, 216) top right, (0, 864) to (520, 999) bottom left, (1280, 864) to
   (1775, 999) bottom right and (768, 472) to (1106, 607) in the middle; over 1280x720 frames at 1080p and at a 720p

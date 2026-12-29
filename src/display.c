@@ -600,9 +600,8 @@ static uint32_t recorded[SCALER_REGISTERS];
 static bool record_final;
 
 enum {
-	// The filter D3D passes where nothing is scaled; 0 has the kernel choose.
+	// The filter D3D passes where nothing is scaled.
 	UNSCALED_FILTER = 7,
-	KERNEL_FILTER = 0,
 };
 
 // Writes the record alone: VdInitializeScaler would set the scaler too, and asserts a mode the kernel hasn't got once
@@ -626,7 +625,9 @@ static bool write_record(uint32_t source_xy, uint32_t source_wh, uint32_t output
 // vblank interrupt.
 static void record_plan(uint32_t width, uint32_t height, const uint32_t *values)
 {
-	if (record_final || (record_valid && same_picture(values, recorded)))
+	// Only frames shown with the scaler off: where xsdk scales to a TV's size the kernel's setup writes the record, and
+	// this call by itself has never run on an interlaced output or a monitor's size.
+	if (values[SCALER_ENABLE] || record_final || (record_valid && same_picture(values, recorded)))
 		return;
 	const uint32_t top = values[WINDOW_1811];
 	const uint32_t bottom = values[WINDOW_1812];
@@ -637,9 +638,8 @@ static void record_plan(uint32_t width, uint32_t height, const uint32_t *values)
 	static const D3DFILTER_PARAMETERS no_settings;
 	const uint32_t source = values[VIEWPORT_SIZE];
 	const uint32_t output = (output_width - left - right) << 16 | (output_height - top - bottom);
-	const uint32_t filter = values[SCALER_ENABLE] ? KERNEL_FILTER : UNSCALED_FILTER;
-	if (!write_record(values[VIEWPORT_START], source, left << 16 | top, output, width << 16 | height, filter,
-			&no_settings, filter, &no_settings)) {
+	if (!write_record(values[VIEWPORT_START], source, left << 16 | top, output, width << 16 | height, UNSCALED_FILTER,
+			&no_settings, UNSCALED_FILTER, &no_settings)) {
 		xsdk_log_write("display: the kernel didn't record %ux%u on %ux%u", (unsigned)(source >> 16),
 			(unsigned)(source & 0xFFFF), (unsigned)(output >> 16), (unsigned)(output & 0xFFFF));
 		return;
@@ -667,25 +667,10 @@ static void restore_record(void)
 	D3DFILTER_PARAMETERS horizontal;
 	memcpy(&vertical, &p[7], sizeof vertical);
 	memcpy(&horizontal, &p[11], sizeof horizontal);
-	const bool restored =
-		write_record(source_xy, source_wh, output_xy, p[4] << 16 | p[5], front, p[6], &vertical, p[10], &horizontal);
-	DISPLAY_INFO now;
-	memset(&now, 0, sizeof now);
-	VdGetCurrentDisplayInformation(&now);
-	if (!restored || memcmp(&now, &old_record, sizeof now))
-		xsdk_log_write("display: the kernel's record is %ux%u on %ux%u, not as before (%ux%u on %ux%u)%s",
-			(unsigned)now.front_buffer_width, (unsigned)now.front_buffer_height, (unsigned)now.scaler_parameters[4],
-			(unsigned)now.scaler_parameters[5], (unsigned)old_record.front_buffer_width,
-			(unsigned)old_record.front_buffer_height, (unsigned)p[4], (unsigned)p[5],
-			restored ? "" : ": the kernel refused it");
-	if (memcmp(&now, &old_record, sizeof now)) {
-		const uint32_t *a = (const uint32_t *)&now;
-		const uint32_t *b = (const uint32_t *)&old_record;
-		for (uint32_t i = 0; i < sizeof now / 4; i++)
-			if (a[i] != b[i])
-				xsdk_log_write(
-					"display: record word %u is %08X, was %08X", (unsigned)i, (unsigned)a[i], (unsigned)b[i]);
-	}
+	if (!write_record(source_xy, source_wh, output_xy, p[4] << 16 | p[5], front, p[6], &vertical, p[10], &horizontal))
+		xsdk_log_write("display: the kernel didn't take its record back, %ux%u on %ux%u",
+			(unsigned)old_record.front_buffer_width, (unsigned)old_record.front_buffer_height, (unsigned)p[4],
+			(unsigned)p[5]);
 	record_valid = false;
 }
 
