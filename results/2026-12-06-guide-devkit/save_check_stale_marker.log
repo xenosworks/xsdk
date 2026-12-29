@@ -1,0 +1,29 @@
+log: game:\default.log
+log: named after \Device\Harddisk0\Partition1\Apps\SaveCheck\default.xex
+log: no net_log.txt beside the .xex, so not over the network
+save_check: answer the keyboard and the message box when they show, then press Back
+display: 1280x720 scaled to the 1920x1080 output
+display: the line counter reached 720 after 15479 us
+display: 1280x720 scaled to the 1920x1080 output
+display: the line counter reached 720 after 13560 us
+PASS: save_check: GPU, scene and present open
+save_check: user 0x0, gamertag 'Player1', 0x00000000; reading back the last launch's save, marker game:\default.saved
+PASS: save_check: a profile is signed in and its gamertag read
+save_check: mounted 0x00000000, disposition 1, at frame 5
+FAIL: save_check: the last launch's save is there
+open: NtCreateFile(save:\save_check.dat) failed: 0xC0000034
+save_check: read back '', expected 'save_check for '' at 127771344162960000'
+FAIL: save_check: it reads back as the last launch wrote it
+save_check: unmounted 0x00000000, the flush 0x00000000
+PASS: save_check: the save flushed and unmounted
+save_check: XamContentDelete 0x00000000
+PASS: save_check: the save and the marker deleted
+save_check: done at frame 11; press Back, and the next launch saves afresh
+save_check: XAM's UI opened at frame 11598
+save_check: XAM's UI closed at frame 11766
+save_check: XAM's UI opened at frame 11819
+save_check: XAM's UI closed at frame 11938
+PASS: save_check: every frame queued in time
+PASS: save_check: GPU close
+save_check: 6 passed, 2 failed
+exit: status 1

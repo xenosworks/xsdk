@@ -1,0 +1,1 @@
+16:28:39 resumed after: rip stop thread=0xf9000000 string=Invalid handle specified

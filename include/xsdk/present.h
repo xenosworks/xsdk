@@ -36,12 +36,12 @@ typedef struct {
 
 // Opens the display in this mode with buffer_count front buffers, 2 to 4; each frame shows for swap_interval vblanks.
 // A 720p display the splash holds (xsdk_splash_begin) is taken over, and its logo shows until the first frame. Where
-// the screen is 4:3, the 720p mode's front buffers are 1280x960, black but for each 1280x720 frame on rows 128 to 847,
-// which the scaler fills the screen with; width and height still give the frame's size.
+// the screen is narrower than 16:9, the scaler puts each 1280x720 frame across its width in the middle of the output's
+// lines, black bars above and below (three quarters of them on a 4:3 screen), as the splash is too.
 NTSTATUS xsdk_present_open(
 	XsdkDisplayMode mode, uint32_t buffer_count, uint32_t swap_interval, uint32_t *width, uint32_t *height);
 // Waits up to timeout_ms for the next front buffer to come off screen, then gives the address to resolve the frame
-// into: the buffer's, or 128 rows into it where letterboxed.
+// into.
 NTSTATUS xsdk_present_begin(uint32_t *address, uint32_t timeout_ms);
 // The address of the frame in front buffer index, 0 to buffer_count - 1, in the order frames use them, as
 // xsdk_present_begin gives it.
@@ -53,6 +53,19 @@ volatile uint32_t *xsdk_present_pixels(uint32_t address);
 // instead. XAM's drawing changes eDRAM: see XsdkGpuStats's system_draws.
 void xsdk_present_end(void);
 void xsdk_present_stats(XsdkPresentStats *stats);
+// Sets the output's mode with the present open (xsdk_display_set_mode: 0 by 0 is the settings' mode) and plans the
+// display for it (XSDK_DISPLAY_MODE_CURRENT: the mode the settings and the title's override give now), keeping the
+// front buffers, their addresses and the order frames use them, so a frame between xsdk_present_begin and
+// xsdk_present_end, or a swapchain's images, stay good. From the thread that presents, or with it held off
+// xsdk_present_begin and xsdk_present_end. Frames queued and not yet shown show afterwards, on the new output; the one
+// on screen shows again once the display is set up. The screen is black for a moment, as the display closes and opens
+// again around the change. width and height give the mode's front buffer size on the new output: where it's another
+// than the buffers' (the 1080p mode on or off a 1920x1080 progressive output), the return is
+// STATUS_INVALID_DEVICE_STATE and the buffers show scaled as they are; close and open the present for the new size.
+// STATUS_NOT_SUPPORTED where the kernel doesn't take the mode, the display as before; STATUS_INVALID_DEVICE_STATE too
+// while the splash's logo still shows, before the first frame.
+NTSTATUS xsdk_present_reset(
+	uint32_t mode_width, uint32_t mode_height, float refresh_hz, bool interlaced, uint32_t *width, uint32_t *height);
 // Waits for the queued frames to show, stops flipping, closes the display and frees the buffers.
 void xsdk_present_close(void);
 

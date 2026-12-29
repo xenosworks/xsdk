@@ -1,0 +1,58 @@
+log: game:\default.log
+log: named after \Device\Harddisk0\Partition1\DEVKIT\XzNotifyMode\default.xex
+log: no net_log.txt beside the .xex, so not over the network
+mode: changing the output's mode while presenting, unattended
+display: 1280x720 scaled to the 1920x1080 output
+display: the kernel's record now 1280x720 on 1920x1080
+display: the kernel's scaler setup for 1280x720 to 1920x1080: taps 0x504
+display: the line counter reached 720 after 14957 us
+PASS: mode: GPU, scene and present open
+mode: frame 149: 148 flips in the step before (148 in all, 148 vblanks), 0 missed, 0 late, XAM's surface 0 times so far
+display: the kernel's scaler setup for 640x480 to 1920x1080: taps 0x505
+display: the output set to 1920x1080p at 60.00 Hz, the settings' mode
+display: 1280x720 scaled to the 1920x1080 output
+display: the kernel's scaler setup for 1280x720 to 1920x1080: taps 0x504
+display: the line counter reached 720 after 16290 us
+mode: reset to the settings' mode, unchanged: 0x00000000, 1280x720
+mode: the settings' mode, unchanged: the kernel reports 1920x1080p at 60.000 Hz
+mode: frame 299: 148 flips in the step before (298 in all, 298 vblanks), 0 missed, 0 late, XAM's surface 0 times so far
+display: the kernel's scaler setup for 640x480 to 1920x1080: taps 0x505
+display: the output set to 1280x720p at 59.94 Hz
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 740 after 0 us
+display: the kernel's record now 1280x720 on 1280x720
+mode: reset to 720p 59.94 Hz, mid-frame: 0x00000000, 1280x720
+mode: 720p 59.94 Hz, mid-frame: the kernel reports 1280x720p at 59.940 Hz
+mode: frame 449: 149 flips in the step before (448 in all, 448 vblanks), 0 missed, 0 late, XAM's surface 0 times so far
+display: the kernel didn't take 1920x1080i at 59.94 Hz
+display: 1280x720 scaled to the 1920x1080 output
+display: the kernel's scaler setup for 1280x720 to 1920x1080: taps 0x904
+display: the line counter reached 6 after 50000 us
+mode: reset to 1080i 59.94 Hz: 0xC00000BB, 1280x720
+mode: 1080i 59.94 Hz: the kernel reports 1920x1080p at 60.000 Hz
+mode: frame 452 timed out
+FAIL: mode: every reset succeeded at the buffers' size
+FAIL: mode: the kernel reports each mode
+PASS: mode: the front buffers stayed where they were
+FAIL: mode: every frame queued in time
+FAIL: mode: the frames showed in every step
+PASS: mode: every frame resolved with its bar
+PASS: mode: 0x1E4E's bit 0 stayed as the output had it
+mode: register 1800 was 00000897, now 00000671
+mode: register 1801 was 00BF083F, now 01030603
+mode: register 1804 was 00000464, now 000002ED
+mode: register 1805 was 00290461, now 001902E9
+mode: register 194B was 00000438, now 000002D0
+mode: register 1965 was 00000504, now 00000904
+mode: register 196E was 0003D600, now 0005D600
+FAIL: mode: the display's registers came back in the settings' mode
+display: 1920x1080 shown 1:1 to the 1920x1080 output
+display: the kernel's record now 1920x1080 on 1920x1080
+display: the line counter reached 720 after 50000 us
+mode: the 1080p mode opened: 0x00000000, 1920x1080
+FAIL: mode: the 1080p mode's resets say its size changed, and its frames run on
+display: the output set to 1920x1080p at 60.00 Hz, the settings' mode
+PASS: mode: the settings' mode with the display closed
+PASS: mode: GPU close
+mode: 6 passed, 6 failed
+exit: status 1

@@ -1,0 +1,35 @@
+log: game:\default.log
+log: named after \Device\Harddisk0\Partition1\Apps\HelloApp\default.xex
+log: no net_log.txt beside the .xex, so not over the network
+display: 1280x720 scaled to the 1920x1080 output
+display: the line counter reached 720 after 7643 us
+host: splash 1280x720: 0x00000000
+DIAG splash up at 15084 ms, shown 0x1FC59000
+mkdir: NtCreateFile(game:\tmp) failed: 0xC0000035
+DIAG before device 15963 ms, shown 0x1FC59000
+DIAG after device 16021 ms, shown 0x1FC59000
+xenon_display: Xbox 360 video output, 1280x720 at 60000 mHz
+DIAG after swapchain 16025 ms, shown 0x1FC59000
+xenon_gpu_open: 0
+open: NtCreateFile(game:\fonts) failed: 0xC0000034
+open: NtCreateFile(game:\fonts) failed: 0xC0000034
+open: NtCreateFile(game:\fonts) failed: 0xC0000034
+open: NtCreateFile(game:\fonts) failed: 0xC0000034
+open: NtCreateFile(game:\fonts) failed: 0xC0000034
+open: NtCreateFile(game:\fonts) failed: 0xC0000034
+open: NtCreateFile(game:\fonts) failed: 0xC0000034
+open: NtCreateFile(game:\fonts) failed: 0xC0000034
+vulkan4xenon: SPIR-V 664D64A865E21673 read from the shader cache
+vulkan4xenon: SPIR-V 1F1A2A11816ABEDD read from the shader cache
+vulkan4xenon: SPIR-V D1CE7FDC1FA2DC87 read from the shader cache
+vulkan4xenon: SPIR-V 24D77B215C981B90 read from the shader cache
+vulkan4xenon: SPIR-V 83CDE98F99942D79 read from the shader cache
+vulkan4xenon: SPIR-V 04E09C85A8A9A850 read from the shader cache
+DIAG first present 29365 ms
+vulkan4xenon: SPIR-V 36ADDFDFD6F7A7FC read from the shader cache
+vulkan4xenon: SPIR-V 85CDE64AA695D6C5 read from the shader cache
+button DPadRight
+HelloApp: 736 frames, 2 presented, at tile 2
+host: /game:/HelloApp.dll returned 0
+host: JIT pool 3776 KB used of 16384 KB
+exit: status 0

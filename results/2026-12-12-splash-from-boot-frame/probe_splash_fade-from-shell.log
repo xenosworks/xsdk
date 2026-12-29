@@ -1,0 +1,30 @@
+log: game:\default.log
+log: named after \Device\Harddisk0\Partition1\DEVKIT\splashfade\default.xex
+log: no net_log.txt beside the .xex, so not over the network
+splash_fade: surface at start 00000000
+splash_fade: before: surface 00000000 not readable
+display: 1280x720 scaled to the 1920x1080 output
+splash_fade: xsdk_splash_begin 0x00000000 after 79 ms
+splash_fade: 79 ms: surface 00000000 not readable
+display: the line counter reached 725 after 25251 us
+splash_fade: 121 ms: surface 1F490000: 000000FF 000000FF 000000FF
+splash_fade: 162 ms: surface 1F490000: 000000FF 000000FF 03010DFF
+splash_fade: 202 ms: surface 1F0F0000: 000000FF 000000FF 050214FF
+splash_fade: 243 ms: surface 1F0F0000: 000000FF 000000FF 080422FF
+splash_fade: 284 ms: surface 1F0F0000: 000000FF 000000FF 0C062FFF
+splash_fade: 324 ms: surface 1F490000: 000000FF 000000FF 0D0636FF
+splash_fade: 365 ms: surface 1F490000: 000000FF 000000FF 110844FF
+splash_fade: 406 ms: surface 1F490000: 000000FF 000000FF 150A52FF
+splash_fade: 447 ms: surface 1F0F0000: 000000FF 000000FF 160B59FF
+splash_fade: 488 ms: surface 1F0F0000: 000000FF 000000FF 1A0D67FF
+splash_fade: 529 ms: surface 1F0F0000: 000000FF 000000FF 1D0E74FF
+splash_fade: 570 ms: surface 1F490000: 000000FF 000000FF 1F0F7BFF
+splash_fade: 611 ms: surface 1F490000: 000000FF 000000FF 231189FF
+splash_fade: 652 ms: surface 1F490000: 000000FF 000000FF 261397FF
+splash_fade: 693 ms: surface 1F0F0000: 000000FF 000000FF 28149DFF
+splash_fade: 734 ms: surface 1F0F0000: 000000FF 000001FF 2C16ACFF
+splash_fade: 775 ms: surface 1F0F0000: 000000FF 000001FF 2C16ACFF
+splash_fade: 816 ms: surface 1F0F0000: 000000FF 000001FF 2C16ACFF
+splash_fade: 857 ms: surface 1F0F0000: 000000FF 000001FF 2C16ACFF
+splash_fade: xsdk_splash_show 0x00000000 after 6125 ms, surface 00000000
+exit: status 0

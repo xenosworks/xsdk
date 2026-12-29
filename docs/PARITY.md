@@ -109,7 +109,7 @@ which implements what the games it runs need:
 
 | Capability | Status | How | Verified by | Missing |
 |---|---|---|---|---|
-| The Guide over the title | Yes | automatic, through `xsdk_present_*` | `tests/guide_check.c`, by hand | The Guide on the kernel's display mode and interlaced outputs (TODO.md) |
+| The Guide over the title | Yes | automatic, through `xsdk_present_*` | `tests/guide_check.c`, by hand; `tests/ui_check.c`, unattended on the console | |
 | Knowing when to pause for the Guide | Partial | `xsdk_system_ui_open` (`xam.h`), from the XN_SYS_UI notifications `tests/guide_check.c` reads; `XamIsUIActive` raw | `tests/save_check.c`, by hand | |
 | Ending the title by itself while the Guide is open | No | | | It hangs as it ends; leaving through Xbox Home is fine (TODO.md) |
 | On-screen keyboard, message boxes, sign-in prompt | Partial | `xsdk_xam_keyboard` and `xsdk_xam_message_box` (`xam.h`), each started in one call and polled once a frame; `XamShowSigninUI` raw; ImGui's text fields open it (imgui-xenon) | `tests/save_check.c`, by hand; `tests/probe_xam.c` | What a cancelled keyboard gives. XAM refuses a dialog with 5 under the Guide or straight after another, and needs an overlapped (docs/HARDWARE.md) |
@@ -140,10 +140,10 @@ which implements what the games it runs need:
 | Capability | Status | How | Verified by | Missing |
 |---|---|---|---|---|
 | 1280x720, scaled to the output up to 1080p | Yes | `xsdk_display_open`, `xsdk_present_*` (`display.h`, `present.h`) | `tests/test_present.c`, `test_scale.c` | |
-| 1280x720 letterboxed on a 4:3 screen | Yes | `xsdk_present_*`: 1280x960 front buffers, the frame on rows 128 to 847 between black bars, the title still drawing 1280x720 | `tests/test_scale.c`, forced on a widescreen screen; a 4:3 480p capture (docs/HARDWARE.md, "Letterboxing, milestone 54 step 5") | |
+| 1280x720 letterboxed on a 4:3 screen | Yes | `xsdk_present_*` and the splash: the frame scaled into the middle three quarters of the output's lines, the display's window holding even bars | `tests/test_scale.c`, forced on a widescreen screen; a 4:3 480p screen, watched (docs/HARDWARE.md, "Letterboxing in the output's window") | |
 | 2 to 4 front buffers, paced to vblank, swap intervals | Yes | `xsdk_present_open` | `tests/test_pacing.c` | |
 | Other modes: 1080p, 480p and the rest | No | `XSDK_DISPLAY_KERNEL` keeps the kernel's own | | |
-| 720p on interlaced outputs, 480i and 1080i | No | the kernel's 640x480 there | | TODO.md |
+| 720p on interlaced outputs, 480i, 576i and 1080i | Yes | `XSDK_DISPLAY_720P`, scaled as on progressive outputs | `tests/guide_check.c`, `tests/probe_stall.c` on the devkit at 480i, 576i and 1080i | the Guide at 576i untried (TODO.md) |
 
 ## Text and UI
 

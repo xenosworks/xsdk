@@ -1,0 +1,33 @@
+log: game:\probe_downscale_640x576i.log
+log: named after \Device\Harddisk0\Partition1\DEVKIT\probe_downscale_640x576i\probe_downscale_640x576i.xex
+log: no net_log.txt beside the .xex, so not over the network
+mode: asked 640x576i from the name: override 1, VdSetDisplayMode 00000000; now 640x576i, widescreen 1, 50.000 Hz
+downscale: 640x576, interlaced 1, widescreen 1
+downscale: the kernel's mode: line counter up to 602, 10 wraps in 200 ms, running; scaler 1964=0 1961=02800240 196D=01000000 1971=01000000 1972=00040000 1977=00050000 1811=0 1812=0
+display: 1280x720 scaled to the 640x576 interlaced output
+display: the line counter reached 212 after 50000 us
+downscale: xsdk's plan: 0 vblanks, system line 02A502A4
+downscale: xsdk's plan: line counter up to 432, 10 wraps in 200 ms, running; scaler 1964=1 1961=050002D0 196D=02000000 1971=01400000 1972=00022000 1977=00036000 1811=0 1812=0
+downscale: 576 lines: 0 vblanks, system line 02A502A4
+downscale: 576 lines: line counter up to 432, 10 wraps in 200 ms, running; scaler 1964=1 1961=050002D0 196D=02000000 1971=01400000 1972=00022000 1977=00036000 1811=0 1812=0
+downscale: 576 lines: 0 vblanks, system line 02A502A4
+downscale: 576 lines: line counter up to 432, 10 wraps in 200 ms, running; scaler 1964=1 1961=050002D0 196D=02000000 1971=01400000 1972=00022000 1977=00036000 1811=0 1812=0
+downscale: 576 lines: 0 vblanks, system line 02A502A4
+downscale: 576 lines: line counter up to 432, 10 wraps in 200 ms, running; scaler 1964=1 1961=050002D0 196D=02000000 1971=01400000 1972=00022000 1977=00036000 1811=0 1812=0
+downscale: 576 lines: 0 vblanks, system line 02A502A4
+downscale: 576 lines: line counter up to 432, 10 wraps in 200 ms, running; scaler 1964=1 1961=050002D0 196D=02000000 1971=01400000 1972=00022000 1977=00036000 1811=0 1812=0
+downscale: 576 lines: 0 vblanks, system line 02A502A4
+downscale: 576 lines: line counter up to 432, 10 wraps in 200 ms, running; scaler 1964=1 1961=050002D0 196D=02000000 1971=01400000 1972=00022000 1977=00036000 1811=0 1812=0
+downscale: 540 lines: 0 vblanks, system line 02A502A4
+downscale: 540 lines: line counter up to 360, 10 wraps in 200 ms, running; scaler 1964=1 1961=050002D0 196D=02000000 1971=01555540 1972=00022A00 1977=00037E00 1811=12 1812=12
+downscale: 480 lines: 0 vblanks, system line 02A502A4
+downscale: 480 lines: line counter up to 240, 10 wraps in 200 ms, running; scaler 1964=1 1961=050002D0 196D=02000000 1971=01800000 1972=00024000 1977=0003C000 1811=30 1812=30
+downscale: 432 lines: 0 vblanks, system line 02A502A4
+downscale: 432 lines: line counter up to 290, 10 wraps in 200 ms, running; scaler 1964=1 1961=050002D0 196D=02000000 1971=01AAAAA0 1972=00025400 1977=0003FE00 1811=48 1812=48
+downscale: 400 lines: 0 vblanks, system line 02A502A4
+downscale: 400 lines: line counter up to 240, 10 wraps in 200 ms, running; scaler 1964=1 1961=050002D0 196D=02000000 1971=01CCCCC0 1972=00026600 1977=00043200 1811=58 1812=58
+downscale: 362 lines: 0 vblanks, system line 02A502A4
+downscale: 362 lines: line counter up to 184, 10 wraps in 200 ms, running; scaler 1964=1 1961=050002D0 196D=02000000 1971=01FD2BC0 1972=00027E00 1977=00047A00 1811=6B 1812=6B
+downscale: 576 lines: 0 vblanks, system line 02A502A4
+downscale: 576 lines: line counter up to 432, 10 wraps in 200 ms, running; scaler 1964=1 1961=050002D0 196D=02000000 1971=01400000 1972=00022000 1977=00036000 1811=0 1812=0
+exit: status 0

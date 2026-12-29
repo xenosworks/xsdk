@@ -1,0 +1,16 @@
+log: game:\probe_stall_640x576i.log
+log: named after \Device\Harddisk0\Partition1\DEVKIT\probe_stall_640x576i\probe_stall_640x576i.xex
+log: no net_log.txt beside the .xex, so not over the network
+mode: asked 640x576i from the name: override 1, VdSetDisplayMode 00000000; now 640x576i, widescreen 1, 50.000 Hz
+stall: 640x576, interlaced 1, widescreen 1
+display: 1280x720 scaled to the 640x576 interlaced output
+display: the line counter reached 720 after 18284 us
+stall: GPU 0x00000000, display 1280x720
+stall: open: read 035E write 035E, RBBM_STATUS 00040110, CP_STAT C0000008, IB1 00000000/0, IB2 00000000/0
+stall: after a frame: read 03BA write 03BA, RBBM_STATUS E0890110, CP_STAT C4C4044A, IB1 00000000/0, IB2 00000000/0
+stall: after a frame: read 0416 write 0416, RBBM_STATUS E0890110, CP_STAT C4C50608, IB1 00000000/0, IB2 00000000/0
+stall: after a frame: read 0472 write 0472, RBBM_STATUS E8A50310, CP_STAT C4C40008, IB1 00000000/0, IB2 00000000/0
+stall: after a frame: read 04CE write 04CE, RBBM_STATUS E0890110, CP_STAT C4C40008, IB1 00000000/0, IB2 00000000/0
+stall: 30 frames, 28 flips, 28 vblanks, 0 missed
+stall: end: read 0E26 write 0E26, RBBM_STATUS 00040110, CP_STAT C0800008, IB1 00000000/0, IB2 00000000/0
+exit: status 0

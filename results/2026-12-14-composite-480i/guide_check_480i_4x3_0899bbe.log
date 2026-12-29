@@ -1,0 +1,26 @@
+log: game:\guide_check_k.log
+log: named after \Device\Harddisk0\Partition1\DEVKIT\guide_check_k\guide_check_k.xex
+log: no net_log.txt beside the .xex, so not over the network
+guide: open the Guide and close it, twice, then press Back
+display: the output is 640x480, interlaced 1, which xsdk doesn't scale to; the kernel's mode
+display: the kernel's 640x480 on a 640x480 output, interlaced
+display: the output is 640x480, interlaced 1, which xsdk doesn't scale to; the kernel's mode
+display: the kernel's 640x480 on a 640x480 output, interlaced
+guide: GPU 0x00000000, display 640x480, listener F8000004
+PASS: guide: GPU, scene and present open, and a listener
+guide: display at open: 1811=00000000 1812=00000000 1813=00000000 1814=00000000 1844=1F480000 1848=00000280 184D=00000280 184E=000001E0 1960=00000000 1961=028001E0 1964=00000001 1965=00000905 196C=00000000 196D=01000000 196E=00060000 1970=01000000 1971=01000000 1972=00040000 1977=00050000 197A=0000009F
+guide: the Guide opened at 0 ms, frame 0: XAM drew 1 frames, its surface showed 1; 0 flips, 0 missed, 0 late (first at line 0), longest wait 0 us
+guide:   1 swaps, fence 00007B5F, landed 00000000; XAM's commands 01E2F000, 8283 dwords, changed 1 times
+guide: display as the Guide opened: 1811=00000000 1812=00000000 1813=00000000 1814=00000000 1844=1F480000 1848=00000280 184D=00000280 184E=000001E0 1960=00000000 1961=028001E0 1964=00000001 1965=00000905 196C=00000000 196D=01000000 196E=00060000 1970=01000000 1971=01000000 1972=00040000 1977=00050000 197A=0000009F
+guide: done at 5002 ms, frame 2: XAM drew 2 frames, its surface showed 2; 0 flips, 0 missed, 0 late (first at line 0), longest wait 0 us
+guide:   2 swaps, fence 00007B61, landed 00007B5F; XAM's commands 01E2F000, 8283 dwords, changed 1 times
+FAIL: guide: every frame queued in time
+FAIL: guide: the Guide opened and closed twice
+PASS: guide: XAM drew the Guide over frames
+PASS: guide: XAM's surface showed in their place
+FAIL: guide: the title's own frames showed again after it closed
+PASS: guide: every frame resolved with its bar
+gpu: the GPU didn't finish: 0xC00000B5; keeping it and its memory
+FAIL: guide: GPU close
+guide: 4 passed, 4 failed
+exit: status 1

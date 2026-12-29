@@ -1,0 +1,8 @@
+log: game:\probe_set_mode_1024x768p.log
+log: named after \Device\Harddisk0\Partition1\DEVKIT\probe_set_mode_1024x768p\probe_set_mode_1024x768p.xex
+log: no net_log.txt beside the .xex, so not over the network
+set_mode: before: 1280x1024p, widescreen 1, 60.020 Hz
+set_mode: the settings alone: 1024x768p, widescreen 1, 60.004 Hz
+set_mode: after: 1024x768p, widescreen 1, 60.004 Hz
+set_mode: 1024x768p widescreen on AV pack 8: timing 0, size 0x00000000, timings 0x00000000, flags 0x00000000, VdSetDisplayMode 0x00000000
+exit: status 0

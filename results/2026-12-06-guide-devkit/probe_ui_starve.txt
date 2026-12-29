@@ -1,0 +1,22 @@
+probe_ui_starve on the devkit (192.168.11.237, kernel 2.0.17559.0), probe_state read back over XBDM getmem as the title
+ran. The title opens XamShowKeyboardUI at frame 180 (it answered 0x3E5, pending). A sampler on hardware thread 1 read
+each processor's running thread (PCR 0x80240000 + 0x1000 n, +0x100) and its ready mask (+0x164) once a millisecond:
+phase 0 is frames 60 to 180, before the keyboard; phase 1 starts 120 frames after it.
+
+Before the fix (xsdk 86dae81 plus the probe):
+  display registers 0x194C..0x1951, phase 0: 0x94 0x0 0x02A502A4 0x0 0x40000011 0x0
+  display registers 0x194C..0x1951, phase 1: 0x64 0x0 0x02A502A4 0x0 0x40000011 0x0
+  samples with the system mask (not 0xF6DBFC03), processors 0-5:
+    phase 0 (991 samples):  0 0 79 79 79 79
+    phase 1 (4000 samples): 0 0  0  0  0  0
+  processor 2, phase 1: idle thread 0x80242300 2474, canary 0x30014020 1524; XAM UI (0x3A155020) never.
+  PCR2 ready list for priority 7 (0x802421A0) held XAM Scheduler and XAM UI; ready summary 0x80.
+  XAM's system command buffer changed 5 times in ~4,800 frames XAM drew.
+
+With the fix (D1MODE_VLINE_START_END placed in the viewport's height):
+  display registers phase 0: 0x42 0x0 0x02A502A4 0x0 0x40000011 0x0
+  display registers phase 1: 0x2C 0x0 0x01C301C2 0x0 0x40000011 0x0
+  samples with the system mask, processors 0-5:
+    phase 0 (991):  0 0  40  40  40  40
+    phase 1 (4000): 0 0 160 160 160 160
+  The keyboard showed on the TV (the user watching).

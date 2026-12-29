@@ -22,10 +22,10 @@ work begins.
 - **A native TLS model.** `thread_local` uses GCC's emulated TLS over `KeTlsGetValue`. A GCC change that loads
   `tls_ptr` from `0(r13)` first would reach static TLS directly, if emulated TLS proves too slow (SCOPE.md section
   2.5).
-- **720p on interlaced outputs (1080i, 480i).** `XSDK_DISPLAY_720P` keeps the kernel's 640x480 there, as scaling on an
-  interlaced output isn't tried. Likely pieces: libxenon writes `AVIVO_D1MODE_DATA_FORMAT` 1 for interlaced modes
-  (libxenon:drivers/xenos/xenos.c:391), and xenon-emu names a second vertical start phase, 0x65DC,
-  `D1SCL_VERT_FILTER_INIT_BOT` (XenosRegisters.h:935).
+- **The Guide at 576i.** xsdk's frames scale to 576i (50 Hz) widescreen and 4:3 (docs/HARDWARE.md, "Composite 480i
+  and 576i"), but this devkit's AV region boots at 480i, and the mode set from inside a title (`tests/mode_from_name.h`)
+  leaves XAM's D3D on its 640x480 device: it refused 640x576 ("Scaled width (640) or height (576) bigger than display
+  size") and the Guide never drew. Try guide_check on a console whose region starts at 576i.
 - **Mutexes holding their critical section.** A `pthread_mutex_t` is newlib's 32-bit word, which xsdk makes a pointer
   to a critical section `malloc`ed on first lock (src/pthread.c, `mutex_section`). Keeping the critical section in the
   mutex, with a newlib patch making `pthread_mutex_t` that big and every C++ library rebuilt again, would end two costs:
@@ -50,8 +50,6 @@ work begins.
     title's next swap would write (docs/HARDWARE.md, "The Guide, milestone 37"). Leaving through Xbox Home is fine. A
     fix would have `xsdk_present_close` keep swapping its last frame until XAM's system command buffer is empty and
     done, which XAM may not allow before the Guide closes; unexplored.
-  - **On the kernel's display mode and interlaced outputs,** where xsdk doesn't scale the display, XAM's surface isn't
-    shown, so the Guide still isn't; the log says so once.
 - **A sharper scaler filter at 1080p.** 1280x720 is scaled with the built-in 2-tap filter, the only setting that came
   out whole. Every variant on the kernel's coefficient table scrambled the image, and 2 taps on the table wasn't tried.
   More taps would mean loading our own coefficients through 0x6578 and 0x657C, in the layout AMD's

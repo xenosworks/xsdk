@@ -1,0 +1,30 @@
+log: game:\splash_check.log
+log: named after \Device\Harddisk0\Partition1\XSDK\splash_check\splash_check.xex
+log: no net_log.txt beside the .xex, so not over the network
+splash_check: XAM's notifications over the splash's frames
+PASS: GPU open
+display: 1280x720 scaled to the 1920x1080 output
+PASS: splash up
+display: the line counter reached 722 after 14337 us
+DIAG swap: front BF0F0000 gave BF0F0000 format 6 space 0 1280x720; system 01E10000 411 dwords, words 2-6 00000000 00000000 00000000 00000000 00000000, 7 00000000 0x24 00000000
+splash_check: released, a notification queued
+DIAG swap: front BF0F0000 gave BF0F0000 format 6 space 0 1280x720; system 01DD0000 4047 dwords, words 2-6 00000000 00000000 00000000 00000000 00000000, 7 00000000 0x24 00000000
+DIAG swap: front BF0F0000 gave BF0F0000 format 6 space 0 1280x720; system 01E10000 4067 dwords, words 2-6 00000000 00000000 00000000 00000000 00000000, 7 00000000 0x24 00000000
+DIAG swap: front BF0F0000 gave BF0F0000 format 6 space 0 1280x720; system 01E50000 4047 dwords, words 2-6 00000000 00000000 00000000 00000000 00000000, 7 00000000 0x24 00000000
+DIAG swap: front BF0F0000 gave BF0F0000 format 6 space 0 1280x720; system 01DD0000 3823 dwords, words 2-6 00000000 00000000 00000000 00000000 00000000, 7 00000000 0x24 00000000
+splash_check: 198 swaps, 198 with XAM's drawing
+PASS: released, the splash swaps its frames
+PASS: XAM draws the notification into them
+splash_check: held by the title, a notification queued
+splash_check: 0 swaps, 0 with XAM's drawing
+PASS: held, the splash swaps nothing
+splash_check: released again
+DIAG swap: front BF0F0000 gave BF0F0000 format 6 space 0 1280x720; system 01E10000 4215 dwords, words 2-6 00000000 00000000 00000000 00000000 00000000, 7 00000000 0x24 00000000
+DIAG swap: front BF0F0000 gave BF0F0000 format 6 space 0 1280x720; system 01E50000 4215 dwords, words 2-6 00000000 00000000 00000000 00000000 00000000, 7 00000000 0x24 00000000
+DIAG swap: front BF0F0000 gave BF0F0000 format 6 space 0 1280x720; system 01DD0000 4215 dwords, words 2-6 00000000 00000000 00000000 00000000 00000000, 7 00000000 0x24 00000000
+splash_check: 198 swaps, 198 with XAM's drawing
+PASS: released again, the waiting notification shows
+DIAG swap: front BF0F0000 gave BF0F0000 format 6 space 0 1280x720; system 01E10000 3823 dwords, words 2-6 00000000 00000000 00000000 00000000 00000000, 7 00000000 0x24 00000000
+PASS: GPU close
+splash_check: 7 passed, 0 failed
+exit: status 0

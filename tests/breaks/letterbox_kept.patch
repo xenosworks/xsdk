@@ -1,12 +1,12 @@
 --- a/src/display.c
 +++ b/src/display.c
-@@ -349,7 +349,8 @@
+@@ -665,7 +665,8 @@ void xsdk_display_close(void)
  {
  	if (!is_open)
  		return;
--	if (scaler_applied)
+-	if (scaler_applied) {
 +	// Broken on purpose: letterboxing's scaler left in place.
-+	if (scaler_applied && !letterboxed)
++	if (scaler_applied && !letterboxed) {
  		write_scaler(old_scaler);
- 	(void)apply(&old_surface);
- 	is_open = false;
+ 		gpu_registers[D1MODE_VLINE_START_END] = old_vline;
+ 	}

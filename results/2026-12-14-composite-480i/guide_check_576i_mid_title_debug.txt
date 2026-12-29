@@ -1,0 +1,1 @@
+1797204407.3 WRN[D3D]: Scaled width (640) or height (576) bigger than display size(640x480).

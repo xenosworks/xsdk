@@ -1,0 +1,16 @@
+log: game:\probe_splash_lb.log
+log: named after \Device\Harddisk0\Partition1\DEVKIT\probe_splash_lb\probe_splash_lb.xex
+log: no net_log.txt beside the .xex, so not over the network
+splash_lb: output 640x480i, widescreen 0
+splash_lb: before the splash: 1844=00000000 1848=00000280 184E=000001E0 1960=00000000 1961=028001E0 1965=00000905 196D=01000000 1971=01555540 1811=0000003C 1812=0000003C
+display: the output is 640x480, interlaced 1, which xsdk doesn't scale to; the kernel's mode
+display: the kernel's 640x480 on a 640x360 output, interlaced
+splash_lb: the splash up: 1844=00000000 1848=00000280 184E=000001E0 1960=00000000 1961=028001E0 1965=00000905 196D=01000000 1971=01555540 1811=0000003C 1812=0000003C
+display: the output is 640x480, interlaced 1, which xsdk doesn't scale to; the kernel's mode
+display: the kernel's 640x480 on a 640x360 output, interlaced
+splash_lb: present open 0x00000000 at 640x480
+splash_lb: taken over: 1844=1F5D0000 1848=00000280 184E=000001E0 1960=00000000 1961=028001E0 1965=00000905 196D=01000000 1971=01555540 1811=0000003C 1812=0000003C
+splash_lb: after the first frame: 1844=1F700000 1848=00000280 184E=000001E0 1960=00000000 1961=028001E0 1965=00000905 196D=01000000 1971=01555540 1811=0000003C 1812=0000003C
+splash_lb: after the frames: 1844=1F5D0000 1848=00000280 184E=000001E0 1960=00000000 1961=028001E0 1965=00000905 196D=01000000 1971=01555540 1811=0000003C 1812=0000003C
+splash_lb: done
+exit: status 0

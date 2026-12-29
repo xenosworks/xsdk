@@ -1,0 +1,8 @@
+1797200515.7 ERR[D3D]: The GPU is hung!
+1797200515.7 
+1797200515.7 D3D version 17489.0 debug, kernel 17559, frame 3,
+1797200515.7 Device 0x787ed580, Snooped 0xe1b9d000, NonSnooped 0xe1b9c000,
+--
+1797200515.7 Breaking into the debugger.  The GPU is hung and can't be recovered
+1797200515.7 without doing a cold boot.  We will now enable 'D3D__NullHardware'
+1797200515.7 so that the game logic can continue and allow us to do a PIX capture

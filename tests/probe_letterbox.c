@@ -13,7 +13,7 @@
 #include "xsdk/thread.h"
 
 // Milestone 54 step 5's probe (docs/scope/54-porters-files-and-system.md): letterboxing as xsdk does it, each frame
-// between black bars in a 1280x960 front buffer the display scales as 4:3 (src/present.c). game:\letterbox_case.txt
+// scaled into the middle three quarters of the output's lines, black bars above and below (src/display.c). game:\letterbox_case.txt
 // names the case; without it, "read" runs. "read" logs the display controller's registers, VdQueryVideoMode and
 // VdGetCurrentDisplayInformation, writing nothing, and ends. "fill" and "letterbox" present a test picture through
 // xsdk_present every frame, as a title does, so XAM's VdSwap runs: a white border, 160-pixel squares from the centre, a
@@ -166,6 +166,23 @@ enum { LOGGED = sizeof logged / sizeof logged[0] };
 
 static const char *const case_path = "game:\\letterbox_case.txt";
 
+// Every register of the CRTC block and of the mode and scaler block, in rows of 8, but the scaler's coefficient data
+// port (0x195F), which a read may step.
+static void log_ranges(const char *when)
+{
+	static const uint32_t ranges[][2] = { { 0x1800, 0x1840 }, { 0x1940, 0x1980 } };
+	for (uint32_t r = 0; r < sizeof ranges / sizeof ranges[0]; r++) {
+		for (uint32_t row = ranges[r][0]; row < ranges[r][1]; row += 8) {
+			uint32_t v[8];
+			for (uint32_t i = 0; i < 8; i++)
+				v[i] = row + i == 0x195F ? 0xDEADDEAD : probe_gpu_registers[row + i];
+			xsdk_log_write("letterbox: %s: range %04X: %08X %08X %08X %08X %08X %08X %08X %08X", when, (unsigned)row,
+				(unsigned)v[0], (unsigned)v[1], (unsigned)v[2], (unsigned)v[3], (unsigned)v[4], (unsigned)v[5],
+				(unsigned)v[6], (unsigned)v[7]);
+		}
+	}
+}
+
 static void log_registers(const char *when)
 {
 	for (uint32_t i = 0; i < LOGGED; i++) {
@@ -173,6 +190,7 @@ static void log_registers(const char *when)
 		xsdk_log_write("letterbox: %s: %04X (byte %04X) %08X %s", when, (unsigned)index, (unsigned)(index * 4),
 			(unsigned)probe_gpu_registers[index], logged[i].name);
 	}
+	log_ranges(when);
 }
 
 static void log_modes(void)
@@ -262,6 +280,7 @@ static void present_until_back(void)
 			xsdk_present_stats(&stats);
 			xsdk_log_write("letterbox: %u flips over %u vblanks; Back on controller 1 ends it", (unsigned)stats.flips,
 				(unsigned)stats.vblanks);
+			log_modes();
 			log_registers("shown");
 		}
 	}
