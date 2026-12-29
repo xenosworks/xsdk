@@ -76,6 +76,9 @@ PACING_OBJECTS := $(patsubst tests/%,$(BUILD)/tests/%.o,$(basename $(PACING_SOUR
 # Milestone 37's check, watched while the user opens the Guide.
 GUIDE_CHECK_SOURCES := tests/guide_check.c tests/bar_scene.c
 GUIDE_CHECK_OBJECTS := $(patsubst tests/%,$(BUILD)/tests/%.o,$(basename $(GUIDE_CHECK_SOURCES)))
+# The mode changed while a title runs, with the Guide opened over each mode.
+LIVE_MODE_OBJECTS := $(BUILD)/tests/probe_live_mode.o $(BUILD)/tests/bar_scene.o
+MODE_CHECK_OBJECTS := $(BUILD)/tests/mode_check.o $(BUILD)/tests/bar_scene.o
 # XAM's UI over a presenting title, unattended on the console: the title opens the keyboard and ends itself.
 UI_CHECK_OBJECTS := $(BUILD)/tests/ui_check.o $(BUILD)/tests/bar_scene.o
 # Milestone 51's check with a person at the console, under a title ID and name of its own, and the same title under a
@@ -112,7 +115,7 @@ EXFAT_TITLES := exfat_load exfat_check exfat_check_hdd exfat_corrupt exfat_forma
 
 all: $(BUILD)/m55_check.xex $(BUILD)/splash_check.xex $(BUILD)/xsdk_test.xex $(BUILD)/host/libxsc.so $(BUILD)/libxsdk_plugin.a \
 	$(BUILD)/audio_check.xex $(BUILD)/pacing_test.xex \
-	$(BUILD)/guide_check.xex $(BUILD)/ui_check.xex $(BUILD)/save_check.xex $(BUILD)/save_check_t2.xex $(BUILD)/terminate_check.xex \
+	$(BUILD)/guide_check.xex $(BUILD)/probe_live_mode.xex $(BUILD)/mode_check.xex $(BUILD)/ui_check.xex $(BUILD)/save_check.xex $(BUILD)/save_check_t2.xex $(BUILD)/terminate_check.xex \
 	$(BUILD)/launch_check.xex $(BUILD)/launch_target.xex $(PROBES:%=$(BUILD)/%.xex) \
 	$(BUILD)/exfat.xex $(EXFAT_TITLES:%=$(BUILD)/%.xex)
 
@@ -164,6 +167,12 @@ $(BUILD)/pacing_test.elf: $(PACING_OBJECTS) $(BUILD)/libxsdk.a src/xsdk.ld
 
 $(BUILD)/guide_check.elf: $(GUIDE_CHECK_OBJECTS) $(BUILD)/libxsdk.a src/xsdk.ld
 	$(CC) $(LDFLAGS) -o $@ $(GUIDE_CHECK_OBJECTS) $(LIBS)
+
+$(BUILD)/probe_live_mode.elf: $(LIVE_MODE_OBJECTS) $(BUILD)/libxsdk.a src/xsdk.ld
+	$(CC) $(LDFLAGS) -o $@ $(LIVE_MODE_OBJECTS) $(LIBS)
+
+$(BUILD)/mode_check.elf: $(MODE_CHECK_OBJECTS) $(BUILD)/libxsdk.a src/xsdk.ld
+	$(CC) $(LDFLAGS) -o $@ $(MODE_CHECK_OBJECTS) $(LIBS)
 
 $(BUILD)/ui_check.elf: $(UI_CHECK_OBJECTS) $(BUILD)/libxsdk.a src/xsdk.ld
 	$(CC) $(LDFLAGS) -o $@ $(UI_CHECK_OBJECTS) $(LIBS)

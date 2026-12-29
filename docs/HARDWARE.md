@@ -6380,3 +6380,70 @@ Aurora went back to the dashboard. On the devkit, stopped as it froze, every thr
 Checked with the display turned on over a running title, .NET's host on both: the devkit went to its dashboard, the
 retail console to its default title 7 s later, at 1080p. Ordinary restarts from one title to the next, 7 in a row on
 the retail console, and leaving with the mode faked over XBDM, 3 on the devkit, went as before.
+
+## Changing the mode while a title runs (2026-12-14)
+
+The dashboard changes the resolution, and runs its 50 Hz test, without a restart, and the Guide follows each
+change. On the devkit, with breakpoints on the kernel's mode, scaler and settings calls while the resolution was
+changed in its display settings (`results/2026-12-14-live-mode/dashboard_mode_calls.txt`):
+
+- **A resolution:** `VdSetDisplayModeOverride` with the new width, height, 59.94 Hz and the scan (2 progressive, 1
+  interlaced), then `ExSetXConfigSetting` (category 3, setting 0x13: width << 16 | height), then its D3D device set
+  up again: `VdSetDisplayMode(0x40000000)` and `VdInitializeScalerCommandBuffer` for its own 1280x720 frames and
+  again for XAM's 852x480 surface.
+- **The 50 Hz test:** `ExSetXConfigSetting` (3, 0x2B, 0), `ExReadModifyWriteXConfigSettingUlong` (3, 0x0C) clearing
+  0x400, the override at 50 Hz, and the device set up again. Kept: 0x400 set again, the override cleared (0, 0, 0)
+  and the device set up again, so the kernel's mode comes from the settings.
+- The dashboard never calls anything to tell XAM. `VdSetDisplayMode` does: last of all it calls
+  `VdCallGraphicsNotificationRoutines(3, ...)` with the kernel's display information (the 0x58 bytes
+  `VdGetCurrentDisplayInformation` copies). XAM's notification routine copies it and marks the mode changed, and
+  XAM's render thread then takes the new display size for its D3D device, sets its scaler parameters again and
+  resizes its UI. Event 1, which a title's D3D sends with its scaler plan for XAM's surface (and xsdk sends from
+  `xsdk_display_describe`), marks the mode changed too. Event 8 comes every frame.
+
+`tests/probe_live_mode.c` does the same from an xsdk title at 1080i on HDMI: it closes `xsdk_present`, sets the
+override and calls `VdSetDisplayMode`, and opens `xsdk_present` again, which plans the scaler for the new output
+and describes it to XAM. Steps: 720p, 1080i, 720p at 50 Hz, the override cleared.
+
+- **With 0x40000000, as D3D passes it, the screen went black** after the first switch, the title's frames and the
+  Guide alike, though the title presented every frame and XAM drew the Guide and its surface was shown
+  (`probe_live_mode_flag_set.log`). Every switch set bit 0 of register 0x1E4E (0x700 to 0x701); nothing else
+  stayed changed when the mode came back (`probe_live_mode_flag_set_registers.log`). D3D sets that flag with a gamma
+  ramp of its own, and xsdk has none.
+- **With the flag as the output has it** (clear here, as xsdk's display opened), 0x1E4E stayed 0x700, and
+  back in the settings' mode every display register read as it did with the first picture, but for xsdk's own line
+  (0x194E) (`probe_live_mode_flag_kept.log`). On the TV the picture came back after every switch and the Guide drew
+  over each mode at its size (`probe_live_mode_flag_kept_screen.log`). `probe_live_mode.xex` steps on A; named
+  `probe_live_mode_auto.xex` it steps by itself and logs the registers.
+- XAM followed every switch: it logged the new mode, drew the Guide in each, and xsdk showed its surface, 0 frames
+  missed. XAM's D3D warned of no size. The earlier mid-title switch (`tests/mode_from_name.c`, "Composite 480i and
+  576i"), where the Guide never drew, set the mode before xsdk had opened the GPU and its display, and isn't
+  explained yet.
+
+`xsdk_present_reset` and `xsdk_display_set_mode` do it for a title: the present's frames finish showing, the display
+closes (the system's scaler, line and LUT back), the override is set or cleared and `VdSetDisplayMode` called with the
+flag kept, the display opens for the new output, the frames still queued are planned on it and the frame on screen
+shown again, and XAM is described the front buffer; the front buffers aren't touched. `tests/mode_check.c` on HDMI at
+1080i, unattended, 150 frames a step: the settings' mode again, 720p from between a frame's begin and end, 1080i, 720p
+at 50 Hz and the settings' mode back. Each reset returned at once with the front buffers where they were; the kernel
+reported each mode; 148 or 149 of each step's frames flipped, none missed or late; every frame kept its bar; 0x1E4E
+stayed 0x700; and the display's registers in the settings' mode came back as before the first change (11/11 then,
+`results/2026-12-14-live-mode/mode_check.log`). With the Guide opened by XBDM autoinput over the 720p step, then over
+the 1080i step and left open through the change to 720p at 50 Hz, XAM's surface showed in each (352 frames), none
+missed (`mode_check_guide.log`). vulkan4xenon's test_mode_reset changes the mode twice under a three-image swapchain,
+once between an acquire and its present: the images stayed at the same addresses and all 180 frames showed.
+The 1080p mode's front buffer is 1920x1080 only on a 1920x1080 progressive output, so its reset there and back
+changes the size: from 1080i to 1080p, from 1080p to 720p and from 1080p to the settings' 1080i, each reset returned
+0xC0000184 with the new size, and the frames ran on at the old one, 148 of 150 flipped and none missed, until the
+present was closed and opened at the new size (`mode_check.log`, 12/12). Asked for 1080p at 59.94 Hz, the kernel set
+60 Hz.
+Watched on the TV, every step showed its frames, the moving bar in the 1280x720 ones and grey in the 1920x1080 ones,
+the screen black only for a moment at each change; 1080p, 720p and 1080i showed the bar too when switched between
+with the 720p mode. A first run left the 1080p mode's frames undrawn, and the screen stayed black from its first
+change on with every register read as for a good picture: black in the buffers, not the reset.
+
+A title that sets the override itself, with options of its own (the HDMI timing in byte 0x0C), passes
+`XSDK_DISPLAY_MODE_CURRENT` as the width: the override stays as the title set it, and the output is set to the mode it
+and the settings give. mode_check sets 1080i that way from 720p at 50 Hz, its options 0x10 then zeros, and the kernel
+reported 1080i at 59.94 Hz after the reset (`mode_check.log`, 12/12).
+

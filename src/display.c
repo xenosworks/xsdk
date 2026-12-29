@@ -376,6 +376,46 @@ static void take_kernel_mode(void)
 			(unsigned)(gpu_registers[AVIVO_D1MODE_VIEWPORT_SIZE] & 0xFFFF), (unsigned)result);
 }
 
+enum {
+	SCAN_INTERLACED = 1,
+	SCAN_PROGRESSIVE = 2,
+};
+
+NTSTATUS xsdk_display_set_mode(uint32_t width, uint32_t height, float refresh_hz, bool interlaced)
+{
+	if (is_open)
+		return STATUS_INVALID_DEVICE_STATE;
+	// As the output has it: 0x40000000 as D3D passes it set 0x1E4E's bit 0, and the screen went black
+	// (docs/HARDWARE.md).
+	const uint32_t flags = gpu_registers[UNKNOWN_1E4E] & 1 ? 0x40000000 : 0;
+	static const uint8_t options[16];
+	const bool current = width == XSDK_DISPLAY_MODE_CURRENT;
+	const bool cleared = !current && (!width || !height);
+	uint32_t taken = 1;
+	if (cleared)
+		(void)VdSetDisplayModeOverride(0, 0, 0.0f, 0, NULL);
+	else if (!current)
+		taken = VdSetDisplayModeOverride(
+			width, height, refresh_hz, interlaced ? SCAN_INTERLACED : SCAN_PROGRESSIVE, options);
+	if (!taken) {
+		xsdk_log_write("display: the kernel didn't take %ux%u%s at %u.%02u Hz", (unsigned)width, (unsigned)height,
+			interlaced ? "i" : "p", (unsigned)refresh_hz, (unsigned)(refresh_hz * 100.0f) % 100);
+		return STATUS_NOT_SUPPORTED;
+	}
+	(void)VdSetDisplayMode(flags);
+	// The output is in the kernel's mode now: take_kernel_mode has nothing more to do for this title.
+	mode_taken = true;
+	VIDEO_MODE now;
+	query_mode(&now);
+	xsdk_log_write("display: the output set to %ux%u%s at %u.%02u Hz%s", (unsigned)now.display_width,
+		(unsigned)now.display_height, now.is_interlaced ? "i" : "p", (unsigned)now.refresh_rate,
+		(unsigned)(now.refresh_rate * 100.0f) % 100,
+		cleared       ? ", the settings' mode"
+			: current ? ", the settings' and the title's override"
+					  : "");
+	return STATUS_SUCCESS;
+}
+
 static bool same_mode(const VIDEO_MODE *a, const VIDEO_MODE *b)
 {
 	return a->display_width == b->display_width && a->display_height == b->display_height &&
