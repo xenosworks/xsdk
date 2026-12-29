@@ -6447,3 +6447,38 @@ A title that sets the override itself, with options of its own (the HDMI timing 
 and the settings give. mode_check sets 1080i that way from 720p at 50 Hz, its options 0x10 then zeros, and the kernel
 reported 1080i at 59.94 Hz after the reset (`mode_check.log`, 12/12).
 
+## XAM places its notifications by the kernel's record (2026-12-29)
+
+A title that set where XAM's notifications show (`XNotifyPositionUI`, xam ordinal 0x28C) saw them only in the top left
+part of the screen on a retail console: at a 1080p output the four corners' popups made a rectangle ending at about
+half the width and 57% of the height, and at 720p one ending at 37% of the width, the popups squashed across. Logs in
+[results/2026-12-29-notification-place](../results/2026-12-29-notification-place/).
+
+- **XAM shows a notification in the display's overlay,** not in the front buffer or its own surface (which is why no
+  capture of the front buffer holds one). It places the overlay by the kernel's record of the display
+  (`VdGetCurrentDisplayInformation`), not by what event 1 told it: a point of XAM's own UI goes to the same part of the
+  record's source rectangle, and the popup's size follows the record's scale, source over scaled size. The overlay's
+  place is in the front buffer's pixels, before the scaler.
+- **The kernel writes the record with its scaler setup alone.** xsdk has the kernel set the scaler only where it
+  scales its frames to a TV's size, so frames the size of the output, shown with the scaler off, left the record as
+  the system before the title had it: 640x480 scaled to 1920x1080 from the devkit's shell, 1280x720 to 1920x1080 or
+  640x480 to 1280x720 on the reporter's console. The popups then went where they belong in a frame of that size,
+  which is the top left of the title's.
+- **`tests/notify_check.c`** queues a notification at each corner and the middle and reads the overlay's registers
+  (0x1860: enable; 0x1869 and 0x186A: its start and end in the source, x high) while each shows. On the devkit at a
+  1080p output, before the change (`notify_check_before.log`): over 1920x1080 frames the overlays ran from (0, 36) to
+  (152, 96) top left, (256, 36) to (591, 96) top right and (256, 384) to (591, 444) bottom right, all inside the
+  record's 640x480; over 1280x720 frames, where the kernel's setup had written the record, they were in place.
+- **`xsdk_display_describe` now writes the record too,** for the frames it tells XAM of, where the record doesn't
+  hold their picture already: `VdInitializeScalerCommandBuffer` with a plan that holds nothing, which writes the
+  record and commands nothing runs ("A display that comes on after the title"), filter type 7 where nothing is scaled.
+  `xsdk_display_close` writes the record back as the display opened, from what `VdGetCurrentDisplayInformation` gave
+  then: the source rectangle, the window's left and top as the output's corner, the scaled size, the front buffer's
+  size and the two filters. Read back, the record matched the one before, byte for byte.
+- **After the change** (`notify_check.log`, 18 of 18): over 1920x1080 frames the overlays ran from (0, 80) to
+  (457, 216) top left, (1280, 80) to (1775, 216) top right, (0, 864) to (520, 999) bottom left, (1280, 864) to
+  (1775, 999) bottom right and (768, 472) to (1106, 607) in the middle; over 1280x720 frames at 1080p and at a 720p
+  output the title set, as before. The overlay starts on a multiple of 256 pixels across where it isn't at the left
+  edge. The title left for the shell each time.
+- `tests/mode_check.c` on the same display, which takes no 1080i: the kernel refused that step's mode and the
+  steps after it failed, 6 of 12, the same with and without the change (`mode_check.log`, `mode_check_before.log`).

@@ -585,6 +585,102 @@ enum {
 	EVENT_DISPLAY = 1,
 };
 
+// The kernel's record of the display (VdGetCurrentDisplayInformation), which the kernel writes with its scaler alone.
+// XAM places its notifications by it, over the title's frames: a point of its own surface goes to the same part of the
+// record's source rectangle, and the popup is sized by the record's scale. Left as the system had it, 1280x720 scaled
+// to a 1920x1080 output or 640x480 to 1280x720, the popups of a title whose frames are the output's size kept to the
+// top left of the screen, the bottom right corner's in the middle (docs/HARDWARE.md, "XAM places its notifications by
+// the kernel's record").
+static DISPLAY_INFO old_record;
+static bool same_picture(const uint32_t *a, const uint32_t *b);
+// The picture the record holds while the display is open, where xsdk or the kernel's setup for xsdk wrote it.
+static bool record_valid;
+static uint32_t recorded[SCALER_REGISTERS];
+// Set where the record was written for the display's own end (xsdk_display_unscale_changed): close leaves it.
+static bool record_final;
+
+enum {
+	// The filter D3D passes where nothing is scaled; 0 has the kernel choose.
+	UNSCALED_FILTER = 7,
+	KERNEL_FILTER = 0,
+};
+
+// Writes the record alone: VdInitializeScaler would set the scaler too, and asserts a mode the kernel hasn't got once
+// the display's modes were read again. This one writes commands, which nothing runs, from a plan that holds nothing.
+static bool write_record(uint32_t source_xy, uint32_t source_wh, uint32_t output_xy, uint32_t output_wh,
+	uint32_t front_wh, uint32_t vertical_type, const D3DFILTER_PARAMETERS *vertical, uint32_t horizontal_type,
+	const D3DFILTER_PARAMETERS *horizontal)
+{
+	enum { PLAN_BYTES = 0x580, COMMAND_DWORDS = 256 };
+	static const uint32_t plan[PLAN_BYTES / sizeof(uint32_t)];
+	static uint32_t commands[COMMAND_DWORDS];
+	// A smaller source stops the console in the kernel's setup.
+	if (source_wh >> 16 < KERNEL_SCALER_MIN_WIDTH || (source_wh & 0xFFFF) < KERNEL_SCALER_MIN_HEIGHT ||
+		!(output_wh >> 16) || !(output_wh & 0xFFFF))
+		return false;
+	return VdInitializeScalerCommandBuffer(source_xy, source_wh, output_xy, output_wh, front_wh, vertical_type,
+			   vertical, horizontal_type, horizontal, plan, commands, COMMAND_DWORDS) != 0;
+}
+
+// Records a plan's picture of a width by height front buffer, where the record doesn't hold it already. Not from the
+// vblank interrupt.
+static void record_plan(uint32_t width, uint32_t height, const uint32_t *values)
+{
+	if (record_final || (record_valid && same_picture(values, recorded)))
+		return;
+	const uint32_t top = values[WINDOW_1811];
+	const uint32_t bottom = values[WINDOW_1812];
+	const uint32_t left = values[WINDOW_1813];
+	const uint32_t right = values[WINDOW_1814];
+	if (output_width <= left + right || output_height <= top + bottom)
+		return;
+	static const D3DFILTER_PARAMETERS no_settings;
+	const uint32_t source = values[VIEWPORT_SIZE];
+	const uint32_t output = (output_width - left - right) << 16 | (output_height - top - bottom);
+	const uint32_t filter = values[SCALER_ENABLE] ? KERNEL_FILTER : UNSCALED_FILTER;
+	if (!write_record(values[VIEWPORT_START], source, left << 16 | top, output, width << 16 | height, filter,
+			&no_settings, filter, &no_settings)) {
+		xsdk_log_write("display: the kernel didn't record %ux%u on %ux%u", (unsigned)(source >> 16),
+			(unsigned)(source & 0xFFFF), (unsigned)(output >> 16), (unsigned)(output & 0xFFFF));
+		return;
+	}
+	memcpy(recorded, values, sizeof recorded);
+	record_valid = true;
+	xsdk_log_write("display: the kernel's record now %ux%u on %ux%u", (unsigned)(source >> 16),
+		(unsigned)(source & 0xFFFF), (unsigned)(output >> 16), (unsigned)(output & 0xFFFF));
+}
+
+// The record as the display opened, for the system's own surface once the display is its again.
+static void restore_record(void)
+{
+	if (!record_valid || record_final)
+		return;
+	const uint32_t *p = old_record.scaler_parameters;
+	const uint32_t front = (uint32_t)old_record.front_buffer_width << 16 | old_record.front_buffer_height;
+	// No rectangle is the whole front buffer.
+	const bool whole = !p[2] || !p[3];
+	const uint32_t source_xy = whole ? 0 : p[0] << 16 | p[1];
+	const uint32_t source_wh = whole ? front : (p[2] - p[0]) << 16 | (p[3] - p[1]);
+	const uint32_t output_xy =
+		(uint32_t)old_record.display_window_overscan[0] << 16 | old_record.display_window_overscan[1];
+	D3DFILTER_PARAMETERS vertical;
+	D3DFILTER_PARAMETERS horizontal;
+	memcpy(&vertical, &p[7], sizeof vertical);
+	memcpy(&horizontal, &p[11], sizeof horizontal);
+	const bool restored =
+		write_record(source_xy, source_wh, output_xy, p[4] << 16 | p[5], front, p[6], &vertical, p[10], &horizontal);
+	DISPLAY_INFO now;
+	memset(&now, 0, sizeof now);
+	VdGetCurrentDisplayInformation(&now);
+	if (!restored || memcmp(&now, &old_record, sizeof now))
+		xsdk_log_write("display: the kernel's record is %ux%u on %ux%u, not as before (%ux%u on %ux%u)%s",
+			(unsigned)now.front_buffer_width, (unsigned)now.front_buffer_height, (unsigned)now.scaler_parameters[4],
+			(unsigned)now.scaler_parameters[5], (unsigned)old_record.front_buffer_width,
+			(unsigned)old_record.front_buffer_height, (unsigned)p[4], (unsigned)p[5],
+			restored ? "" : ": the kernel refused it");
+	record_valid = false;
+}
+
 // Without it XAM keeps whatever display it was told of before, and draws that much of the frame: 640x480 of 1280x720
 // on the console.
 // What VdQueryVideoMode, which XAM scales by, gave as XAM was last told of the display.
@@ -611,6 +707,15 @@ void xsdk_display_describe(uint32_t width, uint32_t height)
 	memset(&described_mode, 0, sizeof described_mode);
 	VdQueryVideoMode(&described_mode);
 	VdCallGraphicsNotificationRoutines(EVENT_DISPLAY, &description);
+	// The record for the same frames: the kernel's setup writes it only where xsdk has it scale them.
+	if (!scaling)
+		return;
+	uint32_t values[SCALER_REGISTERS];
+	if (width == mode_width && height == mode_height)
+		memcpy(values, new_scaler, sizeof values);
+	else
+		plan_values(width, height, values);
+	record_plan(width, height, values);
 }
 
 bool xsdk_display_unscale_changed(uint32_t width, uint32_t height)
@@ -624,16 +729,13 @@ bool xsdk_display_unscale_changed(uint32_t width, uint32_t height)
 		(now.display_width == shown_width && now.display_height == shown_height &&
 			now.is_interlaced == described_mode.is_interlaced))
 		return false;
-	// XAM goes by the kernel's record of the display from here, which the kernel writes with its scaler alone. Not with
-	// VdInitializeScaler: the kernel has no mode of its own once the display's modes were read again, and it asserts
-	// one there. This one only writes commands, which nothing runs. 7 is the filter D3D passes where nothing is scaled.
-	enum { UNSCALED_FILTER = 7, PLAN_BYTES = 0x580, COMMAND_DWORDS = 256 };
+	// XAM goes by the kernel's record of the display from here (write_record).
 	static const D3DFILTER_PARAMETERS no_filter;
-	static const uint32_t plan[PLAN_BYTES / sizeof(uint32_t)];
-	static uint32_t commands[COMMAND_DWORDS];
 	const uint32_t size = shown_width << 16 | shown_height;
-	return VdInitializeScalerCommandBuffer(0, size, 0, size, size, UNSCALED_FILTER, &no_filter, UNSCALED_FILTER,
-		&no_filter, plan, commands, COMMAND_DWORDS);
+	if (!write_record(0, size, 0, size, size, UNSCALED_FILTER, &no_filter, UNSCALED_FILTER, &no_filter))
+		return false;
+	record_final = true;
+	return true;
 }
 
 NTSTATUS xsdk_display_open(XsdkDisplayMode mode, uint32_t *width, uint32_t *height)
@@ -659,6 +761,10 @@ NTSTATUS xsdk_display_open(XsdkDisplayMode mode, uint32_t *width, uint32_t *heig
 	interlaced = opened_mode.is_interlaced != 0;
 	kernel_planned = false;
 	kernel_scaler_valid = false;
+	memset(&old_record, 0, sizeof old_record);
+	VdGetCurrentDisplayInformation(&old_record);
+	record_valid = false;
+	record_final = false;
 	// plan_area plans for the open being made: before the plan, scaling still held the last open's, false at a
 	// title's first open and after the kernel's mode, and the plan became the kernel's scaler, with no window.
 	scaling = mode != XSDK_DISPLAY_KERNEL;
@@ -725,6 +831,9 @@ static bool kernel_setup(const uint32_t *values)
 	for (uint32_t i = 0; i < SCALER_REGISTERS; i++)
 		kernel_scaler[i] = gpu_registers[scaler_registers[i]];
 	kernel_scaler_valid = true;
+	// The setup records the picture it sets.
+	memcpy(recorded, values, sizeof recorded);
+	record_valid = true;
 	xsdk_log_write("display: the kernel's scaler setup for %ux%u to %ux%u: taps 0x%03X", (unsigned)(source >> 16),
 		(unsigned)(source & 0xFFFF), (unsigned)(output >> 16), (unsigned)(output & 0xFFFF),
 		(unsigned)kernel_scaler[SCALER_TAP_CONTROL]);
@@ -879,6 +988,7 @@ void xsdk_display_close(void)
 		gpu_registers[D1MODE_VLINE_START_END] = old_vline;
 	}
 	kernel_scaler_valid = false;
+	restore_record();
 	// Black before the surface from before is back, as XAM gave the LUT at the start.
 	if (lut_filled)
 		blank_lut();
