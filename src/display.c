@@ -678,6 +678,14 @@ static void restore_record(void)
 			(unsigned)now.scaler_parameters[5], (unsigned)old_record.front_buffer_width,
 			(unsigned)old_record.front_buffer_height, (unsigned)p[4], (unsigned)p[5],
 			restored ? "" : ": the kernel refused it");
+	if (memcmp(&now, &old_record, sizeof now)) {
+		const uint32_t *a = (const uint32_t *)&now;
+		const uint32_t *b = (const uint32_t *)&old_record;
+		for (uint32_t i = 0; i < sizeof now / 4; i++)
+			if (a[i] != b[i])
+				xsdk_log_write(
+					"display: record word %u is %08X, was %08X", (unsigned)i, (unsigned)a[i], (unsigned)b[i]);
+	}
 	record_valid = false;
 }
 
@@ -831,9 +839,10 @@ static bool kernel_setup(const uint32_t *values)
 	for (uint32_t i = 0; i < SCALER_REGISTERS; i++)
 		kernel_scaler[i] = gpu_registers[scaler_registers[i]];
 	kernel_scaler_valid = true;
-	// The setup records the picture it sets.
+	// The setup records the picture it sets, the output's window with it, which the record written alone doesn't
+	// get: set up for the scaler as the display opened, the record is the system's again, for close to leave.
 	memcpy(recorded, values, sizeof recorded);
-	record_valid = true;
+	record_valid = values != old_scaler;
 	xsdk_log_write("display: the kernel's scaler setup for %ux%u to %ux%u: taps 0x%03X", (unsigned)(source >> 16),
 		(unsigned)(source & 0xFFFF), (unsigned)(output >> 16), (unsigned)(output & 0xFFFF),
 		(unsigned)kernel_scaler[SCALER_TAP_CONTROL]);

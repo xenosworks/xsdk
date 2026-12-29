@@ -6474,7 +6474,11 @@ half the width and 57% of the height, and at 720p one ending at 37% of the width
   record and commands nothing runs ("A display that comes on after the title"), filter type 7 where nothing is scaled.
   `xsdk_display_close` writes the record back as the display opened, from what `VdGetCurrentDisplayInformation` gave
   then: the source rectangle, the window's left and top as the output's corner, the scaled size, the front buffer's
-  size and the two filters. Read back, the record matched the one before, byte for byte.
+  size and the two filters. Read back at 1080p, the record matched the one before, byte for byte. Written alone, the
+  record's window comes out 0 whatever the output's corner: at 480p, where the system's record has a window of 60
+  lines above and below, close leaves the record to the kernel's setup for the scaler as it was, which
+  `xsdk_display_close` already calls there and which writes the window too (`notify_check_480p.log`). A monitor's
+  size, where xsdk scales by itself into a window, hasn't been run.
 - **After the change** (`notify_check.log`, 18 of 18): over 1920x1080 frames the overlays ran from (0, 80) to
   (457, 216) top left, (1280, 80) to (1775, 216) top right, (0, 864) to (520, 999) bottom left, (1280, 864) to
   (1775, 999) bottom right and (768, 472) to (1106, 607) in the middle; over 1280x720 frames at 1080p and at a 720p

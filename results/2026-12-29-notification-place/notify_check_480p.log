@@ -1,0 +1,86 @@
+log: game:\default.log
+log: named after \Device\Harddisk0\Partition1\DEVKIT\XzNotify\default.xex
+log: no net_log.txt beside the .xex, so not over the network
+notify_check: where XAM's notifications show over the title's frames
+PASS: GPU open
+notify: the kernel's record before the open: front buffer 640x480, source (0, 0) to (640, 480), scaled to 640x360, filters 5 and 7, window 0 60 0 60, display 640x480
+display: 1280x720 scaled to the 640x480 output
+display: xsdk_present letterboxes its frames into 360 lines, as the screen is narrower than 16:9
+display: the kernel's record now 1280x720 on 640x360
+display: the kernel's scaler setup for 1280x720 to 640x360: taps 0x904
+display: the line counter reached 720 after 12401 us
+notify: the 1080p mode: 1280x720 frames on a 640x480 output
+notify: the 1080p mode, top left, frame 14: overlay 00000001 00000000 00000000 00000000 01BCB000 00000000 00000180 00000000 00000000 00000000 01760078
+notify: the kernel's record with the first frames shown: front buffer 1280x720, source (0, 0) to (1280, 720), scaled to 640x360, filters 5 and 5, window 0 60 0 60, display 640x480
+notify: the 1080p mode, top left: overlay from (0, 0) to (374, 120), its middle at 14% across and 8% down
+PASS: the 1080p mode, top left
+notify: the 1080p mode, top right, frame 13: overlay 00000001 00000000 00000000 00000000 01BCB000 00000000 000001A0 00000300 00000000 03000000 04A00078
+notify: the 1080p mode, top right: overlay from (768, 0) to (1184, 120), its middle at 76% across and 8% down
+PASS: the 1080p mode, top right
+notify: the 1080p mode, bottom left, frame 13: overlay 00000001 00000000 00000000 00000000 01BCB000 00000000 000001C0 00000000 00000234 00000234 01AE02AC
+notify: the 1080p mode, bottom left: overlay from (0, 564) to (430, 684), its middle at 16% across and 86% down
+PASS: the 1080p mode, bottom left
+notify: the 1080p mode, bottom right, frame 13: overlay 00000001 00000000 00000000 00000000 01BCB000 00000000 000001A0 00000300 00000234 03000234 04A002AC
+notify: the 1080p mode, bottom right: overlay from (768, 564) to (1184, 684), its middle at 76% across and 86% down
+PASS: the 1080p mode, bottom right
+notify: the 1080p mode, centre, frame 13: overlay 00000001 00000000 00000000 00000000 01BCB000 00000000 00000220 00000100 0000013A 0100013A 030201B3
+notify: the 1080p mode, centre: overlay from (256, 314) to (770, 435), its middle at 40% across and 51% down
+PASS: the 1080p mode, centre
+display: the kernel's scaler setup for 640x480 to 640x360: taps 0x905
+notify: the kernel's record after the close: front buffer 640x480, source (0, 0) to (640, 480), scaled to 640x360, filters 5 and 7, window 0 60 0 60, display 640x480
+notify: the kernel's record before the open: front buffer 640x480, source (0, 0) to (640, 480), scaled to 640x360, filters 5 and 7, window 0 60 0 60, display 640x480
+display: 1280x720 scaled to the 640x480 output
+display: xsdk_present letterboxes its frames into 360 lines, as the screen is narrower than 16:9
+display: the kernel's record now 1280x720 on 640x360
+display: the kernel's scaler setup for 1280x720 to 640x360: taps 0x904
+display: the line counter reached 720 after 13067 us
+notify: the 720p mode: 1280x720 frames on a 640x480 output
+notify: the 720p mode, top left, frame 14: overlay 00000001 00000000 00000000 00000000 01BCB000 00000000 00000180 00000000 00000000 00000000 01760078
+notify: the kernel's record with the first frames shown: front buffer 1280x720, source (0, 0) to (1280, 720), scaled to 640x360, filters 5 and 5, window 0 60 0 60, display 640x480
+notify: the 720p mode, top left: overlay from (0, 0) to (374, 120), its middle at 14% across and 8% down
+PASS: the 720p mode, top left
+notify: the 720p mode, top right, frame 13: overlay 00000001 00000000 00000000 00000000 01BCB000 00000000 000001A0 00000300 00000000 03000000 04A00078
+notify: the 720p mode, top right: overlay from (768, 0) to (1184, 120), its middle at 76% across and 8% down
+PASS: the 720p mode, top right
+notify: the 720p mode, bottom left, frame 13: overlay 00000001 00000000 00000000 00000000 01BCB000 00000000 000001C0 00000000 00000234 00000234 01AE02AC
+notify: the 720p mode, bottom left: overlay from (0, 564) to (430, 684), its middle at 16% across and 86% down
+PASS: the 720p mode, bottom left
+notify: the 720p mode, bottom right, frame 13: overlay 00000001 00000000 00000000 00000000 01BCB000 00000000 000001A0 00000300 00000234 03000234 04A002AC
+notify: the 720p mode, bottom right: overlay from (768, 564) to (1184, 684), its middle at 76% across and 86% down
+PASS: the 720p mode, bottom right
+notify: the 720p mode, centre, frame 13: overlay 00000001 00000000 00000000 00000000 01BCB000 00000000 00000220 00000100 0000013A 0100013A 030201B3
+notify: the 720p mode, centre: overlay from (256, 314) to (770, 435), its middle at 40% across and 51% down
+PASS: the 720p mode, centre
+display: the kernel's scaler setup for 640x480 to 640x360: taps 0x905
+notify: the kernel's record after the close: front buffer 640x480, source (0, 0) to (640, 480), scaled to 640x360, filters 5 and 7, window 0 60 0 60, display 640x480
+display: the output set to 1280x720p at 59.94 Hz
+notify: the kernel's record before the open: front buffer 1280x720, source (0, 0) to (1280, 720), scaled to 1280x720, filters 5 and 7, window 0 60 0 60, display 1280x720
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the kernel's record now 1280x720 on 1280x720
+display: the line counter reached 720 after 15563 us
+notify: a 720p output: 1280x720 frames on a 1280x720 output
+notify: a 720p output, top left, frame 13: overlay 00000001 00000000 00000000 00000000 01BCB000 00000000 00000140 00000000 00000036 00000036 01300090
+notify: the kernel's record with the first frames shown: front buffer 1280x720, source (0, 0) to (1280, 720), scaled to 1280x720, filters 7 and 7, window 0 0 0 0, display 1280x720
+notify: a 720p output, top left: overlay from (0, 54) to (304, 144), its middle at 11% across and 13% down
+PASS: a 720p output, top left
+notify: a 720p output, top right, frame 13: overlay 00000001 00000000 00000000 00000000 01BCB000 00000000 000001A0 00000300 00000036 03000036 049F0090
+notify: a 720p output, top right: overlay from (768, 54) to (1183, 144), its middle at 76% across and 13% down
+PASS: a 720p output, top right
+notify: a 720p output, bottom left, frame 13: overlay 00000001 00000000 00000000 00000000 01BCB000 00000000 00000160 00000000 00000240 00000240 015A029A
+notify: a 720p output, bottom left: overlay from (0, 576) to (346, 666), its middle at 13% across and 86% down
+PASS: a 720p output, bottom left
+notify: a 720p output, bottom right, frame 12: overlay 00000001 00000000 00000000 00000000 01BCB000 00000000 000001A0 00000300 00000240 03000240 049F029A
+notify: a 720p output, bottom right: overlay from (768, 576) to (1183, 666), its middle at 76% across and 86% down
+PASS: a 720p output, bottom right
+notify: a 720p output, centre, frame 12: overlay 00000001 00000000 00000000 00000000 01BCB000 00000000 000000E0 00000200 0000013A 0200013A 02E00195
+notify: a 720p output, centre: overlay from (512, 314) to (736, 405), its middle at 48% across and 49% down
+PASS: a 720p output, centre
+display: the kernel's record is 1280x720 on 1280x720, not as before (1280x720 on 1280x720)
+display: record word 16 is 00000000, was 0000003C
+display: record word 17 is 00000000, was 0000003C
+notify: the kernel's record after the close: front buffer 1280x720, source (0, 0) to (1280, 720), scaled to 1280x720, filters 5 and 7, window 0 0 0 0, display 1280x720
+display: the output set to 640x480p at 60.00 Hz, the settings' mode
+PASS: the settings' mode back
+PASS: GPU close
+notify_check: 18 passed, 0 failed
+exit: status 0
