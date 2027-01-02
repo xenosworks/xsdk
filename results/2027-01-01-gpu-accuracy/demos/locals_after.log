@@ -1,0 +1,13 @@
+log: game:\locals_after.log
+log: named after \Device\Mass0\Apps\shader_compare\locals_after.xex
+log: no net_log.txt beside the .xex, so not over the network
+locals after: the left half uses what was fixed, the right half does without it; press Back to end
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 27076 us
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 26033 us
+locals after: frame 30: the halves differ over 0.0% of the picture
+locals after: frame 100: the halves differ over 0.0% of the picture
+locals after: frame 170: the halves differ over 0.0% of the picture
+locals after: done
+exit: status 0

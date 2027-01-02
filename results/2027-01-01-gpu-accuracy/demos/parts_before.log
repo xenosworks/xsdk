@@ -1,0 +1,13 @@
+log: game:\parts_before.log
+log: named after \Device\Mass0\Apps\shader_compare\parts_before.xex
+log: no net_log.txt beside the .xex, so not over the network
+parts before: the compiler refused the left half's shader, which is left empty; press Back to end
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 24525 us
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 30455 us
+parts before: frame 30: the halves differ over 99.9% of the picture
+parts before: frame 100: the halves differ over 99.9% of the picture
+parts before: frame 170: the halves differ over 99.9% of the picture
+parts before: done
+exit: status 0

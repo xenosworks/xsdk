@@ -1,0 +1,13 @@
+log: game:\stale_pixel_after.log
+log: named after \Device\Mass0\Apps\shader_compare\stale_pixel_after.xex
+log: no net_log.txt beside the .xex, so not over the network
+stale_pixel after: a red, a green and a blue square, trading places each second; press Back to end
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 25908 us
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 23955 us
+stale_pixel after: frame 30: the squares are red, green, blue where they should be red, green, blue
+stale_pixel after: frame 100: the squares are green, blue, red where they should be green, blue, red
+stale_pixel after: frame 170: the squares are blue, red, green where they should be blue, red, green
+stale_pixel after: done
+exit: status 0

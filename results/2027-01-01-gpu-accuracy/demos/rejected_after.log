@@ -1,0 +1,51 @@
+log: game:\rejected_after.log
+log: named after \Device\Mass0\Apps\shader_compare\rejected_after.xex
+log: no net_log.txt beside the .xex, so not over the network
+rejected after: a triangle in each half, the left one's shader refused a layout every other second; press Back to end
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 25916 us
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 30089 us
+rejected after: frame 30: the halves differ over 0.0% of the picture
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+rejected after: frame 100: the halves differ over 0.0% of the picture
+rejected after: frame 170: the halves differ over 0.0% of the picture
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+rejected after: done
+exit: status 0

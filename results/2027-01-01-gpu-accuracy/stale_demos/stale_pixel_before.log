@@ -1,0 +1,13 @@
+log: game:\stale_pixel_before.log
+log: named after \Device\Mass0\Apps\stale_test\stale_pixel_before.xex
+log: no net_log.txt beside the .xex, so not over the network
+stale_pixel before: three squares in each half, the left half's from shaders loaded in one place; press Back to end
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 23758 us
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 26745 us
+stale_pixel before: frame 30: the halves differ over 18.3% of the picture
+stale_pixel before: frame 100: the halves differ over 6.9% of the picture
+stale_pixel before: frame 170: the halves differ over 16.2% of the picture
+stale_pixel before: done
+exit: status 0

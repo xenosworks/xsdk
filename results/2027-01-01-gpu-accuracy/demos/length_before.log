@@ -1,0 +1,13 @@
+log: game:\length_before.log
+log: named after \Device\Mass0\Apps\shader_compare\length_before.xex
+log: no net_log.txt beside the .xex, so not over the network
+length before: the left half uses what was fixed, the right half does without it; press Back to end
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 29311 us
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 24072 us
+length before: frame 30: the halves differ over 50.7% of the picture
+length before: frame 100: the halves differ over 46.6% of the picture
+length before: frame 170: the halves differ over 48.2% of the picture
+length before: done
+exit: status 0

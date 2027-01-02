@@ -1,0 +1,13 @@
+log: game:\points_before.log
+log: named after \Device\Mass0\Apps\shader_compare\points_before.xex
+log: no net_log.txt beside the .xex, so not over the network
+points before: points of the same sizes in both halves, the left half's shader with an if/else; press Back to end
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 28711 us
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 26197 us
+points before: frame 30: the halves differ over 3.9% of the picture
+points before: frame 100: the halves differ over 4.1% of the picture
+points before: frame 170: the halves differ over 3.8% of the picture
+points before: done
+exit: status 0

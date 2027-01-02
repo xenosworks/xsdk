@@ -1,0 +1,13 @@
+log: game:\stale_vertex_before.log
+log: named after \Device\Mass0\Apps\shader_compare\stale_vertex_before.xex
+log: no net_log.txt beside the .xex, so not over the network
+stale_vertex before: two triangles in each half, the left half's from one shader patched between them; press Back to end
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 27732 us
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 28094 us
+stale_vertex before: frame 30: the halves differ over 0.0% of the picture
+stale_vertex before: frame 100: the halves differ over 0.0% of the picture
+stale_vertex before: frame 170: the halves differ over 0.0% of the picture
+stale_vertex before: done
+exit: status 0

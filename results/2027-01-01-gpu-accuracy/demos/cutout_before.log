@@ -1,0 +1,13 @@
+log: game:\cutout_before.log
+log: named after \Device\Mass0\Apps\shader_compare\cutout_before.xex
+log: no net_log.txt beside the .xex, so not over the network
+cutout before: the left half uses what was fixed, the right half does without it; press Back to end
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 25171 us
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 25575 us
+cutout before: frame 30: the halves differ over 83.8% of the picture
+cutout before: frame 100: the halves differ over 83.9% of the picture
+cutout before: frame 170: the halves differ over 83.8% of the picture
+cutout before: done
+exit: status 0

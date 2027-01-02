@@ -1,0 +1,29 @@
+log: game:\rejected_before.log
+log: named after \Device\Mass0\Apps\shader_compare\rejected_before.xex
+log: no net_log.txt beside the .xex, so not over the network
+rejected before: a triangle in each half, the left one's shader refused a layout every other second; press Back to end
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 21898 us
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 26514 us
+rejected before: frame 30: the halves differ over 0.0% of the picture
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+rejected before: frame 100: the halves differ over 11.2% of the picture
+rejected before: frame 170: the halves differ over 0.0% of the picture
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+shader: the vertex layout lacks an input the shader fetches
+rejected before: done
+exit: status 0

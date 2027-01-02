@@ -1,0 +1,13 @@
+log: game:\second_before.log
+log: named after \Device\Mass0\Apps\shader_compare\second_before.xex
+log: no net_log.txt beside the .xex, so not over the network
+second before: the left half uses what was fixed, the right half does without it; press Back to end
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 18949 us
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 27705 us
+second before: frame 30: the halves differ over 62.2% of the picture
+second before: frame 100: the halves differ over 61.7% of the picture
+second before: frame 170: the halves differ over 62.5% of the picture
+second before: done
+exit: status 0
