@@ -49,6 +49,10 @@ MODULE_SYSTEM_DLL = 0x0000000A
 IMAGE_PAGE_SIZE_4KB = 0x10000000
 SYSTEM_NO_FORCED_REBOOT = 0x00000001
 SYSTEM_HANDLE_GAMEPAD_DISCONNECT = 0x00000020
+# Lets a title set SOL_SOCKET option 0x5801 (insecure) on its sockets, as xsdk's do (src/socket.c): without it a
+# devkit refuses the option with 10013 (xenia:src/xenia/kernel/util/xex2_info.h:234; docs/HARDWARE.md, "A devkit
+# needs the insecure sockets privilege").
+SYSTEM_INSECURE_SOCKETS = 0x00000040
 REGION_ALL = 0xFFFFFFFF
 MEDIA_ALL = 0xFFFFFFFF
 ENCRYPTION_NONE = 0
@@ -395,7 +399,7 @@ def build_xex(image, runs, entry, libraries, resources, args, base, page_bytes):
     # (xcn-bridge:toolchain/synthxex_dll_patch.py:4-8, 41-62).
     if args.dll is None:
         inline[HEADER_DEFAULT_STACK_SIZE] = args.stack_size
-        inline[HEADER_SYSTEM_FLAGS] = SYSTEM_NO_FORCED_REBOOT | SYSTEM_HANDLE_GAMEPAD_DISCONNECT
+        inline[HEADER_SYSTEM_FLAGS] = SYSTEM_NO_FORCED_REBOOT | SYSTEM_HANDLE_GAMEPAD_DISCONNECT | SYSTEM_INSECURE_SOCKETS
         blocks[HEADER_TLS_INFO] = struct.pack(">IIII", TLS_SLOTS, 0, 0, 0)
         blocks[HEADER_EXECUTION_INFO] = struct.pack(">IIIIBBBBI", 0, args.version, 0, args.title_id, 0, 0, 1, 1, 0)
     if resources:

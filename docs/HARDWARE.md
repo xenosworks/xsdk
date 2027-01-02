@@ -2620,6 +2620,21 @@ the PC. Logs: `results/2026-10-14-networking-probe/`, one run with `NetDll_XNetS
 
 So xsdk's sockets set option 0x5801 on each socket, and the startup flags don't matter.
 
+## A devkit needs the insecure sockets privilege (2026-12-06)
+
+On the devkit (RGLoader, kernel 17559), setting `SOL_SOCKET` option 0x5801 failed with 10013 (WSAEACCES) for a title
+whose xex system flags were `NO_FORCED_REBOOT | HANDLE_GAMEPAD_DISCONNECT`: every xsdk socket, which marks itself so
+(src/socket.c), was refused, which is the 16 network checks of xsdk_test that failed there. The RGH console takes the
+option without it. `tools/elf2xex.py` now also sets `XEX_SYSTEM_INSECURE_SOCKETS` (0x40,
+xenia:src/xenia/kernel/util/xex2_info.h:234); xextool lists it as "Has Insecure Sockets", and `-r a -m d` keeps it.
+With it, a .NET title's listening socket on the devkit took connections from the PC, and its HTTPS requests reached
+the internet. A devkit title has an address of its own, not XBDM's: XBDM's `altaddr` gives it (192.168.11.236 here,
+XBDM on 192.168.11.237).
+
+xsdk_test from this commit on the devkit (2026-12-07), against `tools/net_echo.py` on the PC: 682 passed, 2 failed,
+the controller's checks with no controller on; every network check passed. Without the flag the same devkit failed
+the socket checks with 10013. Log and the PC's side: `results/2026-12-07-insecure-sockets/`.
+
 ## Sockets in xsdk (2026-10-14)
 
 xsdk's POSIX sockets (`5de3f6e`, src/socket.c, src/netdb.c) run on XAM's exports, each socket marked with option 0x5801
