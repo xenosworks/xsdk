@@ -344,15 +344,19 @@ static bool picks_in_range(const XsdkVertexElement *element)
 }
 
 // Xe_ShaderApplyVFetchPatches for one-dword prefetches, with each element's stream and format (xe.c:788-933).
-NTSTATUS xsdk_shader_set_vertex_layout(
-	XsdkShader *shader, const XsdkVertexElement *elements, uint32_t element_count, const uint32_t *stream_strides)
+static const XsdkVertexElement *fetched_element(
+	const XsdkVertexElement *elements, uint32_t element_count, uint32_t patch)
 {
-	assert(shader->type == XSDK_SHADER_VERTEX);
+	return find_element(elements, element_count, patch >> PATCH_USAGE_SHIFT & PATCH_FIELD_MASK,
+		patch >> PATCH_INDEX_SHIFT & PATCH_FIELD_MASK);
+}
+
+static NTSTATUS check_vertex_layout(
+	const XsdkShader *shader, const XsdkVertexElement *elements, uint32_t element_count, const uint32_t *stream_strides)
+{
 	for (uint32_t i = 0; i < shader->fetch_count; i++) {
-		const uint32_t patch = shader->fetches[i];
-		const uint32_t slot = patch & PATCH_SLOT_MASK;
-		const XsdkVertexElement *const element = find_element(elements, element_count,
-			patch >> PATCH_USAGE_SHIFT & PATCH_FIELD_MASK, patch >> PATCH_INDEX_SHIFT & PATCH_FIELD_MASK);
+		const uint32_t slot = shader->fetches[i] & PATCH_SLOT_MASK;
+		const XsdkVertexElement *const element = fetched_element(elements, element_count, shader->fetches[i]);
 		if (!element)
 			return reject("the vertex layout lacks an input the shader fetches");
 		if (element->format >= XSDK_VERTEX_FORMATS || element->stream >= XSDK_VERTEX_STREAMS ||
@@ -365,6 +369,22 @@ NTSTATUS xsdk_shader_set_vertex_layout(
 			return reject("vertex stride not a whole number of dwords up to 255");
 		if (element->offset_bytes % 4 || (slot + 1) * SLOT_DWORDS > shader->dword_count)
 			return reject("vertex element or fetch slot out of range");
+	}
+	return STATUS_SUCCESS;
+}
+
+NTSTATUS xsdk_shader_set_vertex_layout(
+	XsdkShader *shader, const XsdkVertexElement *elements, uint32_t element_count, const uint32_t *stream_strides)
+{
+	assert(shader->type == XSDK_SHADER_VERTEX);
+	// All of it first, as the GPU may run the shader again after a layout that's refused.
+	const NTSTATUS status = check_vertex_layout(shader, elements, element_count, stream_strides);
+	if (!NT_SUCCESS(status))
+		return status;
+	for (uint32_t i = 0; i < shader->fetch_count; i++) {
+		const uint32_t slot = shader->fetches[i] & PATCH_SLOT_MASK;
+		const XsdkVertexElement *const element = fetched_element(elements, element_count, shader->fetches[i]);
+		const uint32_t stride_bytes = stream_strides[element->stream];
 		const VertexFormatInfo *const info = &vertex_formats[element->format];
 		const uint32_t constant = STREAM_0_FETCH_CONSTANT - element->stream;
 		const uint32_t *const source = &shader->source[slot * SLOT_DWORDS];
@@ -395,8 +415,9 @@ static bool is_exec(uint32_t opcode)
 		opcode == CF_EXEC_PRED_CLEAN_END;
 }
 
-// Each texture fetch of one exec, from the source, its constant moved; false if one goes past the slots or the code.
-static bool move_exec_textures(XsdkShader *shader, uint32_t exec, uint32_t first_slot)
+// Each texture fetch of one exec, from the source, its constant moved if write; false if one goes past the slots or the
+// code.
+static bool move_exec_textures(XsdkShader *shader, uint32_t exec, uint32_t first_slot, bool write)
 {
 	const uint32_t address = exec & EXEC_ADDRESS_MASK;
 	const uint32_t count = exec >> EXEC_COUNT_SHIFT & EXEC_COUNT_MASK;
@@ -414,15 +435,16 @@ static bool move_exec_textures(XsdkShader *shader, uint32_t exec, uint32_t first
 		const uint32_t constant = (word & TEXTURE_CONSTANT_MASK) >> FETCH_CONSTANT_INDEX_SHIFT;
 		if (constant + first_slot >= TEXTURE_SLOTS)
 			return false;
-		shader->microcode[slot * SLOT_DWORDS] =
-			(word & ~TEXTURE_CONSTANT_MASK) | (constant + first_slot) << FETCH_CONSTANT_INDEX_SHIFT;
+		if (write)
+			shader->microcode[slot * SLOT_DWORDS] =
+				(word & ~TEXTURE_CONSTANT_MASK) | (constant + first_slot) << FETCH_CONSTANT_INDEX_SHIFT;
 	}
 	return true;
 }
 
 // The control flow ends where the first exec's instructions begin, as Xenia finds it
 // (xenia:src/xenia/gpu/shader_translator.cc:60-72).
-NTSTATUS xsdk_shader_move_textures(XsdkShader *shader, uint32_t first_slot)
+static bool move_textures(XsdkShader *shader, uint32_t first_slot, bool write)
 {
 	uint32_t pairs = shader->dword_count / SLOT_DWORDS;
 	for (uint32_t pair = 0; pair < pairs; pair++) {
@@ -433,10 +455,19 @@ NTSTATUS xsdk_shader_move_textures(XsdkShader *shader, uint32_t first_slot)
 				continue;
 			const uint32_t address = words[i][0] & EXEC_ADDRESS_MASK;
 			pairs = address < pairs ? address : pairs;
-			if (!move_exec_textures(shader, words[i][0], first_slot))
-				return reject("texture fetch past the fetch constants or the microcode");
+			if (!move_exec_textures(shader, words[i][0], first_slot, write))
+				return false;
 		}
 	}
+	return true;
+}
+
+NTSTATUS xsdk_shader_move_textures(XsdkShader *shader, uint32_t first_slot)
+{
+	// Checked whole first, as a layout is.
+	if (!move_textures(shader, first_slot, false))
+		return reject("texture fetch past the fetch constants or the microcode");
+	(void)move_textures(shader, first_slot, true);
 	__asm__ volatile("sync" ::: "memory");
 	xsdk_gpu_forget_shaders();
 	return STATUS_SUCCESS;

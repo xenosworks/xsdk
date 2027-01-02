@@ -132,11 +132,11 @@ typedef struct {
 // Copies the container's microcode into GPU memory.
 NTSTATUS xsdk_shader_load(XsdkShader *shader, const uint32_t *container, uint32_t size_bytes);
 // Patches a vertex shader's fetches for this layout and each stream's stride, as libxenon does; not while it may run.
-// An element per_instance is refused for a shader that isn't instanced.
+// An element per_instance is refused for a shader that isn't instanced. A layout that's refused changes nothing.
 NTSTATUS xsdk_shader_set_vertex_layout(
 	XsdkShader *shader, const XsdkVertexElement *elements, uint32_t element_count, const uint32_t *stream_strides);
 // Moves the shader's texture fetches up by first_slot fetch constants, from the container's, so both stages' textures
-// fit among the 32 slots; not while it may run.
+// fit among the 32 slots; not while it may run. A move that's refused changes nothing.
 NTSTATUS xsdk_shader_move_textures(XsdkShader *shader, uint32_t first_slot);
 // Links an HLSL vertex shader's outputs to a pixel shader's inputs by semantic, as D3D9 does: each goes to the pixel
 // shader's interpolator for its semantic, those it doesn't read nowhere, and an input no output feeds reads what the

@@ -46,6 +46,10 @@
 # - depth_clamp_off: XsdkRaster's depth_clamp kept but clip_disable never set; fails "depth clamp: on, a rectangle
 #   across the near plane draws beyond it too", "depth clamp: on, a rectangle across the far plane draws past it too"
 #   and "depth clamp: kept on by a clip plane set after it" alone.
+# tests/test_rejected_patches.c's:
+# - rejected_patches: a vertex layout's first fetch and a texture move are written before they're checked; fails
+#   "rejected patches: a layout that lacks the second input changes nothing", "a bad stride for the second input changes
+#   nothing" and "a move of the second texture past the slots changes nothing" alone.
 set -eu
 cd "$(dirname "$0")/../.."
 build_break()
@@ -61,7 +65,7 @@ build_break()
 }
 for name in noflush nowait msaa_sample0 msaa_onesample msaa_tiles64 msaa_bands2 atoc_noenable atoc_offsets0 \
 	pwrite_position tz_sign hdd_device letterbox_row0 ftruncate_nozeros fsync_socket statvfs_sector language_zero \
-	letterbox_720 letterbox_kept usb_mass1 write_gap depth_clamp_off; do
+	letterbox_720 letterbox_kept usb_mass1 write_gap depth_clamp_off rejected_patches; do
 	build_break "$name" xsdk_test
 done
 build_break terminate_noregister terminate_check
