@@ -319,21 +319,36 @@ int64_t xsdk_xsc_emit_vec_mat(XscLower *l, uint32_t vec, uint32_t mat, int64_t d
 	return col ? mat_vec_ops(l, m, v, width, dst, export_position) : vec_mat_ops(l, v, m, dst, export_position);
 }
 
-// Rows of A times B; over columns, column k of A * B is A times column k of B.
-static const XscMatrix *emit_mat_mat(XscLower *l, uint32_t a, uint32_t b)
+// M's columns, out of its rows.
+static const XscMatrix *columns_of(XscLower *l, uint32_t mat)
 {
-	const XscMatrix *const lhs = xsdk_xsc_matrix_operands(l, a);
-	const XscMatrix *const rhs = lhs ? xsdk_xsc_matrix_operands(l, b) : NULL;
+	const XscType *const t = xsdk_xsc_result_type(l, mat);
+	XscMatrix *const out =
+		t && t->kind == XSC_TYPE_MATRIX && t->count <= XSC_MATRIX_ROWS ? new_matrix(l, t->count) : NULL;
+	for (uint32_t c = 0; out && c < t->count; c++) {
+		out->rows[c] = xsdk_xsc_matrix_column(l, mat, c);
+		if (xsc_failed(l))
+			return NULL;
+	}
+	return out;
+}
+
+// A * B, column k A times column k of B, unless both are held by rows; then row k is row k of A times B.
+static const XscMatrix *emit_mat_mat(XscLower *l, uint32_t ssa, uint32_t a, uint32_t b)
+{
+	const XscMatrix *lhs = xsdk_xsc_matrix_operands(l, a);
+	const XscMatrix *rhs = lhs ? xsdk_xsc_matrix_operands(l, b) : NULL;
 	bool col_a, col_b;
 	if (!rhs || !is_col_major(l, a, &col_a) || !is_col_major(l, b, &col_b))
 		return NULL;
-	if (col_a != col_b) {
-		xsdk_xsc_lower_refuse(l, "a product of row and column matrices (v1)");
-		return NULL;
-	}
-	const XscMatrix *const over = col_a ? rhs : lhs;
-	const XscMatrix *const by = col_a ? lhs : rhs;
-	XscMatrix *const out = new_matrix(l, over->count);
+	const bool col = col_a || col_b;
+	if (col && !col_a)
+		lhs = columns_of(l, a);
+	if (col && !col_b)
+		rhs = columns_of(l, b);
+	const XscMatrix *const over = col ? rhs : lhs;
+	const XscMatrix *const by = col ? lhs : rhs;
+	XscMatrix *const out = over && by ? new_matrix(l, over->count) : NULL;
 	if (!out)
 		return NULL;
 	for (size_t i = 0; i < over->count; i++) {
@@ -342,6 +357,7 @@ static const XscMatrix *emit_mat_mat(XscLower *l, uint32_t a, uint32_t b)
 			return NULL;
 		out->rows[i] = xsc_reg(r);
 	}
+	l->col_major[ssa] = col;
 	return out;
 }
 
@@ -453,14 +469,10 @@ static const XscMatrix *resolve_matrix(XscLower *l, uint32_t ssa, const XscInstr
 	const uint32_t a = xsdk_xsc_operand(ins, 0);
 	if (ins->opcode == SPV_LOAD)
 		return load_matrix(l, ssa, ins);
-	if (ins->opcode == SPV_COMPOSITE_CONSTRUCT)
+	if (ins->opcode == SPV_COMPOSITE_CONSTRUCT || ins->opcode == SPV_CONSTANT_COMPOSITE)
 		return construct_matrix(l, ssa, ins);
-	if (ins->opcode == SPV_MATRIX_TIMES_MATRIX) {
-		const XscMatrix *const res = emit_mat_mat(l, a, xsdk_xsc_operand(ins, 1));
-		if (res && l->col_major[a])
-			l->col_major[ssa] = true;
-		return res;
-	}
+	if (ins->opcode == SPV_MATRIX_TIMES_MATRIX)
+		return emit_mat_mat(l, ssa, a, xsdk_xsc_operand(ins, 1));
 	if (ins->opcode == SPV_MATRIX_TIMES_SCALAR)
 		return scale_matrix(l, ssa, a, xsdk_xsc_operand(ins, 1));
 	if (ins->opcode == SPV_TRANSPOSE) {

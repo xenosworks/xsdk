@@ -75,6 +75,11 @@ typedef struct {
 	// Each op's results' ranges, RANGE_SLOTS an op, as fold_by_ranges finds them.
 	Range *ranges;
 	size_t range_capacity;
+	// What one round's scan fills, kept for the next: the ops remove_dead drops and the readers users_of lists.
+	XscOp **doomed;
+	size_t doomed_capacity;
+	size_t *users;
+	size_t users_capacity;
 } Optimizer;
 
 // ---- the tables (optimize.py, from xenia:src/xenia/gpu/ucode.cc:16-117) ----
@@ -444,6 +449,12 @@ static bool grow(Xsc *x, void *items, size_t *capacity, size_t needed, size_t it
 	return true;
 }
 
+// Room for the readers of all of an op's lanes (users_of).
+static bool make_users(Optimizer *o)
+{
+	return grow(o->x, &o->users, &o->users_capacity, 4 * o->count + 1, sizeof *o->users);
+}
+
 // Each op's a0: a new one past each a0 load, and past each alloc, where a0 is lost (docs/HARDWARE.md, "a0 doesn't
 // survive an alloc").
 static bool find_a0_spans(Optimizer *o)
@@ -622,9 +633,9 @@ static bool remove_dead(Optimizer *o, bool *changed)
 	if (!flatten(o))
 		return false;
 	memset(o->live, 0, (size_t)o->key_count);
-	XscOp **const doomed = xsdk_xsc_alloc(o->x, (o->count + 1) * sizeof *doomed);
-	if (!doomed)
+	if (!grow(o->x, &o->doomed, &o->doomed_capacity, o->count + 1, sizeof *o->doomed))
 		return false;
+	XscOp **const doomed = o->doomed;
 	size_t doomed_count = 0;
 	for (size_t idx = o->count; idx-- > 0;) {
 		XscOp *const op = o->ops[idx];
@@ -905,17 +916,16 @@ static bool propagate_copies(Optimizer *o, bool *changed)
 	*changed = false;
 	if (!build_flow(o))
 		return false;
-	fill_readers(o);
-	size_t *const users = xsdk_xsc_alloc(o->x, (4 * o->count + 1) * sizeof *users);
-	if (!users)
+	if (!make_users(o))
 		return false;
+	fill_readers(o);
 	for (size_t i = 0; i < o->count; i++) {
 		const XscOp *const mov = o->ops[i];
 		if (!is_move(mov))
 			continue;
-		const size_t count = users_of(o, i, mov->alu.vector_dest, mov->alu.vector_write_mask, users);
+		const size_t count = users_of(o, i, mov->alu.vector_dest, mov->alu.vector_write_mask, o->users);
 		for (size_t u = 0; u < count; u++) {
-			if (rewrite_reader(o, i, mov, users[u])) {
+			if (rewrite_reader(o, i, mov, o->users[u])) {
 				*changed = true;
 				return true;
 			}
@@ -1353,12 +1363,11 @@ static bool fuse_multiply_adds(Optimizer *o, bool *changed)
 	*changed = false;
 	if (!build_flow(o))
 		return false;
-	fill_readers(o);
-	size_t *const users = xsdk_xsc_alloc(o->x, (4 * o->count + 1) * sizeof *users);
-	if (!users)
+	if (!make_users(o))
 		return false;
+	fill_readers(o);
 	for (size_t i = 0; i < o->count; i++) {
-		if (try_fuse(o, i, users)) {
+		if (try_fuse(o, i, o->users)) {
 			*changed = true;
 			return true;
 		}
@@ -1701,7 +1710,8 @@ static void bring_back(Optimizer *o, const Pairing *kept)
 			stage->ops[i]->alu = kept->alus[at];
 		}
 	}
-	memcpy(o->ops, kept->order, kept->count * sizeof *o->ops);
+	if (kept->count)
+		memcpy(o->ops, kept->order, kept->count * sizeof *o->ops);
 	o->count = kept->count;
 }
 
@@ -2152,14 +2162,13 @@ static bool compute_in_place(Optimizer *o, bool *changed)
 	*changed = false;
 	if (!build_flow(o))
 		return false;
-	fill_readers(o);
-	size_t *const users = xsdk_xsc_alloc(o->x, (4 * o->count + 1) * sizeof *users);
-	if (!users)
+	if (!make_users(o))
 		return false;
+	fill_readers(o);
 	size_t at[4];
 	size_t j = 0;
 	while (j < o->count) {
-		if (!try_place(o, j, at, users)) {
+		if (!try_place(o, j, at, o->users)) {
 			j++;
 			continue;
 		}

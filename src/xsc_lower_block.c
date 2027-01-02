@@ -186,6 +186,11 @@ static bool set_a0(XscLower *l, uint32_t part, int64_t scale)
 		// An int vector's component, read in its lane, as skinning's int4 indices are.
 		origin = (XscOrigin){ xsdk_xsc_int_operand(l, xsdk_xsc_operand(ins, 0)), xsdk_xsc_operand(ins, 1) };
 		sop = XSC_SCALAR_MAX_AS;
+	} else if (ins->opcode == SPV_LOAD && xsdk_xsc_operand(ins, 0) < l->m->id_limit &&
+		l->inputs[xsdk_xsc_operand(ins, 0)] != XSC_NONE) {
+		// An int input's x, all the index reads, where it is.
+		origin = (XscOrigin){ xsc_reg(l->inputs[xsdk_xsc_operand(ins, 0)]), 0 };
+		sop = XSC_SCALAR_MAX_AS;
 	} else {
 		origin = (XscOrigin){ xsdk_xsc_int_operand(l, part), 0 };
 		sop = XSC_SCALAR_MAX_AS;

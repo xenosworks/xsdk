@@ -607,14 +607,14 @@ def main():
     # Xenos ALU mnemonics (the disassembly is the direct check on what we
     # emit; the oracle confirms it decodes as a valid program).
     for name, needles, desc in [
-        ("fs_ternary", ["sgt", "mad"],
-         "ternary ?: -> f + (t-f)*cond select"),
-        ("fs_vrelation", ["sgt", "min", "mad"],
-         "greaterThan + any(max)/all(min)/not + select"),
+        ("fs_ternary", ["sgt", "cndeq"],
+         "ternary ?: -> a cndeq on the condition"),
+        ("fs_vrelation", ["sgt", "min", "max"],
+         "greaterThan + any(max)/all(min)/not, ? 1.0 : 0.0 the bool itself"),
         ("fs_refract", ["dp3", "sqrt"],
          "refract(): Snell vector with total-internal-reflection mask"),
-        ("fs_intdiv", ["rcp", "trunc"],
-         "runtime int / and % via rcp+trunc emulation"),
+        ("fs_intdiv", ["mul", "trunc"],
+         "int / and % by a constant via its reciprocal and trunc"),
     ]:
         blob = compile_glsl(f"{name}.frag")
         h = oracle_hlsl(blob, name)

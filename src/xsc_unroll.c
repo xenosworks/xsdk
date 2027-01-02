@@ -36,6 +36,8 @@ enum {
 	// More outputs than a vertex shader exports (16 interpolators and the position) or a pixel shader.
 	MAX_SLOTS = 32,
 	MESSAGE_BYTES = 96,
+	// Arms and passes nested deeper than the lowering follows values (xsc_lower.h, XSC_DEPTH_LIMIT).
+	MAX_DEPTH = 512,
 };
 
 typedef struct {
@@ -56,18 +58,20 @@ typedef struct {
 	const XscInstr *term;
 } Block;
 
-// An output the shader stores, kept as a local is till the function ends: a variable, or a member of one, gl_PerVertex.
+// An output the shader stores, kept as a local is till the function ends: a variable, a member of one, gl_PerVertex, or
+// an element of such a member, a clip or cull distance.
 typedef struct {
 	uint32_t var;
-	// The member, or XSC_NONE for the variable itself; the member's constant and the type of a pointer to it.
+	// The member and the element, or XSC_NONE for the whole of either; their constants, and the type of the first
+	// pointer to it.
 	int64_t member;
+	int64_t element;
 	uint32_t member_id;
+	uint32_t element_id;
 	uint32_t pointer_type;
 	// The type of what it holds.
 	uint32_t type;
 	bool depth;
-	// A member of gl_PerVertex but gl_Position, which xost doesn't export: stores into it go.
-	bool ignored;
 } Slot;
 
 // An access chain into a local vector or an output: the local or slot, and the component, XSC_NONE for all of it.
@@ -218,6 +222,10 @@ typedef struct {
 	bool returning;
 	// 1.0 for a pixel a discard kills where the function ends; 0 for none.
 	uint32_t killed;
+	// Whether a vector has components not stored yet (unstored).
+	bool undefined;
+	// How many walks of arms and loops' passes the walk is in.
+	size_t depth;
 } Unroller;
 
 static bool refuse(Unroller *u, const char *message)
@@ -555,6 +563,15 @@ static bool is_output(const Unroller *u, uint32_t var)
 	return v && v->opcode == SPV_VARIABLE && xsdk_xsc_operand(v, 0) == SC_OUTPUT;
 }
 
+// The type of a struct's member, or of an array's element; 0 for another type's.
+static uint32_t member_type(const Unroller *u, uint32_t type, uint32_t member)
+{
+	const XscInstr *const t = xsdk_xsc_by_result(u->m, type);
+	if (!t || (t->opcode != SPV_TYPE_STRUCT && t->opcode != SPV_TYPE_ARRAY))
+		return 0;
+	return xsdk_xsc_operand(t, t->opcode == SPV_TYPE_STRUCT ? member : 0);
+}
+
 static bool decorated(const XscModule *m, uint32_t id, uint32_t builtin)
 {
 	const XscDecoration *const d = xsdk_xsc_decoration(m, id, SPV_DEC_BUILTIN);
@@ -568,11 +585,11 @@ static bool position_member(const Unroller *u, uint32_t var, int64_t member)
 	return d && xsdk_xsc_decoration_arg(d, XSC_NONE) == BUILTIN_POSITION;
 }
 
-// The output's slot, made the first time it's reached; member is XSC_NONE for the variable itself.
-static bool slot_of(Unroller *u, uint32_t var, int64_t member, uint32_t member_id, uint32_t pointer_type, size_t *slot)
+// The slot of the output a chain points at, made the first time it's reached: chain NULL for the variable itself.
+static bool slot_of(Unroller *u, uint32_t var, const XscInstr *chain, int64_t member, int64_t element, size_t *slot)
 {
 	for (size_t i = 0; i < u->slot_count; i++) {
-		if (u->slots[i].var == var && u->slots[i].member == member) {
+		if (u->slots[i].var == var && u->slots[i].member == member && u->slots[i].element == element) {
 			*slot = i;
 			return true;
 		}
@@ -580,18 +597,22 @@ static bool slot_of(Unroller *u, uint32_t var, int64_t member, uint32_t member_i
 	if (u->slot_count == MAX_SLOTS)
 		return refuse(u, "more outputs than a shader exports");
 	uint32_t type = pointee(u, var);
-	if (member != XSC_NONE) {
-		const XscInstr *const st = xsdk_xsc_by_result(u->m, type);
-		type = st && st->opcode == SPV_TYPE_STRUCT ? xsdk_xsc_operand(st, (uint32_t)member) : 0;
-	}
+	if (member != XSC_NONE)
+		type = member_type(u, type, (uint32_t)member);
+	if (element != XSC_NONE)
+		type = member_type(u, type, 0);
+	uint32_t element_id = 0;
+	if (element != XSC_NONE && !int_id(u, element, &element_id))
+		return false;
 	*slot = u->slot_count++;
 	u->slots[*slot] = (Slot){ .var = var,
 		.member = member,
-		.member_id = member_id,
-		.pointer_type = pointer_type,
+		.element = element,
+		.member_id = member != XSC_NONE ? xsdk_xsc_operand(chain, 1) : 0,
+		.element_id = element_id,
+		.pointer_type = member != XSC_NONE ? chain->result_type : 0,
 		.type = type,
-		.depth = member == XSC_NONE && decorated(u->m, var, BUILTIN_FRAG_DEPTH),
-		.ignored = member != XSC_NONE && !position_member(u, var, member) };
+		.depth = member == XSC_NONE && decorated(u->m, var, BUILTIN_FRAG_DEPTH) };
 	u->slot_value[*slot] = 0;
 	return true;
 }
@@ -612,14 +633,53 @@ static const Pointer *pointer(const Unroller *u, uint32_t chain)
 	return chain < u->env_limit && u->pointer_of[chain] >= 0 ? &u->pointers[u->pointer_of[chain]] : NULL;
 }
 
+// A chain at an index that wasn't a constant into an array, matrix or struct with a variable for each vector it holds
+// (xsc_resolve.c): the walk knows the index in an unrolled loop's pass.
+static bool interpret_split(Unroller *u, const XscInstr *ins, const XscSplit *split, LocalMap *lm)
+{
+	const uint32_t count = xsdk_xsc_operand_count(ins);
+	XscPart part = split->whole;
+	const bool local = split->storage == SPV_STORAGE_FUNCTION || split->storage == SPV_STORAGE_PRIVATE;
+	uint32_t i = 1;
+	int64_t index = XSC_NONE;
+	for (; i < count && xsdk_xsc_is_aggregate(u->m, part.type); i++) {
+		if (!constant_int(u, through(u, lm, xsdk_xsc_operand(ins, i)), &index))
+			return refuse(u,
+				local ? "a run-time index into a local array other than a constant one's whole element, or a local "
+						"matrix (v1)"
+					  : "a run-time index into an array, matrix or block between stages (v1)");
+		if (!xsdk_xsc_split_part(u->m, &part, index))
+			return refuse(u, "an index past an array, a struct or a matrix");
+	}
+	if (i + 1 < count || xsdk_xsc_is_aggregate(u->m, part.type))
+		return refuse(u, "a run-time index to other than a vector of an array, a struct or a matrix (v1)");
+	const bool component = i < count;
+	if (local || split->storage == SC_OUTPUT) {
+		size_t slot;
+		if (component && !constant_int(u, through(u, lm, xsdk_xsc_operand(ins, i)), &index))
+			return refuse(u, "a run-time index into an output's or a local's vector (v1)");
+		if (local)
+			return add_pointer(u, ins->result_id, (Pointer){ true, part.var, component ? index : XSC_NONE });
+		return slot_of(u, part.var, NULL, XSC_NONE, XSC_NONE, &slot) &&
+			add_pointer(u, ins->result_id, (Pointer){ false, (uint32_t)slot, component ? index : XSC_NONE });
+	}
+	uint32_t pointer = part.var;
+	const uint32_t operands[2] = { part.var, through(u, lm, xsdk_xsc_operand(ins, i)) };
+	return (!component || emit_value(u, SPV_ACCESS_CHAIN, ins->result_type, operands, 2, &pointer)) &&
+		map_set(u, lm, ins->result_id, pointer);
+}
+
 // A chain of constant indices into a local vector or array, or into an output: a member of gl_PerVertex, then a
-// component. done says it was one; any other chain is a value like the rest, as one into a local array at a run-time
-// index is, its base the array's value (xsc_lower.c, constant_array).
-static bool interpret_chain(Unroller *u, const XscInstr *ins, bool *done)
+// component, or an element of a clip or cull distance. done says it was one; any other chain is a value like the rest,
+// as one into a local array at a run-time index is, its base the array's value (xsc_lower.c, constant_array).
+static bool interpret_chain(Unroller *u, const XscInstr *ins, LocalMap *lm, bool *done)
 {
 	const uint32_t base = xsdk_xsc_operand(ins, 0);
 	const uint32_t count = xsdk_xsc_operand_count(ins);
-	*done = is_func_var(u, base) || is_output(u, base);
+	const XscSplit *const split = xsdk_xsc_split_of(u->m, base);
+	*done = split || is_func_var(u, base) || is_output(u, base);
+	if (split)
+		return interpret_split(u, ins, split, lm);
 	if (!*done)
 		return true;
 	const XscInstr *const shape = xsdk_xsc_by_result(u->m, pointee(u, base));
@@ -640,9 +700,13 @@ static bool interpret_chain(Unroller *u, const XscInstr *ins, bool *done)
 	if (is_func_var(u, base))
 		return add_pointer(u, ins->result_id, (Pointer){ true, base, first });
 	size_t slot;
-	if (!slot_of(u, base, member ? first : XSC_NONE, xsdk_xsc_operand(ins, 1), ins->result_type, &slot))
-		return false;
-	return add_pointer(u, ins->result_id, (Pointer){ false, (uint32_t)slot, member ? second : first });
+	if (!member)
+		return slot_of(u, base, NULL, XSC_NONE, XSC_NONE, &slot) &&
+			add_pointer(u, ins->result_id, (Pointer){ false, (uint32_t)slot, first });
+	const XscInstr *const held = xsdk_xsc_by_result(u->m, member_type(u, pointee(u, base), (uint32_t)first));
+	const bool elements = held && held->opcode == SPV_TYPE_ARRAY;
+	return slot_of(u, base, ins, first, elements ? second : XSC_NONE, &slot) &&
+		add_pointer(u, ins->result_id, (Pointer){ false, (uint32_t)slot, elements ? XSC_NONE : second });
 }
 
 // What a local or slot holds now.
@@ -669,29 +733,195 @@ static uint32_t element(const Unroller *u, uint32_t whole, int64_t index)
 	return parts && index >= 0 && index < xsdk_xsc_operand_count(made) ? xsdk_xsc_operand(made, (uint32_t)index) : 0;
 }
 
+// The undefined scalar of a type, which stands for a component never stored; 0 where none is made yet.
+static uint32_t undefined_of(const Unroller *u, uint32_t type)
+{
+	for (size_t i = 0; i < u->minted_count; i++) {
+		if (u->minted[i].opcode == SPV_UNDEF && u->minted[i].result_type == type)
+			return u->minted[i].result_id;
+	}
+	return 0;
+}
+
+static bool make_undefined(Unroller *u, uint32_t type, uint32_t *id)
+{
+	*id = undefined_of(u, type);
+	if (*id)
+		return true;
+	uint32_t *const words = new_words(u, 2);
+	if (!words)
+		return false;
+	*id = words[1] = fresh(u);
+	words[0] = type;
+	return add_instr(
+		u, &u->minted, &u->minted_count, &u->minted_capacity, (XscInstr){ SPV_UNDEF, type, *id, words, 2 });
+}
+
+// A vector type's size, and the type of a component; 0 for another type.
+static uint32_t lanes_of(const Unroller *u, uint32_t type, uint32_t *component)
+{
+	const XscInstr *const vector = xsdk_xsc_by_result(u->m, type);
+	const bool is_vector = vector && vector->opcode == SPV_TYPE_VECTOR;
+	*component = is_vector ? xsdk_xsc_operand(vector, 0) : 0;
+	return is_vector && xsdk_xsc_operand(vector, 1) <= 4 ? xsdk_xsc_operand(vector, 1) : 0;
+}
+
+// The construct the walk made of a vector's components stored so far, some still undefined; NULL for any other value.
+static const XscInstr *unfinished(const Unroller *u, uint32_t whole)
+{
+	const XscInstr *made = NULL;
+	for (size_t i = u->emitted_count; u->undefined && !made && i-- > 0;)
+		made = u->emitted[i].result_id == whole ? &u->emitted[i] : NULL;
+	uint32_t component;
+	if (!made || made->opcode != SPV_COMPOSITE_CONSTRUCT || !lanes_of(u, made->result_type, &component))
+		return NULL;
+	const uint32_t undefined = undefined_of(u, component);
+	for (uint32_t i = 0; undefined && i < xsdk_xsc_operand_count(made); i++) {
+		if (xsdk_xsc_operand(made, i) == undefined)
+			return made;
+	}
+	return NULL;
+}
+
+// A vector none of whose components is stored yet, each undefined, as GLSL leaves it.
+static bool unstored(Unroller *u, uint32_t type, uint32_t *whole)
+{
+	uint32_t component, lanes[4];
+	const uint32_t count = lanes_of(u, type, &component);
+	if (!count)
+		return refuse(u, "a store into part of other than a vector");
+	u->undefined = true;
+	if (!make_undefined(u, component, &lanes[0]))
+		return false;
+	for (uint32_t i = 1; i < count; i++)
+		lanes[i] = lanes[0];
+	return emit_value(u, SPV_COMPOSITE_CONSTRUCT, type, lanes, count, whole);
+}
+
+// whole, a vector or 0 for one not stored yet, with value for a component: an insert, or, into one stored in parts
+// alone, a construct of them.
+static bool set_component(Unroller *u, uint32_t type, uint32_t value, int64_t component, uint32_t *whole)
+{
+	uint32_t lanes[4];
+	if (!*whole && !unstored(u, type, whole))
+		return false;
+	const XscInstr *const made = unfinished(u, *whole);
+	const uint32_t operands[3] = { value, *whole, (uint32_t)component };
+	if (!made)
+		return emit_value(u, SPV_COMPOSITE_INSERT, type, operands, 3, whole);
+	const uint32_t count = xsdk_xsc_operand_count(made);
+	for (uint32_t i = 0; i < count; i++)
+		lanes[i] = i == component ? value : xsdk_xsc_operand(made, i);
+	return emit_value(u, SPV_COMPOSITE_CONSTRUCT, type, lanes, count, whole);
+}
+
+// Whether a load only gives a swizzled store, as glslang writes o.zyx = c, the components it keeps: a shuffle or an
+// insert of a value stored back. Of an output or a local not stored yet, those components are undefined.
+static bool loads_kept(const Unroller *u, const XscInstr *load)
+{
+	bool kept = false;
+	for (size_t i = u->m->instr_count; i-- > 0 && u->m->instrs[i].opcode != SPV_FUNCTION;) {
+		const XscInstr *const ins = &u->m->instrs[i];
+		uint32_t count;
+		const uint32_t *const ops = xsdk_xsc_operands(ins, &count);
+		for (uint32_t k = 0; k < count; k++) {
+			if (xsdk_xsc_literal_operand(ins->opcode, k) || ops[k] != load->result_id)
+				continue;
+			if (ins->opcode != SPV_VECTOR_SHUFFLE && (ins->opcode != SPV_COMPOSITE_INSERT || k != 1))
+				return false;
+			kept = true;
+		}
+	}
+	return kept;
+}
+
+// Whether a load is only stored, as a member no one set is where its struct is copied.
+static bool only_copied(const Unroller *u, const XscInstr *load)
+{
+	bool copied = false;
+	for (size_t i = u->m->instr_count; i-- > 0 && u->m->instrs[i].opcode != SPV_FUNCTION;) {
+		const XscInstr *const ins = &u->m->instrs[i];
+		uint32_t count;
+		const uint32_t *const ops = xsdk_xsc_operands(ins, &count);
+		for (uint32_t k = 0; k < count; k++) {
+			if (xsdk_xsc_literal_operand(ins->opcode, k) || ops[k] != load->result_id)
+				continue;
+			if (ins->opcode != SPV_STORE)
+				return false;
+			copied = true;
+		}
+	}
+	return copied;
+}
+
+// What a load of a local or an output not stored yet reads: 0, as not stored, where it's only copied.
+static bool load_unstored(Unroller *u, const XscInstr *ins, const char *of, uint32_t id, uint32_t *whole)
+{
+	if (only_copied(u, ins))
+		return true;
+	uint32_t component;
+	if (!lanes_of(u, ins->result_type, &component) || !loads_kept(u, ins))
+		return xsdk_xsc_fail(u->x, XSDK_XSC_REFUSED, "%s%%%u read before write", of, (unsigned)id);
+	return unstored(u, ins->result_type, whole);
+}
+
+// A shuffle or an insert of a vector stored in parts alone is a construct of its lanes; any other is a value like the
+// rest.
+static bool interpret_lanes(Unroller *u, const XscInstr *ins, LocalMap *lm)
+{
+	uint32_t count;
+	const uint32_t *const ops = xsdk_xsc_operands(ins, &count);
+	const uint32_t whole = ins->opcode == SPV_COMPOSITE_INSERT ? 1 : 0;
+	uint32_t from[2] = { through(u, lm, ops[0]), through(u, lm, ops[1]) };
+	const XscInstr *const made[2] = { unfinished(u, from[0]), unfinished(u, from[1]) };
+	if (!made[whole] && (whole || !made[1]))
+		return clone_generic(u, ins, lm);
+	if (whole)
+		return set_component(u, ins->result_type, from[0], ops[2], &from[1]) && map_set(u, lm, ins->result_id, from[1]);
+	uint32_t component, lanes[4], id;
+	const XscInstr *const one = xsdk_xsc_by_result(u->m, ops[0]);
+	const uint32_t first = one ? lanes_of(u, one->result_type, &component) : 0;
+	const uint32_t size = lanes_of(u, ins->result_type, &component);
+	if (!size || count != size + 2 || !make_undefined(u, component, &id))
+		return refuse(u, "a shuffle of a vector stored in parts alone");
+	for (uint32_t i = 0; i < size; i++) {
+		const bool second = ops[2 + i] >= first;
+		const uint32_t operands[2] = { from[second], ops[2 + i] - (second ? first : 0) };
+		lanes[i] = id;
+		if (ops[2 + i] != UINT32_MAX && made[second])
+			lanes[i] = xsdk_xsc_operand(made[second], operands[1]);
+		else if (ops[2 + i] != UINT32_MAX && !emit_value(u, SPV_COMPOSITE_EXTRACT, component, operands, 2, &lanes[i]))
+			return false;
+	}
+	return emit_value(u, SPV_COMPOSITE_CONSTRUCT, ins->result_type, lanes, size, &id) &&
+		map_set(u, lm, ins->result_id, id);
+}
+
 static bool interpret_load(Unroller *u, const XscInstr *ins, LocalMap *lm)
 {
 	const uint32_t ptr = xsdk_xsc_operand(ins, 0);
 	if (is_func_var(u, ptr)) {
-		if (!env_get(u, ptr))
-			return refuse_id(u, "local %%%u read before write", ptr);
+		if (!env_get(u, ptr) && !load_unstored(u, ins, "local ", ptr, &u->env[ptr]))
+			return false;
 		return map_set(u, lm, ins->result_id, env_get(u, ptr));
 	}
 	const Pointer *const p = pointer(u, ptr);
 	size_t slot;
 	if (!p && is_output(u, ptr)) {
-		if (!slot_of(u, ptr, XSC_NONE, 0, 0, &slot))
+		if (!slot_of(u, ptr, NULL, XSC_NONE, XSC_NONE, &slot))
 			return false;
-		if (!u->slot_value[slot])
-			return refuse_id(u, "output %%%u read before write", ptr);
+		if (!u->slot_value[slot] && !load_unstored(u, ins, "output ", ptr, &u->slot_value[slot]))
+			return false;
 		return map_set(u, lm, ins->result_id, u->slot_value[slot]);
 	}
 	if (p) {
+		if (!*held(u, p) && p->component == XSC_NONE && !load_unstored(u, ins, "", ptr, held(u, p)))
+			return false;
 		const uint32_t whole = *held(u, p);
-		if (!whole)
-			return refuse_id(u, "%%%u read before write", ptr);
 		if (p->component == XSC_NONE)
 			return map_set(u, lm, ins->result_id, whole);
+		if (!whole)
+			return refuse_id(u, "%%%u read before write", ptr);
 		if (is_array(u, p)) {
 			const uint32_t part = element(u, whole, p->component);
 			return part ? map_set(u, lm, ins->result_id, part)
@@ -731,25 +961,20 @@ static bool interpret_store(Unroller *u, const XscInstr *ins, LocalMap *lm)
 	const Pointer *const p = pointer(u, target);
 	if (!p && is_output(u, target)) {
 		size_t slot;
-		if (!slot_of(u, target, XSC_NONE, 0, 0, &slot))
+		if (!slot_of(u, target, NULL, XSC_NONE, XSC_NONE, &slot))
 			return false;
 		u->slot_value[slot] = value;
 		return true;
 	}
-	if (p && !p->local && u->slots[p->target].ignored)
-		return true;
 	if (p) {
 		uint32_t *const whole = held(u, p);
 		if (p->component == XSC_NONE) {
 			*whole = value;
 			return true;
 		}
-		if (!*whole)
-			return refuse_id(u, "part of %%%u stored before the whole of it", target);
 		if (is_array(u, p))
 			return refuse_id(u, "a store into an element of local array %%%u (v1)", p->target);
-		const uint32_t operands[3] = { value, *whole, (uint32_t)p->component };
-		return emit_value(u, SPV_COMPOSITE_INSERT, held_type(u, p), operands, 3, whole);
+		return set_component(u, held_type(u, p), value, p->component, whole);
 	}
 	uint32_t *const words = new_words(u, 2);
 	if (!words)
@@ -937,8 +1162,6 @@ static bool merge_states(Unroller *u, const State after[2])
 	}
 	for (size_t i = 0; i < u->slot_count; i++) {
 		const uint32_t values[2] = { after[0].slots[i], after[1].slots[i] };
-		if (u->slots[i].ignored)
-			continue;
 		if (u->slots[i].depth && values[0] != values[1] && (!values[0] || !values[1]))
 			return refuse(u, "gl_FragDepth written on one path of an if/else only: the depth export needs every path");
 		if (!merged(u, u->slots[i].type, values, &u->slot_value[i]))
@@ -1010,8 +1233,7 @@ static bool gate_all(Unroller *u, const Unrolled *ul, uint32_t flag, State *kept
 			return false;
 	}
 	for (size_t i = 0; i < u->slot_count; i++) {
-		if (!u->slots[i].ignored &&
-			!gate(u, flag, u->slots[i].type, u->slot_value[i], kept->slots[i],
+		if (!gate(u, flag, u->slots[i].type, u->slot_value[i], kept->slots[i],
 				into_kept ? &kept->slots[i] : &u->slot_value[i]))
 			return false;
 	}
@@ -1118,8 +1340,7 @@ static bool return_on_data(Unroller *u)
 	if (!on_path(u, 0, &active))
 		return false;
 	for (size_t i = 0; i < u->slot_count; i++) {
-		if (!u->slots[i].ignored &&
-			!gate(u, active, u->slots[i].type, u->slot_value[i], u->returned[i], &u->returned[i]))
+		if (!gate(u, active, u->slots[i].type, u->slot_value[i], u->returned[i], &u->returned[i]))
 			return false;
 	}
 	uint32_t still;
@@ -1133,8 +1354,6 @@ static bool gate_returned(Unroller *u)
 {
 	for (size_t i = 0; u->running && i < u->slot_count; i++) {
 		const uint32_t values[2] = { u->slot_value[i], u->returned[i] };
-		if (u->slots[i].ignored)
-			continue;
 		if (u->slots[i].depth && values[0] != values[1] && (!values[0] || !values[1]))
 			return refuse(u, "gl_FragDepth written on one path of an if/else only: the depth export needs every path");
 		if (!gate(u, u->running, u->slots[i].type, values[0], values[1], &u->slot_value[i]))
@@ -1437,7 +1656,9 @@ static bool interpret(Unroller *u, const Block *b, LocalMap *lm)
 		} else if (op == SPV_PHI) {
 			ok = interpret_phi(u, b, ins, lm);
 		} else if (is_chain(op)) {
-			ok = interpret_chain(u, ins, &done) && (done || clone_generic(u, ins, lm));
+			ok = interpret_chain(u, ins, lm, &done) && (done || clone_generic(u, ins, lm));
+		} else if (op == SPV_VECTOR_SHUFFLE || op == SPV_COMPOSITE_INSERT) {
+			ok = interpret_lanes(u, ins, lm);
 		} else if (op == OP_I_ADD || op == OP_I_SUB || op == OP_I_MUL || op == OP_S_DIV) {
 			ok = interpret_int(u, ins, lm);
 		} else if (op == SPV_CONVERT_S_TO_F || op == SPV_CONVERT_F_TO_S) {
@@ -1556,10 +1777,13 @@ static bool stored_in_loop(const Unroller *u, uint32_t header, uint32_t merge, b
 				continue;
 			const XscInstr *const chain = xsdk_xsc_by_result(u->m, target);
 			const uint32_t base = chain && is_chain(chain->opcode) ? xsdk_xsc_operand(chain, 0) : target;
+			const XscSplit *const split = xsdk_xsc_split_of(u->m, base);
 			if (base < u->env_limit && (is_func_var(u, base) || (base == target && is_output(u, base))))
 				stored[base] = true;
-			else if (is_output(u, base))
+			else if (split ? split->storage == SC_OUTPUT : is_output(u, base))
 				*parts = true;
+			for (uint32_t k = 0; split && is_func_var(u, split->whole.var) && k < split->count; k++)
+				stored[split->whole.var + k] = true;
 		}
 	}
 	return true;
@@ -1652,7 +1876,7 @@ static bool carry_in(Unroller *u, uint32_t iv, const bool *stored, Carry *carrie
 		size_t slot;
 		if (!stored[v] || is_func_var(u, v))
 			continue;
-		if (!slot_of(u, v, XSC_NONE, 0, 0, &slot))
+		if (!slot_of(u, v, NULL, XSC_NONE, XSC_NONE, &slot))
 			return false;
 		own[v] = !u->slot_value[slot];
 		if (own[v])
@@ -1811,7 +2035,7 @@ static bool expand_hardware_loop(Unroller *u, const Block *header, uint32_t merg
 		size_t slot;
 		if (own[v] && is_func_var(u, v))
 			u->env[v] = 0;
-		else if (own[v] && slot_of(u, v, XSC_NONE, 0, 0, &slot))
+		else if (own[v] && slot_of(u, v, NULL, XSC_NONE, XSC_NONE, &slot))
 			u->slot_value[slot] = 0;
 	}
 	if (!emit_value(u, XSC_OP_LOOP_RESULT, counter_type, NULL, 0, &loop.counter_result))
@@ -1919,11 +2143,16 @@ static bool expand_loop(Unroller *u, const Block *header, uint32_t *merge)
 
 // Walks blocks from start until stop; exit takes the last block walked, and ended whether a return ended the walk, or
 // a break or continue out of the loop it unrolls, which that loop's left names.
-static bool walk(Unroller *u, uint32_t start, uint32_t stop, bool has_stop, uint32_t *exit, bool *ended)
+static bool walk_blocks(Unroller *u, uint32_t start, uint32_t stop, bool has_stop, uint32_t *exit, bool *ended)
 {
 	uint32_t cur = start;
+	size_t walked = 0;
 	*ended = false;
 	while (!*ended && !(has_stop && cur == stop)) {
+		// A walk passes a block once, a loop's own as one, unless a branch goes back to a block that's no loop's
+		// header.
+		if (walked++ == u->block_count)
+			return xsdk_xsc_fail(u->x, XSDK_XSC_MALFORMED, "a branch back to a block without an OpLoopMerge");
 		const Block *const b = block_of(u, cur);
 		if (!b)
 			return xsdk_xsc_fail(u->x, XSDK_XSC_MALFORMED, "block %%%u: no such label", (unsigned)cur);
@@ -1955,6 +2184,17 @@ static bool walk(Unroller *u, uint32_t start, uint32_t stop, bool has_stop, uint
 		}
 	}
 	return true;
+}
+
+static bool walk(Unroller *u, uint32_t start, uint32_t stop, bool has_stop, uint32_t *exit, bool *ended)
+{
+	if (u->depth == MAX_DEPTH)
+		return refuse(
+			u, "arms and loops nested more than 512 deep, or a branch back to a block without an OpLoopMerge");
+	u->depth++;
+	const bool walked = walk_blocks(u, start, stop, has_stop, exit, ended);
+	u->depth--;
+	return walked;
 }
 
 static bool find_blocks(Unroller *u, size_t entry, size_t end)
@@ -2006,11 +2246,12 @@ static bool store_outputs(Unroller *u)
 {
 	for (size_t i = 0; i < u->slot_count; i++) {
 		const Slot *const s = &u->slots[i];
-		if (!u->slot_value[i] || s->ignored)
+		if (!u->slot_value[i])
 			continue;
 		uint32_t target = s->var;
-		const uint32_t operands[2] = { s->var, s->member_id };
-		if (s->member != XSC_NONE && !emit_value(u, SPV_ACCESS_CHAIN, s->pointer_type, operands, 2, &target))
+		const uint32_t operands[3] = { s->var, s->member_id, s->element_id };
+		const uint32_t count = 2 + (s->element != XSC_NONE);
+		if (s->member != XSC_NONE && !emit_value(u, SPV_ACCESS_CHAIN, s->pointer_type, operands, count, &target))
 			return false;
 		uint32_t *const words = new_words(u, 2);
 		if (!words)
@@ -2113,9 +2354,42 @@ static bool rewrite_function(Unroller *u)
 	return xsdk_xsc_spirv_index(u->x, m);
 }
 
-// One function, no branches, and a local stored more than once or into through an access chain.
-static bool stores_locals_again(Xsc *x, const XscModule *m, bool *again)
+// Whether a chain is to part of an output the lowering takes whole: a component of a vector or of gl_Position, or a
+// matrix's column.
+static bool to_output_part(const Unroller *u, const XscInstr *chain)
 {
+	const uint32_t var = xsdk_xsc_operand(chain, 0);
+	const XscInstr *const shape = is_output(u, var) ? xsdk_xsc_by_result(u->m, pointee(u, var)) : NULL;
+	if (!shape || shape->opcode != SPV_TYPE_STRUCT)
+		return shape && (shape->opcode == SPV_TYPE_VECTOR || shape->opcode == SPV_TYPE_MATRIX);
+	const XscInstr *const member = xsdk_xsc_by_result(u->m, xsdk_xsc_operand(chain, 1));
+	return xsdk_xsc_operand_count(chain) > 2 && member && member->opcode == SPV_CONSTANT &&
+		position_member(u, var, xsdk_xsc_operand(member, 0));
+}
+
+// Whether an output is a scalar or a vector, not gl_PerVertex, whose members are stored apart.
+static bool whole_vector(const Unroller *u, uint32_t var)
+{
+	const XscInstr *const shape = is_output(u, var) ? xsdk_xsc_by_result(u->m, pointee(u, var)) : NULL;
+	return shape && (shape->opcode == SPV_TYPE_VECTOR || shape->opcode == SPV_TYPE_FLOAT);
+}
+
+// The variable a store or a load is of, whole or through a chain; 0 for none.
+static uint32_t accessed(const Unroller *u, const XscInstr *ins, bool *chained)
+{
+	const uint32_t target = xsdk_xsc_operand(ins, 0);
+	const XscInstr *const chain = xsdk_xsc_by_result(u->m, target);
+	*chained = chain && is_chain(chain->opcode);
+	const uint32_t var = *chained ? xsdk_xsc_operand(chain, 0) : target;
+	return var < u->m->id_limit ? var : 0;
+}
+
+// One function, no branches, and what the lowering alone, which takes a variable's last whole store, would refuse or
+// lose: a local stored more than once or into through a chain, one or an output loaded before it's stored, as a
+// swizzled store of it does, or an output stored into in part, or loaded and stored more than once.
+static bool stores_again(Unroller *u, bool *again)
+{
+	const XscModule *const m = u->m;
 	*again = false;
 	size_t functions = 0;
 	for (size_t i = 0; i < m->instr_count; i++) {
@@ -2125,28 +2399,37 @@ static bool stores_locals_again(Xsc *x, const XscModule *m, bool *again)
 	}
 	if (functions != 1)
 		return true;
-	bool *const local = xsdk_xsc_alloc(x, m->id_limit);
-	bool *const stored = xsdk_xsc_alloc(x, m->id_limit);
-	if (!local || !stored)
+	size_t *const stores = xsdk_xsc_alloc(u->x, m->id_limit * sizeof *stores);
+	bool *const loaded = xsdk_xsc_alloc(u->x, m->id_limit);
+	bool *const local = xsdk_xsc_alloc(u->x, m->id_limit);
+	if (!stores || !loaded || !local)
 		return false;
 	for (size_t i = 0; i < m->instr_count; i++) {
 		if (xsdk_xsc_declares_local(m, i, 0, m->instr_count))
 			local[m->instrs[i].result_id] = true;
 	}
+	bool chained;
 	for (size_t i = 0; i < m->instr_count; i++) {
-		if (m->instrs[i].opcode != SPV_STORE)
+		const XscInstr *const ins = &m->instrs[i];
+		if (ins->opcode != SPV_LOAD && ins->opcode != SPV_STORE)
 			continue;
-		const uint32_t target = xsdk_xsc_operand(&m->instrs[i], 0);
-		const XscInstr *const chain = xsdk_xsc_by_result(m, target);
-		if (chain && chain->opcode == SPV_ACCESS_CHAIN && xsdk_xsc_operand(chain, 0) < m->id_limit &&
-			local[xsdk_xsc_operand(chain, 0)])
-			*again = true;
-		if (target < m->id_limit && local[target]) {
-			if (stored[target])
-				*again = true;
-			stored[target] = true;
+		const uint32_t var = accessed(u, ins, &chained);
+		const bool output = is_output(u, var);
+		if (!output && !local[var])
+			continue;
+		if (ins->opcode == SPV_LOAD) {
+			*again = *again || (!stores[var] && !chained);
+			loaded[var] = true;
+			continue;
 		}
+		stores[var]++;
+		if (output)
+			*again = *again || (chained && to_output_part(u, xsdk_xsc_by_result(m, xsdk_xsc_operand(ins, 0))));
+		else
+			*again = *again || chained || stores[var] > 1;
 	}
+	for (uint32_t id = 0; id < m->id_limit; id++)
+		*again = *again || (stores[id] > 1 && loaded[id] && whole_vector(u, id));
 	return true;
 }
 
@@ -2182,22 +2465,25 @@ static bool depth_in_branch(Xsc *x, const XscModule *m, bool *inside)
 	return true;
 }
 
-// The unroller runs for a loop, a vertex shader's if/else, a pixel shader's gl_FragDepth under one, and locals
-// stored again; a pixel shader's other if/else or discard is the fragment lowering's unless every_branch.
-static bool wanted(Xsc *x, const XscModule *m, bool every_branch, bool *run)
+// The unroller runs for a loop, a vertex shader's if/else, a pixel shader's gl_FragDepth under one, locals stored again
+// and outputs stored whole and then in part; a pixel shader's other if/else or discard is the fragment lowering's
+// unless every_branch.
+static bool wanted(Unroller *u, bool every_branch, bool *run)
 {
-	bool loop = false, branches = false, again = false, depth = false;
+	const XscModule *const m = u->m;
+	bool loop = false, branches = false, again = false, depth = false, split = false;
 	for (size_t i = 0; i < m->instr_count; i++) {
 		const uint32_t op = m->instrs[i].opcode;
+		split = split || (is_chain(op) && xsdk_xsc_split_of(m, xsdk_xsc_operand(&m->instrs[i], 0)));
 		loop = loop || op == SPV_LOOP_MERGE;
 		branches = branches || op == SPV_BRANCH_CONDITIONAL || op == SPV_KILL;
 	}
 	const bool vertex = m->entry_point_count && m->entry_points[0].model == MODEL_VERTEX;
-	if (!loop && !stores_locals_again(x, m, &again))
+	if (!loop && !stores_again(u, &again))
 		return false;
-	if (branches && !vertex && !depth_in_branch(x, m, &depth))
+	if (branches && !vertex && !depth_in_branch(u->x, m, &depth))
 		return false;
-	*run = loop || again || (branches && (vertex || depth || every_branch));
+	*run = loop || again || split || (branches && (vertex || depth || every_branch));
 	return true;
 }
 
@@ -2205,7 +2491,8 @@ bool xsdk_xsc_unroll(Xsc *x, XscModule *m, bool every_branch, bool *refused, boo
 {
 	*refused = false;
 	*ran = false;
-	if (!wanted(x, m, every_branch, ran))
+	Unroller u = { .x = x, .m = m };
+	if (!wanted(&u, every_branch, ran))
 		return false;
 	if (!*ran)
 		return true;
@@ -2215,7 +2502,6 @@ bool xsdk_xsc_unroll(Xsc *x, XscModule *m, bool every_branch, bool *refused, boo
 			return xsdk_xsc_fail(x, XSDK_XSC_REFUSED, "a switch (v1)");
 		}
 	}
-	Unroller u = { .x = x, .m = m };
 	const bool ok = rewrite_function(&u);
 	*refused = u.refused;
 	return ok;

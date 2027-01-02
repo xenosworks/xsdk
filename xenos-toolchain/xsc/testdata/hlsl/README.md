@@ -18,7 +18,15 @@ bool or int keeps its `b#` or `i#`: `idioms/i05` and `i10`, `binding/`'s `intege
   cbuffers, a post-process pass, and where a matrix's majorness and a sampler's register put them.
 - **`static_globals_ps`, `splat_clamp_ps`, `undefined_ps` and `float2_position_ps`**: `tests/test_hlsl_front.py`'s, one
   for each of milestone 50 step 2's changes to xost's front.
-- **`semantics_*`, `vpos_*` and `refused_*`**: `tests/test_hlsl_semantics.py`'s, D3D9's semantics, step 4.
+- **`bool_input_ps`**: `tests/test_int_input_lanes.py`'s, a bool interpolant.
+- **`int_constant_ps`**: `tests/test_int_constants.py`'s, an int vector compared with a constant.
+- **`refused_array_ps`**: `tests/test_stage_arrays.py`'s, an array at one semantic.
+- **`local_*`**: `tests/test_local_aggregates.py`'s, a shader's own structs, arrays and matrices in each stage, and
+  products of a changed matrix and a uniform one.
+- **`block_ints_ps`**: `tests/test_block_ints.py`'s, int and bool vectors among a shader's uniforms.
+- **`names_*` and `refused_element_*`**: `tests/test_stripped_names.py`'s, structs between stages and a vertex shader's
+  inputs, compiled with their names and stripped of them; a later element of an array read alone, refused.
+- **`semantics_*`, `vpos_*` and the other `refused_*`**: `tests/test_hlsl_semantics.py`'s, D3D9's semantics, step 4.
 - **`loops/`**: `tests/test_hlsl_loops.py`'s, loops in SSA form, step 3, each `<name>_ps.hlsl` beside its GLSL twin
   `<name>.frag` with the SPIR-V `glslang -V` makes of it, and three refusals, `refused_*`.
 - **`rest/`**: `tests/test_hlsl_rest.py`'s, step 5's constructs: constant arrays, matrices built of columns and

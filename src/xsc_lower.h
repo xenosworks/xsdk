@@ -252,7 +252,7 @@ bool xsdk_xsc_emit_value(XscLower *l, uint32_t ssa, int64_t dst, bool export_, b
 bool xsdk_xsc_emit_construct(XscLower *l, const XscInstr *ins, int64_t dst_reg, bool export_);
 int64_t xsdk_xsc_binop(XscLower *l, uint32_t op, uint32_t a, uint32_t b, int64_t dst, bool export_, bool clamp);
 int64_t xsdk_xsc_extinst(XscLower *l, const XscInstr *ins, int64_t dst, bool export_);
-int64_t xsdk_xsc_dotself(XscLower *l, XscOperand ov, int64_t n);
+int64_t xsdk_xsc_emit_dot(XscLower *l, XscOperand a, XscOperand b, int64_t n, int64_t dst, bool export_);
 int64_t xsdk_xsc_recip(XscLower *l, XscOperand opnd, int64_t n);
 int64_t xsdk_xsc_emit_clamped(XscLower *l, uint32_t ssa, int64_t dst, bool export_);
 

@@ -47,27 +47,28 @@ came from; that test and its test vectors stay in xost's archived repo (github.c
 | `mod()` (OpFMod) | `a − b·floor(a/b)` |
 | `vec * float` (VectorTimesScalar) | mul, scalar `.xxxx` broadcast |
 | scalar int -> float | folded literals or float-backed `trunc` + add/mul |
-| int vertex inputs, an int vector's components, HLSL's ints and bools in a block | the fetch's floats, an int in x, a component spread over a register; a block's int or bool its register's float, as D3D9 sets HLSL's constants, HLSL alone, as a Vulkan block holds an int's bits (`tests/test_hlsl_rest.py`) |
+| int and uint inputs, scalar or a vector's component, and HLSL's bool ones; HLSL's ints and bools in a block | the fetch's or interpolator's floats, a scalar, held in x alone, or a component spread over a register when it's read (`tests/test_int_input_lanes.py`), but an index into constants reads it where it is; a block's int or bool its register's float, as D3D9 sets HLSL's constants, HLSL alone, as a Vulkan block holds an int's bits (`tests/test_hlsl_rest.py`) |
 | unary `-v` (FNegate) | a copy with the negate modifier, a scalar spread |
 | `dot()` / `cross()` | `dp2add` with a zero third source (vec2), `dp3`, `dp4`, broadcast / yzx·zxy mad |
 | `mix` / `max` / `min` / `clamp(x,0,1)` (GLSL.std.450) | sub+mad / max / min / `_sat` modifier (free) |
 | `step` / `smoothstep` | `kSge` / `t·t·(3−2t)`, `t=sat((x−e0)/(e1−e0))` |
-| `normalize` / `length` / `distance` | dp3·rsq·mul / dp+sqrt / sub+dp+sqrt (scalar pipe) |
+| `normalize` / `length` / `distance` | dp·rsq·mul / dp+sqrt / sub+dp+sqrt (scalar pipe), the dp as `dot()`'s by the vector's size, a float's a `mul` (`tests/test_vec2_geometry.py`) |
 | `sqrt` `inversesqrt` `exp2` `log2` `exp` `log` | scalar-pipe `kSqrt`/`kRsq`/`kExp`/`kLog` (+const for natural), a vector's a component at a time, each result masked into its lane |
-| `pow(x,y)` | per-component `exp2(y·log2 x)` (scalar pipe) |
-| `reflect(i,n)` | `i - 2·dot(n,i)·n` (dp + mad) |
-| `sin` / `cos` / `tan` | scalar `kSin`/`kCos`, a vector's a component at a time; `tan = sin·rcp(cos)` — **range-limited ~[-π,π]** (see below) |
-| `asin` / `acos` / `atan` | polynomial approx (A-S sqrt form / π/2−asin / odd poly); ~7e-5 over [-1,1], atan range [-1,1] (see below) |
+| `pow(x,y)` | per-component `exp2(y·log2 x)` (scalar pipe), a float's in every lane (`tests/test_scalar_lanes.py`) |
+| `reflect(i,n)` | `i - 2·dot(n,i)·n` (`dot()`'s dp + mad) |
+| `sin` / `cos` / `tan` | the angle brought into [-π,π) first, then scalar `kSin`/`kCos`, a vector's a component at a time; `tan = sin·rcp(cos)` (see below; `tests/test_vector_tan.py`) |
+| `asin` / `acos` / `atan` | polynomial approx (A-S sqrt form / π/2−asin / odd poly); ~7e-5 over [-1,1], atan ~1e-5 over any float (see below); two-argument `atan` refused |
 | `.rgb` `.xy` (identity) / `.bgra` (reorder) / two-source `vec4(a.xy,b.zw)` | same regs / swizzled mov / per-component masked movs; an OpVectorShuffle reading its second vector, as spirv-opt folds a select on a constant bool vector, a masked mov a lane |
 | `v.x` (CompositeExtract), `vec4(a,b,c,d)` (CompositeConstruct) | masked exports |
 | `floor` / `ceil` / `trunc` / `round` / `fract` | `kFloor` / `-floor(-x)` / `kTrunc` / `floor(x+.5)` / `kFrc` |
+| `roundEven` | the nearest even number, `2·floor(x/2 + 0.49999997)`, plus the whole part of what's left scaled a hair under 2, so a half goes to the even whole; 6 instructions to `round`'s 2, an infinity gives NaN (`tests/test_round_even.py`) |
 | `abs()` / `sign()` | `max(x,-x)` / `sgt(x,-x)−sgt(-x,x)` |
 | `radians` / `degrees` | mul by pooled `π/180` / `180/π` |
 | `clamp(x, lo, hi)` arbitrary | `min(max(x,lo),hi)`, lo/hi pooled literals |
 | **`if/else`**, incl. **nested**, assigning the output | branch-free chained `cndgt`/`cndge`/`cndeq` selects |
 | **`if/else` assigning a Function-local** later read by the output | branch-free `cnd*` select into a temp registered as that local's merged value (pixel shaders) |
 | `if/else`, or a `?:` glslang branches for, in a **vertex** shader, nested, `&&`/`\|\|` (a Phi) | the unroller runs both arms and merges each local and output they leave apart with a select: a `cnd*` on the comparison branched on, on a condition every vertex shares too, as execs on the predicate hung the GPU (see Control flow; `tests/test_vertex_branches.py`) |
-| **`discard` / `OpKill` inside `if(cond)`**, HLSL's `clip` among them | `kill_gt`/`kill_ge`/`kill_eq`/`kill_ne` ALU side effect on that if, where it's the shader's only branch; beside other branches, after a return or in an unrolled loop, the unroller defers each discard to one kill where the shader ends (see Control flow; `tests/test_hlsl_discard.py`); confirmed on the console, a `discard` on `!gl_FrontFacing` (vulkan4xenon milestone 22) |
+| **`discard` / `OpKill` inside `if(cond)`**, HLSL's `clip` among them, and Vulkan 1.3's OpDemoteToHelperInvocation and OpTerminateInvocation (`tests/test_dropped_effects.py`) | `kill_gt`/`kill_ge`/`kill_eq`/`kill_ne` ALU side effect on that if, where it's the shader's only branch; beside other branches, after a return or in an unrolled loop, the unroller defers each discard to one kill where the shader ends (see Control flow; `tests/test_hlsl_discard.py`); confirmed on the console, a `discard` on `!gl_FrontFacing` (vulkan4xenon milestone 22) |
 | **`for`/`while`** with a compile-time trip count, incl. **nested** | unrolled to branch-free SSA; induction variable constant-folded (see below) |
 | uniform-bound loop `sum += const` | real `LOOP_START/END` (G28 pending) |
 | `for (int i = s; i < b.n; i += k)`, `n` an int in a push constant or uniform block, `s` and `k` constants, in a vertex or pixel shader | a hardware loop of ceil((n - s) / k) passes, which the runtime works out from the block, as Shader Model 3's `loop` counts them: what the loop carries in registers, `i` a float counter, an if/else in the pass, a break ending it; a `break` or `continue` on data anywhere in the pass gated as in an unrolled loop, LOOP_END breaking once no pixel of the group is left (see "Loops a block counts"; `tests/test_hardware_loops.py`, `tests/test_hardware_loop_breaks.py`) |
@@ -75,33 +76,36 @@ came from; that test and its test vectors stay in xost's archived repo (github.c
 | hardware loops nested 4 deep, and in an if/else on data or an unrolled loop's pass | each level its own loop constant, registers and gating (see "Loops a block counts"; `tests/test_nested_loops.py`) |
 | a sample or derivative of what a hardware loop's pass works out | lowered in the pass, after what it reads (see "Loops a block counts"; `tests/test_loop_samples.py`) |
 | `vec4 t = ...;` (function-local) | store-forwarding |
+| local arrays, structs and matrices, nested, `vec4 t[2]`, `S s = S(a, b)`, `m[3] = v` | a variable for each vector or scalar they hold, a matrix's a column (see Interface conventions; `tests/test_local_aggregates.py`): stored whole, by element, member or component, in arms and in loops, passed to and returned from helpers, copied whole from a uniform block, which loads the vectors that are read, or to and from another stage's; a matrix used only whole stays whole. An index known only when the shader runs, but into a constant array's whole elements, and a local of more than 512 vectors refused |
 | a call to a helper function, which glslang leaves GLSL's as | inlined first, each parameter the caller's argument and the helper's locals the entry point's, the other functions dropped; a helper with control flow, an early `return` or an `if` among it, is refused (`xsdk:src/xsc_inline.c`; `tests/test_functions.py`) |
 | uniforms (block + bare), samplers | constant regs / fetch consts |
 | Vulkan uniform / push constant block members at any std140 offset | the member's register, swizzled from its first component |
 | block matrix (column-major, std140) `M * v` / `v * M` / `A * B` | `mul`+`mad` over columns / 4x `dp4` with columns / columns of A times each column of B |
 | block array at a run-time index, `rows[int(f) + k]`, `m[i]` | `movasf` (`int(f)`) or `movas` sets a0, then `c[a0 + base + k]` is copied into a temp; reads at one index share the `movas` (`tests/test_dynamic_index.py`) |
-| constant array, `const float w[5]`, HLSL's `static const` | at an unrolled loop's counter or another constant index, the element itself; at a run-time index, a hardware loop's counter among them, its elements in literal registers of their own, one each, a float's in every component, read at a0 as a block's array is (`tests/test_hlsl_rest.py`); a local array of other values at a run-time index, or stored by element, refused |
+| constant array, `const float w[5]`, HLSL's `static const` | at an unrolled loop's counter or another constant index, the element itself; at a run-time index, a hardware loop's counter among them, its elements in literal registers of their own, one each, a float's in every component, read at a0 as a block's array is (`tests/test_hlsl_rest.py`); a component of one there, and a local array of other values at a run-time index, refused |
 | fragment `gl_FragCoord.xy`, `gl_FrontFacing` | the pixel parameters in the register past the interpolators, `\|r.xy\| + c255`, the constant xsdk keeps at 0.5 and a tiled pass's band's top row plus 0.5 (see Interface conventions), `.zw` refused; facing from x's sign (see Facing) |
 | fragment `gl_PointCoord` | the same parameters' `\|r.zw\|`, a point sprite's coordinates (`tests/test_point_sprite.py`) |
 | fragment HLSL `VPOS` and `VFACE`, by their semantics | the same parameters: VPOS `\|r.xy\| + c255.zw`, which xsdk keeps at 0 and a tiled pass's band's top row, the pixel's whole column and row, its z and w 0; VFACE a `cndge` on x's sign, +1 on a front face and -1 on a back one (see Interface conventions and Facing; `tests/test_hlsl_semantics.py`) |
-| vertex `gl_PointSize` | `oPts.x___`, the point's width in pixels, and the record's vs_export_mode 2 (`tests/test_point_sprite.py`) |
+| vertex `gl_PointSize` | `oPts.x___`, the point's width in pixels, and the record's vs_export_mode 2 (`tests/test_point_sprite.py`); beside an `if`, a loop or a local stored twice, merged by selects as a varying is (`tests/test_vertex_builtins.py`) |
 | fragment `gl_FragDepth`, stored once outside any `if/else` | `oDepth.x___` after the colour, the record's ps_export_mode 3 (`tests/test_frag_depth.py`) |
 | fragment `gl_FragDepth` stored in both arms of an `if/else`, or before one and again in an arm | merged by a select as a vertex shader's outputs are, exported once; stored on one path alone, refused (see Control flow) |
-| a store into one component of a local or an output, `v.x = …` | an insert into the vector it held (`tests/test_local_stores.py`) |
+| a store into part of a local, a colour, an interpolator or gl_Position, `o.a = 1.0`, `v.yz = …` | the unroller takes the shader and inserts into the vector held (`tests/test_local_stores.py`, `tests/test_part_store.py`), or, of one stored in parts alone, builds it of them; a component never stored, undefined in GLSL, takes what costs nothing (`tests/test_partial_outputs.py`) |
 | vertex `gl_InstanceIndex`, firstInstance included | t.y, the instance an instanced shader's prologue works out from the instance group, held in every component of a register (see Interface conventions); `float()` of it, integer arithmetic on it and a block array's index at it lower as integers do (`tests/test_instancing.py`) |
 | vertex `gl_VertexIndex`, firstVertex or vertexOffset included | r0.x, the GPU's vertex index (xenia:src/xenia/gpu/spirv_shader_translator.cc:1500-1517), or an instanced shader's t.x, plus the vertex base, held in every component of a register (see Interface conventions); the fetches leave r0 as the GPU filled it (`tests/test_vertex_index.py`) |
 | int shifts by a constant 0 to 31, `<<` and `>>`, and `&` with a constant run of bits | exact float arithmetic for ints below 2^24, scaling by powers of two: `a << n` is `a * 2^n`, `a >> n` `floor(a * 2^-n)`, `a & ~(2^k - 1)` `2^k * floor(a * 2^-k)`, and `a` & the bits from k up to j `2^j * fract(a * 2^-j) - 2^k * fract(a * 2^-k)`, two's complement's bits for negative `a` too (`tests/test_vertex_index.py`) |
 | a vertex shader's interpolator read back, stored once, whole | the value stored (`tests/test_vertex_index.py`) |
 | fragment outputs at locations 0 to 3, each stored once outside any `if/else` when there are several, or in one through the unroller (Control flow) | `oC0` to `oC3`, the four colour targets, a float in every component; the record's outputs mask names them (`tests/test_color_outputs.py`) |
-| vertex `gl_ClipDistance[n] = dot(gl_Position, plane)`, n 0 to 5, the plane a whole vec4 of a uniform or push constant block | no instruction: user clip plane n, the manifest's `("clip", n, register)`; any other form, and `gl_CullDistance`, refused (`tests/test_clip_distance.py`) |
+| vertex `gl_ClipDistance[n] = dot(gl_Position, plane)`, n 0 to 5, the plane a whole vec4 of a uniform or push constant block | no instruction: user clip plane n, the manifest's `("clip", n, register)`; any other form, and `gl_CullDistance`, refused (`tests/test_clip_distance.py`); beside an `if` or a loop, kept where every path has its own position's distance to one plane (`tests/test_vertex_builtins.py`) |
+| arrays, matrices, blocks and structs between stages, `in vec4 k[2]`, `out B { … } b`, and arrays and matrices of vertex inputs | a variable for each vector they hold, each at its location (see Interface conventions; `tests/test_stage_arrays.py`); at an index known only when the shader runs, refused |
+| int and uint constants in a vector, `ivec3(3)` | their numbers as floats, as ints are held (`tests/test_int_constants.py`) |
 | float / vec literals in FS/VS | constant pool; 0/1 folds (see below) |
-| ternary `cond ? a : b` (OpSelect) | `f + (t−f)·cond` (sub + mad) |
+| ternary `cond ? a : b` (OpSelect), `mix` with a bool or bvec | `cndeq` on the condition's 1.0 or 0.0, exact whatever the other arm holds; `cond ? 1.0 : 0.0` the condition itself (`tests/test_select_exact.py`) |
 | float comparisons' unordered forms, OpFUnordEqual to OpFUnordGreaterThanEqual, as glslang makes GLSL's `!=` | lowered as the ordered forms, which differ for NaN alone (`tests/test_unordered_compare.py`) |
 | vector relational `lessThan`/`greaterThan`/`equal`/`notEqual`/… → bvec | per-component `sgt`/`sge`/`seq`/`sne` (1.0/0.0) |
 | `any` / `all` / `not` (bvec) | horizontal `max` / horizontal `min` / `1−v` |
 | `&&` / `\|\|` | `min` / `max` of 0/1 bools |
-| `refract(I,N,eta)` | Snell vector + total-internal-reflection (`k<0`) mask |
-| runtime int `/` `%` (SDiv/SMod/U*) | `trunc(a·rcp(b)+ε)`; remainder `a−b·q` — **approximate, non-negative domain** |
+| `refract(I,N,eta)` | Snell vector, `cndge` on `k` giving 0 past the critical angle |
+| int `/` `%` (SDiv/SMod/U*) | `trunc(a·(1+2^-21)·rcp(b))`, or `trunc(a·r)` for a constant `b`, `r` its reciprocal rounded away from 0; remainder `a−b·q`, of the dividend's sign; exact for `a` under 1.4 million either side of 0 (see Not yet; `tests/test_int_division.py`) |
 | `mat3` / `mat2` × vec | per-row `dp3` / `dp2add` (matrix uploaded as rows, same as mat4) |
 | a matrix built of columns, `mat3(t, b, n)`, `mat3(m4)`, HLSL's `(float3x3)M` | its columns' registers, read as columns; a leading block of one matrix's columns, as a cast takes, that matrix's first registers as they are, columns or rows; a matrix's rows dotted as wide as the vector, so HLSL's float4x3 by rows takes `dp4`s |
 | `textureLod`, `texture(…,bias)`, `textureGrad` (2D), and their projective forms | a LOD the fetch's own LOD-bias field holds (1/16 steps, -4 to 3.9375), any other through `setTexLOD`; an explicit LOD turns the computed one off; gradients through `setGradientH` and `setGradientV` (see LOD and gradients) |
@@ -134,6 +138,12 @@ came from; that test and its test vectors stay in xost's archived repo (github.c
   At 2, the console left targets 1 to 3 as they were; Xenia never reads the
   mode (registers.h:145; xsdk:docs/HARDWARE.md, "Float, 10-bit and 64-bit
   targets and four at once").
+- An array, a matrix or a struct between stages, or of vertex inputs, takes a
+  location an element, a column or a member, in turn, and a block's member its
+  own where it has one (Vulkan 1.0, "Location Assignment";
+  `xsdk:src/xsc_resolve.c`, xsdk_xsc_split_varyings). An interpolator past
+  location 15, a vertex input past 17, whose TEXCOORD index passes 15, and
+  `layout(component = …)` past 0 are refused; xost read another's before.
 - HLSL through glslang with `-fhlsl_functionality1` keeps each varying's semantic,
   an OpDecorateString of UserSemantic (SPV_GOOGLE_hlsl_functionality1), and xost
   takes D3D9's meaning from it where glslang left a location
@@ -240,8 +250,25 @@ came from; that test and its test vectors stay in xost's archived repo (github.c
   `xsc/native.py`. gl_VertexIndex is r0.x, the GPU's vertex index as a float
   (xenia:src/xenia/gpu/spirv_shader_translator.cc:1500-1517), or an instanced
   shader's t.x, plus the base's x; the fetches leave r0 as the GPU filled it.
-  A vertex shader's other built-in inputs aren't streams, and loading one is
-  refused.
+- A built-in xost doesn't lower is refused by name where a shader loads or
+  stores it, `gl_SampleID: a built-in xost doesn't read in a pixel shader`
+  (`xsdk:src/xsc_resolve.c`, xsdk_xsc_check_builtins;
+  `tests/test_unknown_builtins.py`): it lowers a vertex shader's
+  gl_VertexIndex, gl_InstanceIndex, gl_Position, gl_PointSize and
+  gl_ClipDistance and a pixel shader's gl_FragCoord, gl_PointCoord,
+  gl_FrontFacing and gl_FragDepth. A vertex shader exports 16 interpolators, a
+  position and a point's size with its edge and kill flags, and a pixel shader
+  four colours and a depth (xenia:src/xenia/gpu/ucode.h:1813-1842), so
+  gl_Layer, gl_ViewportIndex, gl_SampleMask and a stencil value have nowhere to
+  go. Before, a store to one was dropped and a load read an interpolator. A
+  gl_PerVertex may declare members no one touches.
+- An int, a uint or a bool in a GLSL block or a bare uniform is refused where
+  its value is read, `use a float or a vec` (`xsdk:src/xsc_lower.c`,
+  load_access; `tests/test_block_ints.py`): its register holds the bits, which
+  the shader core reads as a float's, 3 as 4.2e-45, and has no instruction to
+  turn into a number. A float holds each whole number to 16,777,216. An int a
+  loop counts to, `i < b.n`, goes to a loop constant and works (Loops a block
+  counts); HLSL's are set as floats (HLSL).
 - gl_FragCoord → the pixel parameters, which the container turns on: its
   record's SQ_PROGRAM_CNTL has PARAM_GEN, and its SQ_CONTEXT_MISC has
   PARAM_GEN_POS, the register past the interpolators, where the GPU writes the
@@ -282,7 +309,8 @@ came from; that test and its test vectors stay in xost's archived repo (github.c
   n from that register (xsdk's `xsdk_gpu_set_clip_planes`). Xenos has six
   planes and no cull distances. gl_PerVertex's members other than gl_Position
   are stored through it too; before, the last such store was taken for the
-  position.
+  position. So was a store into one component of gl_Position, which now goes
+  through the unroller.
 - gl_FragDepth → export 61's x (xenia:src/xenia/gpu/ucode.h:1842,
   dxbc_shader_translator.cc:1591-1594), with SQ_PROGRAM_CNTL's ps_export_mode
   3 in the record, where libxenon's 2 is colour alone: with 2 the console drew
@@ -325,6 +353,9 @@ came from; that test and its test vectors stay in xost's archived repo (github.c
   - refused: a `b#` on other than a bool, an `i#` on other than an int, two
     members in one register, and a bool or int read as a boolean or loop
     constant past its stage's 128 or 16.
+  - an int or bool vector is read, and listed in the constant table, as a
+    scalar is: from its own register where another member shares its first
+    (`tests/test_block_ints.py`).
 - The constant table (XenosRecomp:XenosRecomp/constant_table.h) is GLSL's as
   before: samplers `tex`*slot*, uniforms as vectors. HLSL's names each sampler
   and member as declared, its register set, index and count, and its type:
@@ -344,7 +375,9 @@ came from; that test and its test vectors stay in xost's archived repo (github.c
   hasn't been checked on the console (vulkan4xenon:docs/ROADMAP.md, milestone
   23). It compares the filtered depth, so a linear filter blends depths, not
   results.
-- An ALU instruction reads one constant register; a second goes through a temp.
+- An ALU instruction reads at most two different constant registers. The lowering gives it one, a second going through
+  a temp, and the optimiser puts the second back where it fits, all three operands constants only where the second and
+  third are the same one (`xsdk:src/xsc_optimize.c`, `constants_fit`).
 
 ## HLSL
 
@@ -416,9 +449,15 @@ Refused, each by name, with xost's message where it's short:
   semantic`); a varying without a semantic beside one with; more than 16 interpolators.
 - **A static or local with an initializer,** which xost would drop (`a Function or Private variable with an
   initializer`); glslang writes a static's value as a store, so none has reached xost.
-- **Arrays and matrices:** a local array other than a constant one at a run-time index, or one stored by element; a
-  matrix output held by rows, as a cast of a block's matrix, where an interpolator takes a column; a vertex shader's
-  matrix input; a column of a matrix value other than a cast's.
+- **Arrays and matrices:** a local array other than a constant one at a run-time index; a row of a block's matrix by
+  itself, `m[1]` (`a column of a row-major block matrix`); a matrix output held by rows, as a cast of a block's matrix,
+  where an interpolator takes a column; an array at one semantic, `float4 t[2] : TEXCOORD0`, whose elements glslang
+  gives no semantics of their own, and a vertex shader's matrix input (`an array or matrix with an HLSL semantic`).
+- **Stripped names:** glslang makes an array in a struct a variable an element, drops those a shader doesn't read, and
+  says which are left in their names alone, `i.t[1]`. Without names xost tells by the locations, which glslang numbers
+  in turn, the dropped ones too: a variable is no later element where another semantic holds each location below its
+  own. Otherwise it's refused (`has a semantic and no name`), as a shader stripped of its names with an input nobody
+  reads below another is (`tests/test_stripped_names.py`).
 - **Integers:** an int or bool loaded other than from a local, an input or `$Global` (`integer Load must be a foldable
   local`); int operations past add, subtract, multiply, divide, remainder, shifts by constants and an and with a
   constant run of bits: the other bitwise ones, logical right shifts and shifts by data, which Xenos lacks
@@ -454,21 +493,27 @@ proves an equivalent form.
 Xenos `rsq`/`sqrt`/`exp2`/`log2`/`sin`/`cos` are **scalar-pipe** ops: the ALU
 instruction's vector half is a nop (`vector_write_mask=0`) and the scalar
 half reads one component of src3 and broadcasts its result. `normalize`,
-`length`, `pow`, etc. compose these with `dp3`/`dp4` and `mul`. No common-
+`length`, `pow`, etc. compose these with `dot()`'s instruction and `mul`; a
+vec2's `dp2add` reads all three operands, so no scalar op shares its
+instruction as one does a `dp3`'s or `dp4`'s. No common-
 subexpression elimination yet, so `normalize(v)` + `length(v)` recomputes
 `dot(v,v)` twice — correct, slightly redundant.
 
 ## Approximate builtins (documented accuracy / range)
 - **`sin`/`cos`/`tan`** — the bare hardware `kSin`/`kCos` are accurate only
-  near `[-π,π]`; arbitrary arguments need a `frac`-based range-reduction
-  prologue (math in `docs/builtin-lowering.md`). `tan = sin·rcp(cos)`.
+  near `[-π,π]`, so the angle is brought there first, `x − 2π·floor(x/2π + ½)`
+  in a `mad`, a `frc` and a `mad` (`xsdk:src/xsc_lower_glsl.c`,
+  `reduced_angle`; math in `docs/builtin-lowering.md`). Done in floats, it
+  loses precision as x grows. `tan = sin·rcp(cos)`, a vector's lanes each
+  their own; every lane took x's before (`tests/test_vector_tan.py`).
 - **`asin`/`acos`** — Abramowitz-Stegun sqrt form, max error ~7e-5 over
   `[-1,1]`. `acos = π/2 − asin`. A vector's lanes each take their own value
   and square root, the scalar unit's sqrt one lane at a time; until milestone
   61 every lane took the first lane's (`tests/test_inverse_trig.py`), and
   `atan` likewise.
-- **`atan`** — odd polynomial, accurate on `[-1,1]` (no range reduction for
-  `|x|>1` yet; `atan2`/wide-range is a refinement).
+- **`atan`** — odd polynomial, accurate on `[-1,1]`; past 1, `π/2` with x's
+  sign less the polynomial at `1/x`, max error 1.2e-5 either way
+  (`tests/test_atan_range.py`). `atan2` isn't lowered.
 
 ## Register budget
 
@@ -542,7 +587,9 @@ loop-carried values held in Function-storage `OpVariable`s mutated by
 `OpStore`, and an integer induction variable. xsc's unroller
 (`xsdk:src/xsc_unroll.c`) runs as a pre-pass **whenever a module contains a
 loop** and rewrites the whole function body into flat SSA by symbolically
-executing the structured CFG. Each loop goes one of three ways:
+executing the structured CFG. It runs as well for a local stored twice and for
+an output stored in part, `o = u; o.a = 1.0;`, whose second store was dropped
+before (`tests/test_part_store.py`). Each loop goes one of three ways:
 
 - **A count the unroller works out,** from the induction variable's constant
   init, comparison and step, unrolls: the body is replicated that many times,
@@ -625,7 +672,9 @@ console-pending), **`sum += w[i]`**, a uniform array indexed by the loop
 counter, lowering to the aL-relative `c[base+aL]` read (the ISA primitive
 hardware-proven as G29), and `if(cond) break;`, a body `setp_*` and a
 predicated LOOP_END (the G30 primitive, hardware-proven). See
-`loop_uniform.frag`.
+`loop_uniform.frag`. Its stores are the accumulator's before the loop and in it,
+the counter's and the colour's after; any other, dropped before, is refused
+(`tests/test_part_store.py`).
 
 Because the pass is a no-op when there is no loop, loop-free shaders still lower
 byte-for-byte as before. Unrolled shaders then go through the normal pipeline,
@@ -710,9 +759,8 @@ across a quad, as derivatives of a value linear across it are
 
 Refused: a fifth nested hardware loop; a `discard` or `return` in one; a
 store into part of an output in a hardware loop, which a local does instead; a
-loop's condition on a block's int other than `i < b.n`; a matrix, array or
-struct a hardware loop carries; and loops needing more than 16 loop constants
-in a stage.
+loop's condition on a block's int other than `i < b.n`; and loops needing more
+than 16 loop constants in a stage.
 
 `tests/test_hardware_loop_breaks.py` runs each loop with a break or continue on
 data on `xdis/simulate.py` both ways: each pixel alone, its own LOOP_END
@@ -787,12 +835,20 @@ A pixel shader's other if/else keeps the fragment lowering's selects, and every
 shader without such a branch lowers byte for byte as before. Where the fragment
 lowering refuses one, as it does an if/else that changes a value in one arm
 alone, HLSL's Phi of such a value, a local stored again or read before the
-if/else ends, or one of several colours stored in an arm, the unroller takes
-the shader as it takes a vertex shader's, and the fragment lowering lowers what
-it leaves; refused both ways, the shader gets both reasons. A shader the
-fragment lowering took lowers as it did (`xsdk:src/xsc_compile.c`,
-`lower_pixel`; `tests/test_hlsl_if.py`, `tests/test_local_stores.py`,
-`tests/test_color_outputs.py`). Its kill-if kills on that if alone, so it takes
+if/else ends, one of several colours stored in an arm, or a store its plan
+doesn't see, the unroller takes the shader as it takes a vertex shader's, and
+the fragment lowering lowers what it leaves; refused both ways, the shader gets
+both reasons (`xsdk:src/xsc_compile.c`, `lower_pixel`; `tests/test_hlsl_if.py`,
+`tests/test_local_stores.py`, `tests/test_color_outputs.py`). The plan is the
+shader's first if/else, which assigns the colour or one local. The stores it
+doesn't see are of what that if/else assigns, on a path after the arm; of the
+colour, more than once, where the if/else assigns a local, as a second if/else
+or a return on that local makes; and into part of a colour. It took the last
+store in the module for the colour's value before, so `float a = x > 0.0 ? z :
+y; if (a < 0.5) o = c; else o = d;` was always `d`
+(`tests/test_second_branch.py`). A local the if/else assigns is its select's
+value wherever it's read, where a constant in the else arm once folded into what
+read it (`tests/test_merged_local.py`). Its kill-if kills on that if alone, so it takes
 a discard only where that if/else is the shader's only branch and the discard
 ends the first block of an arm, which stores nothing; it refuses any other, a
 discard beside another if/else, outside the arms or after a store, and the
@@ -815,7 +871,8 @@ y passed and whose x didn't.
   alone is refused for that; an interpolator or colour stored on one path takes
   that value on the other, which GLSL leaves undefined.
 - **Refused:** a `return` in an arm of an if/else inside a loop, a `discard`
-  in a hardware loop, and a matrix, array or struct an if/else chooses.
+  in a hardware loop, and a matrix, array or struct an if/else chooses, but an
+  array of up to 4 floats in a pixel shader's one if/else.
 - **The optimiser** leaves a program with predicated instructions alone, as it
   did before (`can_optimize`).
 
@@ -865,7 +922,19 @@ early returns under an if, in the else, nested, after a sample, two of them, in
 a vertex shader, in an unrolled and a hardware loop and in a switch's case, and
 switches in both stages, each against what HLSL defines, beside GLSL twins.
 
+## Damaged SPIR-V
+
+SPIR-V that breaks its own rules is refused with an error (`tests/test_damaged_spirv.py`): an id bound past 4,194,303, a
+type nested past 255 deep, an id past the bound, made twice or read before it's made (SPIR-V 1.0, sections 2.16 and
+2.17; `xsdk:src/xsc_spirv.c`, check_ids), and a branch back to a block without an OpLoopMerge, or arms and loops past
+512 deep (`xsdk:src/xsc_unroll.c`, walk). One compile may take 256 MB (`xsdk:src/xsc_memory.c`); the shaders in
+`xsc/testdata` take 1.8 MB at most.
+
 ## Not yet / out of scope
+- **A store to a storage buffer or an image, and an atomic operation,** are refused, as is any other instruction with an
+  effect past an output's or a local's value that xost doesn't know; they vanished before (`xsdk:src/xsc_resolve.c`,
+  xsdk_xsc_check_effects; `tests/test_dropped_effects.py`). A geometry, tessellation or compute shader is refused too.
+- **A Vulkan 1.3 `discard`** with an `if` after it in the same block, or in a block a Phi takes a value from.
 - **Bitwise (`| ^ ~`), `&` with other than one run of bits, logical right
   shifts and dynamic shifts** — the Xenos ALU has no bit operations; these
   raise a clear compile error rather than miscompiling. Shifts by constants and
@@ -873,8 +942,13 @@ switches in both stages, each against what HLSL defines, beside GLSL twins.
 - **`matrixCompMult`, mat4 `inverse`** — `transpose`/`determinant`/`inverse`
   cover mat2/mat3 (numerically gated by `tests/test_matrix.py`); per-element
   multiply and 4×4 inverse (register-heavy) are not lowered.
-- **Runtime integer division** is float-emulated and **approximate** (a small
-  bias corrects exact multiples; non-negative domain).
+- **Integer division** is float-emulated. The dividend is grown by 2^-21 of
+  itself, more than `rcp` and the products lose, so it's exact for dividends to
+  1.4 million either side of 0 and any divisor below 2^24, if the GPU's `rcp` is
+  within a unit in the last place, which the console hasn't been asked; by a
+  constant, to 6 million whatever `rcp` does. The first limit was worked out on
+  the PC over every divisor to 20,000 and 20,000 more up to 2^24, with `rcp` the
+  nearest float, truncated, or a unit either way.
 - **Float `/` and `mod()`** go through `rcp`, which lands a hair low for some
   divisors: on the console `mod(x, 3.0)` at 3 and `mod(x, 5.0)` at 5, 10 and 15
   gave the divisor, not 0, which GLSL's precision for a division allows

@@ -9,6 +9,9 @@
 enum {
 	CHUNK_BYTES = 64 * 1024,
 	ALIGN_BYTES = 16,
+	// What one compile may take. xost's test shaders take 2 MB at most, and SPIR-V that names huge ids, arrays or loops
+	// would take all there is.
+	MAX_BYTES = 256 * 1024 * 1024,
 	// Python's repr gives no float more digits than these (float.__repr__, 'r').
 	REPR_DIGITS = 17,
 };
@@ -30,11 +33,17 @@ void *xsdk_xsc_alloc(Xsc *x, size_t bytes)
 	XscChunk *chunk = x->chunks;
 	if (!chunk || chunk->size - chunk->used < bytes) {
 		const size_t size = bytes > CHUNK_BYTES ? bytes : CHUNK_BYTES;
+		if (size > MAX_BYTES - x->taken) {
+			xsdk_xsc_fail(
+				x, XSDK_XSC_OUT_OF_MEMORY, "a shader that takes more than %d MB to compile", MAX_BYTES / (1024 * 1024));
+			return NULL;
+		}
 		chunk = malloc(header_bytes() + size);
 		if (!chunk) {
 			xsdk_xsc_fail(x, XSDK_XSC_OUT_OF_MEMORY, "out of memory for %zu bytes", bytes);
 			return NULL;
 		}
+		x->taken += size;
 		chunk->used = 0;
 		chunk->size = size;
 		// A large block goes behind the current chunk, which keeps its free space.
@@ -98,6 +107,7 @@ void xsdk_xsc_release(Xsc *x)
 		chunk = next;
 	}
 	x->chunks = NULL;
+	x->taken = 0;
 }
 
 // The fewest significant digits that read back as value, and where the decimal point goes after the first.

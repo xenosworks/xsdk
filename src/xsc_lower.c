@@ -10,7 +10,6 @@
 
 enum {
 	TEXT_BYTES = 128,
-	MASK_BIT_LIMIT = 62,
 	OP_U_DIV = 134,
 	OP_U_MOD = 137,
 	OP_S_MOD = 139,
@@ -178,10 +177,17 @@ int64_t xsdk_xsc_vec_size(XscLower *l, uint32_t ssa)
 	return t && t->kind == XSC_TYPE_VECTOR ? t->count : 1;
 }
 
+// A scalar constant's value: a float's, or an int's number, as the registers hold ints as floats.
 double xsdk_xsc_scalar_const(XscLower *l, uint32_t ssa)
 {
 	const XscInstr *const ins = xsdk_xsc_lower_result(l, ssa);
-	return ins ? xsdk_xsc_float_bits(xsdk_xsc_operand(ins, 0)) : 0;
+	if (!ins)
+		return 0;
+	const uint32_t literal = xsdk_xsc_operand(ins, 0);
+	const XscInstr *const type = xsdk_xsc_by_result(l->m, ins->result_type);
+	if (!type || type->opcode != SPV_TYPE_INT)
+		return xsdk_xsc_float_bits(literal);
+	return xsdk_xsc_operand(type, 1) ? (double)(int32_t)literal : (double)literal;
 }
 
 static bool is_zero(double v)
@@ -658,11 +664,26 @@ XscOperand xsdk_xsc_to_reg(XscLower *l, XscOperand opnd)
 	return xsc_reg(r);
 }
 
-int64_t xsdk_xsc_dotself(XscLower *l, XscOperand ov, int64_t n)
+// The dot product of n components, 1 a scalar in every lane, in all four lanes of dst, or of a fresh register for none.
+// What a and b hold past n stays out of it.
+int64_t xsdk_xsc_emit_dot(XscLower *l, XscOperand a, XscOperand b, int64_t n, int64_t dst, bool export_)
 {
-	const int64_t d = xsdk_xsc_fresh(l);
-	const XscSrc ops[2] = { xsc_src(ov, false, 0), xsc_src(ov, false, 0) };
-	return xsdk_xsc_emit(l, n == 3 ? XSC_VECTOR_DP3 : XSC_VECTOR_DP4, ops, 2, d, false, 0xF, false) ? d : XSC_NONE;
+	const int64_t opcode = n == 1 ? XSC_VECTOR_MUL
+		: n == 2                  ? XSC_VECTOR_DP2_ADD
+		: n == 3                  ? XSC_VECTOR_DP3
+								  : XSC_VECTOR_DP4;
+	XscSrc ops[3] = { xsc_src(a, false, 0), xsc_src(b, false, 0) };
+	size_t count = 2;
+	if (n == 2) {
+		static const double zero[4] = { 0, 0, 0, 0 };
+		const int64_t z = xsdk_xsc_literal_reg(l, zero);
+		if (z == XSC_NONE)
+			return XSC_NONE;
+		ops[count++] = xsc_src(xsc_const(z), false, 0);
+	}
+	if (dst == XSC_NONE)
+		dst = xsdk_xsc_fresh(l);
+	return xsdk_xsc_emit(l, opcode, ops, count, dst, export_, 0xF, false) ? dst : XSC_NONE;
 }
 
 int64_t xsdk_xsc_recip(XscLower *l, XscOperand opnd, int64_t n)
@@ -728,7 +749,33 @@ static XscOperand int_arith(XscLower *l, const XscInstr *ins)
 	return xsc_reg(r);
 }
 
-// Float emulation: q = trunc(a * rcp(b) + eps), the small bias restoring exact multiples rcp misses.
+// 1/b away from zero, as short of it b * n / b truncates to n - 1.
+static double divisor_reciprocal(int64_t b)
+{
+	const float r = (float)(1.0 / (double)b);
+	return fabs((double)r * (double)b) < 1.0 ? nextafterf(r, copysignf(INFINITY, r)) : r;
+}
+
+// a / b before it's truncated. rcp lands a hair under some reciprocals (docs/HARDWARE.md, "rcp lands a hair under a
+// third and a fifth"), so a is grown by more than that loses and by less than reaches the next whole while |a| is
+// under 1.4 million (xenos-toolchain/docs/xsc.md, "Integer division").
+static int64_t int_quotient(XscLower *l, uint32_t divisor, XscOperand a, XscOperand b)
+{
+	int64_t cb;
+	const bool known = xsdk_xsc_int_const(l, divisor, &cb) && cb != 0;
+	if (xsc_failed(l))
+		return XSC_NONE;
+	const int64_t k = xsdk_xsc_literal_splat(l, known ? divisor_reciprocal(cb) : 1.0 + 0x1p-21);
+	const int64_t scaled = k == XSC_NONE ? XSC_NONE : xsdk_xsc_fresh(l);
+	if (scaled == XSC_NONE || !xsc_emit2(l, XSC_VECTOR_MUL, xsc_plain(a), xsc_plain(xsc_const(k)), scaled, false, 0xF))
+		return XSC_NONE;
+	if (known)
+		return scaled;
+	const int64_t rb = xsdk_xsc_recip(l, b, 1);
+	const int64_t q = rb == XSC_NONE ? XSC_NONE : xsdk_xsc_fresh(l);
+	return q != XSC_NONE && xsc_emit2(l, XSC_VECTOR_MUL, xsc_temp(scaled), xsc_temp(rb), q, false, 0xF) ? q : XSC_NONE;
+}
+
 static XscOperand int_divide(XscLower *l, const XscInstr *ins)
 {
 	const uint32_t op = ins->opcode;
@@ -738,15 +785,8 @@ static XscOperand int_divide(XscLower *l, const XscInstr *ins)
 	const XscOperand ob = xsdk_xsc_int_operand(l, xsdk_xsc_operand(ins, 1));
 	if (xsc_failed(l))
 		return ob;
-	const int64_t rb = xsdk_xsc_emit_scalar(l, XSC_SCALAR_RCP, xsdk_xsc_fresh(l), ob, 3, 0xF);
-	if (rb == XSC_NONE)
-		return (XscOperand){ 0 };
-	const int64_t q = xsdk_xsc_fresh(l);
-	const int64_t eps = xsdk_xsc_literal_splat(l, 1.0 / 1024);
-	if (eps == XSC_NONE)
-		return (XscOperand){ 0 };
-	const XscSrc mad[3] = { xsc_src(oa, false, 0), xsc_src(xsc_reg(rb), false, 0), xsc_src(xsc_const(eps), false, 0) };
-	if (!xsdk_xsc_emit(l, XSC_VECTOR_MAD, mad, 3, q, false, 0xF, false))
+	const int64_t q = int_quotient(l, xsdk_xsc_operand(ins, 1), oa, ob);
+	if (q == XSC_NONE)
 		return (XscOperand){ 0 };
 	const int64_t t = xsdk_xsc_fresh(l);
 	const XscSrc trunc_ops[2] = { xsc_src(xsc_reg(q), false, 0), xsc_src(xsc_reg(q), false, 0) };
@@ -838,9 +878,34 @@ static XscOperand int_bits(XscLower *l, const XscInstr *ins)
 	return r == XSC_NONE ? (XscOperand){ 0 } : xsc_reg(r);
 }
 
+// xsdk_xsc_block_access for a load, an int's or a bool's from where D3D9 sets it as a float in HLSL's blocks
+// (docs/scope/50-hlsl.md). GLSL's uniforms hold its bits, which the shader core has no instruction to turn into a
+// number: refused.
+static bool load_access(XscLower *l, uint32_t ssa, uint32_t pointer, XscBlockAccess *access, bool *found)
+{
+	const XscInstr *const chain = xsdk_xsc_by_result(l->m, pointer);
+	const bool part = chain && (chain->opcode == SPV_ACCESS_CHAIN || chain->opcode == SPV_IN_BOUNDS_ACCESS_CHAIN);
+	const uint32_t base = part ? xsdk_xsc_operand(chain, 0) : pointer;
+	const XscRoleKind role = xsdk_xsc_role(l->si, base)->kind;
+	const XscType *t = xsdk_xsc_result_type(l, ssa);
+	if (t && t->kind == XSC_TYPE_VECTOR)
+		t = xsdk_xsc_type(l->m, l->types, t->comp);
+	const bool integral = t && (t->kind == XSC_TYPE_INT || t->kind == XSC_TYPE_BOOL);
+	if (integral && !xsdk_xsc_hlsl(l->m) && (role == XSC_ROLE_BLOCK || role == XSC_ROLE_CONSTANT))
+		return xsdk_xsc_lower_refuse(l,
+			"%s: an int, uint or bool uniform, whose bits the shader core can't read as a number; use a float or a vec "
+			"(v1)",
+			xsdk_xsc_name(l->m, base, "uniform"));
+	if (!xsdk_xsc_block_access(l, pointer, access, found))
+		return false;
+	if (*found && integral)
+		xsdk_xsc_integral_place(l, pointer, access);
+	return true;
+}
+
 // An int Load: a local's value; gl_InstanceIndex or gl_VertexIndex, held as a float in every component
-// (xsc_lower_vertex.c); an input's ints, which its fetch makes floats as UBYTE4's are, a scalar's in x and a
-// component's spread; or an int or bool in HLSL's blocks, whose registers D3D9 sets as floats (docs/scope/50-hlsl.md).
+// (xsc_lower_vertex.c); an input's ints, which its fetch makes floats as UBYTE4's are, a scalar, held in x alone, or a
+// component spread; or an int or bool in HLSL's blocks, whose registers D3D9 sets as floats (docs/scope/50-hlsl.md).
 static XscOperand int_load(XscLower *l, uint32_t ssa, const XscInstr *ins)
 {
 	const uint32_t src = xsdk_xsc_operand(ins, 0);
@@ -851,24 +916,30 @@ static XscOperand int_load(XscLower *l, uint32_t ssa, const XscInstr *ins)
 		return xsc_reg(l->instance);
 	if (xsdk_xsc_role(l->si, src)->kind == XSC_ROLE_VERTEX_INDEX)
 		return xsc_reg(l->vertex_index);
-	if (src < limit && l->inputs[src] != XSC_NONE)
+	if (src < limit && l->inputs[src] != XSC_NONE && result_kind(l, ssa) != XSC_TYPE_INT)
 		return xsc_reg(l->inputs[src]);
 	const XscInstr *const chain = xsdk_xsc_by_result(l->m, src);
-	const uint32_t base = chain && chain->opcode == SPV_ACCESS_CHAIN ? xsdk_xsc_operand(chain, 0) : limit;
-	int64_t comp;
-	if (base < limit && l->inputs[base] != XSC_NONE && xsdk_xsc_int_const(l, xsdk_xsc_operand(chain, 1), &comp)) {
+	const bool part = chain && chain->opcode == SPV_ACCESS_CHAIN;
+	const uint32_t input = part ? xsdk_xsc_operand(chain, 0) : src;
+	int64_t comp = 0;
+	if (part && input < limit && l->local_store[input] && xsdk_xsc_int_const(l, xsdk_xsc_operand(chain, 1), &comp)) {
+		const XscOperand v = xsdk_xsc_int_operand(l, l->local_store[input]);
 		const int64_t r =
-			xsdk_xsc_emit_copy(l, xsc_reg(l->inputs[base]), XSC_NONE, false, false, xsdk_xsc_bsw(comp), 0xF, false);
+			xsc_failed(l) ? XSC_NONE : xsdk_xsc_emit_copy(l, v, XSC_NONE, false, false, xsdk_xsc_bsw(comp), 0xF, false);
+		return r == XSC_NONE ? (XscOperand){ 0 } : xsc_reg(r);
+	}
+	if (input < limit && l->inputs[input] != XSC_NONE &&
+		(!part || xsdk_xsc_int_const(l, xsdk_xsc_operand(chain, 1), &comp))) {
+		const int64_t r =
+			xsdk_xsc_emit_copy(l, xsc_reg(l->inputs[input]), XSC_NONE, false, false, xsdk_xsc_bsw(comp), 0xF, false);
 		return r == XSC_NONE ? (XscOperand){ 0 } : xsc_reg(r);
 	}
 	XscBlockAccess access;
-	bool found = false;
-	if (xsdk_xsc_hlsl(l->m) && !xsdk_xsc_block_access(l, src, &access, &found))
+	bool found;
+	if (!load_access(l, ssa, src, &access, &found))
 		return (XscOperand){ 0 };
-	if (found) {
-		xsdk_xsc_integral_place(l, src, &access);
+	if (found)
 		return xsdk_xsc_block_value(l, ssa, &access);
-	}
 	xsdk_xsc_lower_refuse(l, "integer Load must be a foldable local");
 	return (XscOperand){ 0 };
 }
@@ -876,14 +947,14 @@ static XscOperand int_load(XscLower *l, uint32_t ssa, const XscInstr *ins)
 static XscOperand int_operand_of(XscLower *l, uint32_t ssa)
 {
 	int64_t cv;
-	if (xsdk_xsc_int_const(l, ssa, &cv)) {
-		const int64_t reg = xsdk_xsc_literal_splat(l, (double)cv);
-		return reg == XSC_NONE ? (XscOperand){ 0 } : xsc_const(reg);
-	}
 	const XscInstr *const ins = xsdk_xsc_lower_result(l, ssa);
 	if (!ins)
 		return (XscOperand){ 0 };
 	const uint32_t op = ins->opcode;
+	if (xsdk_xsc_int_const(l, ssa, &cv)) {
+		const int64_t reg = xsdk_xsc_literal_splat(l, op == SPV_CONSTANT ? xsdk_xsc_scalar_const(l, ssa) : (double)cv);
+		return reg == XSC_NONE ? (XscOperand){ 0 } : xsc_const(reg);
+	}
 	if (op == SPV_LOAD)
 		return int_load(l, ssa, ins);
 	if (op == SPV_COMPOSITE_EXTRACT) {
@@ -987,24 +1058,23 @@ XscOperand xsdk_xsc_bool01(XscLower *l, uint32_t ssa)
 	return xsdk_xsc_lower_operand(l, ssa);
 }
 
-// OpSelect(cond, t, f): f + (t - f) * cond, component-wise (lower.py select_value).
+// OpSelect(cond, t, f): cndeq(cond, f, t), as a sum of the arms rounds the smaller away, or cond where they're 1 and 0.
 static bool select_value(XscLower *l, const XscInstr *ins, int64_t dst, bool export_)
 {
 	const XscOperand c = xsdk_xsc_bool01(l, xsdk_xsc_operand(ins, 0));
 	if (xsc_failed(l))
 		return false;
-	const XscOperand tr = xsdk_xsc_to_reg(l, xsdk_xsc_lower_operand(l, xsdk_xsc_operand(ins, 1)));
+	double one, zero;
+	if (xsdk_xsc_splat_const(l, xsdk_xsc_operand(ins, 1), &one) && is_one(one) &&
+		xsdk_xsc_splat_const(l, xsdk_xsc_operand(ins, 2), &zero) && is_zero(zero))
+		return xsdk_xsc_emit_copy(l, c, dst, export_, false, 0, 0xF, false) != XSC_NONE;
+	const XscOperand t = xsdk_xsc_lower_operand(l, xsdk_xsc_operand(ins, 1));
 	if (xsc_failed(l))
 		return false;
-	const XscOperand fr = xsdk_xsc_to_reg(l, xsdk_xsc_lower_operand(l, xsdk_xsc_operand(ins, 2)));
+	const XscOperand f = xsdk_xsc_lower_operand(l, xsdk_xsc_operand(ins, 2));
 	if (xsc_failed(l))
 		return false;
-	const int64_t diff = xsdk_xsc_fresh(l);
-	const XscSrc sub[2] = { xsc_src(tr, false, 0), xsc_src(fr, true, 0) };
-	if (!xsdk_xsc_emit(l, XSC_VECTOR_ADD, sub, 2, diff, false, 0xF, false))
-		return false;
-	const XscSrc mad[3] = { xsc_src(xsc_reg(diff), false, 0), xsc_src(c, false, 0), xsc_src(fr, false, 0) };
-	return xsdk_xsc_emit(l, XSC_VECTOR_MAD, mad, 3, dst, export_, 0xF, false);
+	return xsc_emit3(l, XSC_VECTOR_CND_EQ, xsc_plain(c), xsc_plain(f), xsc_plain(t), dst, export_, 0xF);
 }
 
 // any(bvec) as a horizontal max, all(bvec) a horizontal min (lower.py reduce_bool).
@@ -1233,21 +1303,7 @@ static int64_t dot(XscLower *l, uint32_t a, uint32_t b, int64_t dst, bool export
 	const XscOperand ob = xsdk_xsc_lower_operand(l, b);
 	if (xsc_failed(l))
 		return XSC_NONE;
-	const int64_t size = xsdk_xsc_vec_size(l, a);
-	const int64_t opcode = size == 2 ? XSC_VECTOR_DP2_ADD : size == 3 ? XSC_VECTOR_DP3 : XSC_VECTOR_DP4;
-	if (dst == XSC_NONE)
-		dst = xsdk_xsc_fresh(l);
-	XscSrc ops[3] = { xsc_src(oa, false, 0), xsc_src(ob, false, 0) };
-	size_t count = 2;
-	// dp2add adds src3: zero, as a mat2's rows do (xsc_lower_matrix.c). A dp4 would add what z and w hold.
-	if (size == 2) {
-		static const double zero[4] = { 0, 0, 0, 0 };
-		const int64_t z = xsdk_xsc_literal_reg(l, zero);
-		if (z == XSC_NONE)
-			return XSC_NONE;
-		ops[count++] = xsc_src(xsc_const(z), false, 0);
-	}
-	return xsdk_xsc_emit(l, opcode, ops, count, dst, export_, 0xF, false) ? dst : XSC_NONE;
+	return xsdk_xsc_emit_dot(l, oa, ob, xsdk_xsc_vec_size(l, a), dst, export_);
 }
 
 // Whether b is a construct of one non-constant scalar (lower.py fdiv's scalar_b).
@@ -1410,7 +1466,7 @@ static XscOperand load_operand(XscLower *l, uint32_t ssa, const XscInstr *ins)
 		return array ? xsdk_xsc_constant_element(l, array, xsdk_xsc_operand(ptr, 1)) : (XscOperand){ 0 };
 	XscBlockAccess access;
 	bool found;
-	if (!xsdk_xsc_block_access(l, src, &access, &found))
+	if (!load_access(l, ssa, src, &access, &found))
 		return (XscOperand){ 0 };
 	if (found)
 		return xsdk_xsc_block_value(l, ssa, &access);
@@ -1419,7 +1475,7 @@ static XscOperand load_operand(XscLower *l, uint32_t ssa, const XscInstr *ins)
 	const bool known = src < l->m->id_limit;
 	// A scalar interpolant or vertex input holds its value in x alone, so it's spread over a register of its own.
 	const XscTypeKind kind = result_kind(l, ssa);
-	if (known && l->inputs[src] != XSC_NONE && (kind == XSC_TYPE_FLOAT || kind == XSC_TYPE_INT))
+	if (known && l->inputs[src] != XSC_NONE && (kind == XSC_TYPE_FLOAT || kind == XSC_TYPE_BOOL))
 		return scalar_value(l, ssa);
 	if (known && l->inputs[src] != XSC_NONE)
 		return xsc_reg(l->inputs[src]);
@@ -1453,8 +1509,7 @@ static XscOperand composite_insert(XscLower *l, const XscInstr *ins)
 	if (!xsdk_xsc_emit(l, XSC_VECTOR_MAX, copy, 2, r, false, 0xF, false))
 		return (XscOperand){ 0 };
 	const int64_t idx = xsdk_xsc_operand(ins, 2);
-	// Python's 1 << idx has no limit; the encoder refuses any mask past 4 bits, but a shift past 62 can't be made.
-	if (idx >= MASK_BIT_LIMIT) {
+	if (idx > 3) {
 		xsdk_xsc_fail(l->x, XSDK_XSC_MALFORMED, "component %lld", (long long)idx);
 		return (XscOperand){ 0 };
 	}
@@ -1620,6 +1675,11 @@ static XscOperand value_operand(XscLower *l, uint32_t ssa, const XscInstr *ins)
 	case SPV_CONSTANT:
 	case SPV_CONSTANT_COMPOSITE:
 		return constant_operand(l, ins, ssa);
+	case SPV_UNDEF: {
+		// A component the shader reads and never stored: any value, 0 here.
+		const int64_t zero = xsdk_xsc_literal_splat(l, 0);
+		return zero == XSC_NONE ? (XscOperand){ 0 } : xsc_const(zero);
+	}
 	case SPV_COMPOSITE_CONSTRUCT:
 		return construct_operand(l, ins);
 	case SPV_EXT_INST:
@@ -1777,7 +1837,7 @@ static XscOrigin load_origin(XscLower *l, uint32_t ssa, const XscInstr *ins, boo
 			array ? xsdk_xsc_constant_element(l, array, xsdk_xsc_operand(ptr, 1)) : (XscOperand){ 0 }, XSC_BROADCAST);
 	XscBlockAccess access;
 	bool found;
-	if (!xsdk_xsc_block_access(l, src, &access, &found))
+	if (!load_access(l, ssa, src, &access, &found))
 		return origin((XscOperand){ 0 }, 0);
 	if (found) {
 		const XscType *const t = xsdk_xsc_type(l->m, l->types, access.tid);
@@ -1824,21 +1884,24 @@ static XscOrigin scalar_origin_of(XscLower *l, uint32_t ssa)
 	if (!ins)
 		return origin((XscOperand){ 0 }, 0);
 	const uint32_t op = ins->opcode;
-	if (op == SPV_COMPOSITE_EXTRACT)
-		return origin(xsdk_xsc_lower_operand(l, xsdk_xsc_operand(ins, 0)), xsdk_xsc_operand(ins, 1));
+	if (op == SPV_COMPOSITE_EXTRACT) {
+		const XscType *const from = xsdk_xsc_result_type(l, xsdk_xsc_operand(ins, 0));
+		if (from && from->kind == XSC_TYPE_VECTOR && xsdk_xsc_operand_count(ins) == 2)
+			return origin(xsdk_xsc_lower_operand(l, xsdk_xsc_operand(ins, 0)), xsdk_xsc_operand(ins, 1));
+	}
 	if (op == SPV_LOAD) {
 		bool resolved;
 		const XscOrigin found = load_origin(l, ssa, ins, &resolved);
 		if (resolved || xsc_failed(l))
 			return found;
 	}
-	// An integer made a float, as float(gl_InstanceIndex) is: integers are kept in x at least, as a scalar input is; so
-	// is a scalar a hardware loop carries, made of them.
+	// An integer made a float, as float(gl_InstanceIndex) is, or a scalar a hardware loop carries, made of integers:
+	// from x, which each fills at least.
 	if (op == SPV_CONVERT_S_TO_F || op == XSC_OP_LOOP_PHI || op == XSC_OP_LOOP_RESULT)
 		return origin(xsdk_xsc_lower_operand(l, ssa), 0);
 	const bool broadcast = op == SPV_DOT || op == SPV_CONSTANT || op == SPV_CONSTANT_TRUE || op == SPV_CONSTANT_FALSE ||
-		op == SPV_F_ADD || op == SPV_F_SUB || op == SPV_F_MUL || op == SPV_F_DIV || op == SPV_F_MOD ||
-		op == SPV_F_NEGATE || op == SPV_EXT_INST || boolean_op(op) || is_comparison(op);
+		op == SPV_UNDEF || op == SPV_F_ADD || op == SPV_F_SUB || op == SPV_F_MUL || op == SPV_F_DIV ||
+		op == SPV_F_MOD || op == SPV_F_NEGATE || op == SPV_EXT_INST || boolean_op(op) || is_comparison(op);
 	if (broadcast)
 		return origin(xsdk_xsc_lower_operand(l, ssa), XSC_BROADCAST);
 	xsdk_xsc_lower_refuse(l, "cannot resolve scalar %%%u", (unsigned)ssa);
@@ -1856,8 +1919,11 @@ XscOrigin xsdk_xsc_scalar_origin(XscLower *l, uint32_t ssa)
 
 // ---- constructs and values (lower.py emit_construct, emit_value) ----
 
+// A lane of a construct: a literal, a component of a register, or undefined, a component of an output or a local the
+// shader never stores (xsc_unroll.c, set_component).
 typedef struct {
 	bool literal;
+	bool undefined;
 	double value;
 	XscOrigin origin;
 } Part;
@@ -1868,6 +1934,10 @@ static Part *construct_parts(XscLower *l, const XscInstr *ins, bool export_, uin
 	const uint32_t *const ops = xsdk_xsc_operands(ins, n);
 	Part *const parts = xsdk_xsc_alloc(l->x, ((size_t)*n + 1) * sizeof *parts);
 	for (uint32_t i = 0; parts && i < *n; i++) {
+		const XscInstr *const lane = xsdk_xsc_by_result(l->m, ops[i]);
+		parts[i].undefined = lane && lane->opcode == SPV_UNDEF;
+		if (parts[i].undefined)
+			continue;
 		if (export_ && xsdk_xsc_float_const01(l, ops[i], &parts[i].value)) {
 			parts[i].literal = true;
 			continue;
@@ -1915,7 +1985,7 @@ static int64_t fetched_construct(XscLower *l, const XscInstr *ins, const Part *p
 	for (uint32_t i = 0; i < n; i++) {
 		literal[i] = xsdk_xsc_float_const01(l, ops[i], &values[i]);
 		const XscOrigin *const o = &parts[i].origin;
-		if (literal[i])
+		if (literal[i] || parts[i].undefined)
 			continue;
 		if (o->o.kind != XSC_OPERAND_REG || o->comp != (int64_t)i || o->o.value >= (int64_t)l->si->vfetch_count ||
 			(reg != XSC_NONE && o->o.value != reg))
@@ -1941,45 +2011,49 @@ static int64_t fetched_construct(XscLower *l, const XscInstr *ins, const Part *p
 	return reg;
 }
 
+// Whether lane k is its register's own component, or one in every component, and the register is lane j's.
+static bool in_place(const Part *parts, uint32_t j, uint32_t k)
+{
+	const Part *const p = &parts[k];
+	return !p->literal && operand_equal(p->origin.o, parts[j].origin.o) &&
+		(p->origin.comp == (int64_t)k || p->origin.comp == XSC_BROADCAST);
+}
+
+// A lane left undefined takes what costs nothing: the 0 of an export that writes 0s or 1s of its own, or whatever the
+// copy into the lane beside it brings.
 static bool emit_parts(XscLower *l, const Part *parts, uint32_t n, int64_t dst_reg, bool export_)
 {
-	if (export_) {
-		int64_t zero_mask = 0, one_mask = 0;
-		for (uint32_t i = 0; i < n; i++) {
-			if (parts[i].literal && is_zero(parts[i].value))
-				zero_mask |= (int64_t)1 << i;
-			if (parts[i].literal && is_one(parts[i].value))
-				one_mask |= (int64_t)1 << i;
-		}
-		if (!xsdk_xsc_emit_export_constants(l, dst_reg, zero_mask, one_mask))
+	int64_t zero_mask = 0, one_mask = 0, undefined = 0;
+	for (uint32_t i = 0; i < n; i++) {
+		if (parts[i].literal && is_zero(parts[i].value))
+			zero_mask |= (int64_t)1 << i;
+		if (parts[i].literal && is_one(parts[i].value))
+			one_mask |= (int64_t)1 << i;
+		if (parts[i].undefined)
+			undefined |= (int64_t)1 << i;
+	}
+	if (zero_mask || one_mask) {
+		if (!xsdk_xsc_emit_export_constants(l, dst_reg, zero_mask | undefined, one_mask))
 			return false;
+		undefined = 0;
 	}
 	uint32_t j = 0;
 	while (j < n) {
-		if (parts[j].literal) {
+		if (parts[j].literal || parts[j].undefined) {
 			j++;
 			continue;
 		}
-		const XscOperand op_j = parts[j].origin.o;
-		uint32_t k = j;
-		while (k < n && !parts[k].literal && operand_equal(parts[k].origin.o, op_j) &&
-			(parts[k].origin.comp == (int64_t)k || parts[k].origin.comp == XSC_BROADCAST))
-			k++;
-		if (k > j) {
-			int64_t mask = 0;
-			for (uint32_t t = j; t < k; t++)
-				mask |= (int64_t)1 << t;
-			const XscSrc copy[2] = { xsc_src(op_j, false, 0), xsc_src(op_j, false, 0) };
-			if (!xsdk_xsc_emit(l, XSC_VECTOR_MAX, copy, 2, dst_reg, export_, mask, false))
-				return false;
-			j = k;
-			continue;
-		}
-		const int64_t swizzle = component_swizzle(parts[j].origin.comp, j);
-		const XscSrc one[2] = { xsc_src(op_j, false, swizzle), xsc_src(op_j, false, swizzle) };
-		if (!xsdk_xsc_emit(l, XSC_VECTOR_MAX, one, 2, dst_reg, export_, (int64_t)1 << j, false))
+		const bool run = in_place(parts, j, j);
+		int64_t mask = (int64_t)1 << j | (undefined & (((int64_t)1 << j) - 1));
+		uint32_t k = j + 1;
+		for (; k < n && (undefined >> k & 1 || (run && in_place(parts, j, k))); k++)
+			mask |= (int64_t)1 << k;
+		undefined &= ~mask;
+		const XscSrc s = xsc_src(parts[j].origin.o, false, component_swizzle(parts[j].origin.comp, j));
+		const XscSrc copy[2] = { s, s };
+		if (!xsdk_xsc_emit(l, XSC_VECTOR_MAX, copy, 2, dst_reg, export_, mask, false))
 			return false;
-		j++;
+		j = k;
 	}
 	return true;
 }
@@ -2065,9 +2139,11 @@ bool xsdk_xsc_emit_value(XscLower *l, uint32_t ssa, int64_t dst, bool export_, b
 		return xsdk_xsc_emit_merge(l, ssa, dst, export_);
 	if (op == SPV_COMPOSITE_CONSTRUCT)
 		return xsdk_xsc_emit_construct(l, vi, dst, export_);
-	if (op == SPV_MATRIX_TIMES_VECTOR)
+	// Into an export but the position's, a matrix's product goes by a register of its own, below.
+	const bool direct = export_position || !export_;
+	if (op == SPV_MATRIX_TIMES_VECTOR && direct)
 		return xsdk_xsc_emit_mat_vec(l, a, b, dst, export_position) != XSC_NONE || !xsc_failed(l);
-	if (op == SPV_VECTOR_TIMES_MATRIX)
+	if (op == SPV_VECTOR_TIMES_MATRIX && direct)
 		return xsdk_xsc_emit_vec_mat(l, a, b, dst, export_position) != XSC_NONE || !xsc_failed(l);
 	if (op == SPV_MATRIX_TIMES_MATRIX)
 		return xsdk_xsc_lower_refuse(l, "cannot export a matrix value");
