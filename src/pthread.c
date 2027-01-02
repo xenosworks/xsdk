@@ -390,9 +390,15 @@ int pthread_key_delete(pthread_key_t key)
 	return KeTlsFree(key) ? 0 : EINVAL;
 }
 
+// What the kernel's KeTlsGetValue does (2.0.17559: the PCR's first word, at r13, points just past the thread's slots;
+// slot n is the word n + 1 below), without the call through its import: Mono reads a slot on every P/Invoke, newlib
+// on every errno. Xenia keeps the same layout (XThread::TLSSlotAddress). A key past the slots the XEX asks for
+// never comes from pthread_key_create, and reads what the kernel's would.
 void *pthread_getspecific(pthread_key_t key)
 {
-	return KeTlsGetValue(key);
+	void *const *slots;
+	__asm__("lwz %0, 0(13)" : "=r"(slots));
+	return slots[-(int32_t)key - 1];
 }
 
 int pthread_setspecific(pthread_key_t key, const void *value)
