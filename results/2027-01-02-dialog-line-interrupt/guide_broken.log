@@ -1,0 +1,23 @@
+log: game:\guide_broken.log
+log: named after \Device\Mass0\Apps\guide-demo\guide_broken.xex
+log: no net_log.txt beside the .xex, so not over the network
+guide: open the Guide and close it, twice, then press Back
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 19706 us
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 32714 us
+guide: GPU 0x00000000, display 1280x720, listener F8000004
+PASS: guide: GPU, scene and present open, and a listener
+guide: the Guide closed at 0 ms, frame 0: XAM drew 0 frames, its surface showed 0; 0 flips, 0 missed, longest wait 0 us
+guide: the picture has 720 lines, the system's is 676
+guide: the Guide opened at 3763 ms, frame 227: XAM drew 1 frames, its surface showed 1; 226 flips, 0 missed, longest wait 17986 us
+guide: the picture has 480 lines, the system's is 676
+guide: line 676 of 480 never comes; moved to 452 to free the Guide
+guide: the Guide closed at 19313 ms, frame 1159: XAM drew 933 frames, its surface showed 933; 1158 flips, 0 missed, longest wait 17986 us
+guide: the picture has 720 lines, the system's is 452
+guide: the Guide opened at 19746 ms, frame 1184: XAM drew 934 frames, its surface showed 934; 1183 flips, 1 missed, longest wait 17986 us
+guide: the picture has 480 lines, the system's is 452
+guide: the Guide closed at 22400 ms, frame 1343: XAM drew 1093 frames, its surface showed 1093; 1342 flips, 1 missed, longest wait 17986 us
+guide: the picture has 720 lines, the system's is 452
+guide: the Guide opened at 22899 ms, frame 1373: XAM drew 1094 frames, its surface showed 1094; 1372 flips, 1 missed, longest wait 17986 us
+guide: the picture has 480 lines, the system's is 452

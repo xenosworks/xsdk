@@ -42,6 +42,11 @@
 #   \Device\Mass0\ does, or fails with ENOENT where it does" alone.
 # - write_gap: a write starting past a file's end leaves the gap unfilled; fails "pwrite: past the end, the gap before
 #   it reads zeros" alone.
+# The line interrupt XAM's dialogs need:
+# - line_kept, of guide_check and dialog_check: the system's line stays where the dashboard leaves it; the Guide freezes
+#   as it first opens, and the keyboard and the message box each as they open, until the title frees them 10 s later.
+#   Fails "guide: the system's line stayed inside the picture" alone, and "ran without its line being moved" alone for
+#   both dialogs.
 # Milestone 61's:
 # - depth_clamp_off: XsdkRaster's depth_clamp kept but clip_disable never set; fails "depth clamp: on, a rectangle
 #   across the near plane draws beyond it too", "depth clamp: on, a rectangle across the far plane draws past it too"
@@ -64,4 +69,6 @@ for name in noflush nowait msaa_sample0 msaa_onesample msaa_tiles64 msaa_bands2 
 	letterbox_720 letterbox_kept usb_mass1 write_gap depth_clamp_off; do
 	build_break "$name" xsdk_test
 done
+build_break line_kept guide_check
+build_break line_kept dialog_check
 build_break terminate_noregister terminate_check

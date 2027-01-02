@@ -76,6 +76,8 @@ PACING_OBJECTS := $(patsubst tests/%,$(BUILD)/tests/%.o,$(basename $(PACING_SOUR
 # Milestone 37's check, watched while the user opens the Guide.
 GUIDE_CHECK_SOURCES := tests/guide_check.c tests/bar_scene.c
 GUIDE_CHECK_OBJECTS := $(patsubst tests/%,$(BUILD)/tests/%.o,$(basename $(GUIDE_CHECK_SOURCES)))
+# XAM's keyboard and message box over the title, answered by a person.
+DIALOG_CHECK_OBJECTS := $(BUILD)/tests/dialog_check.o $(BUILD)/tests/bar_scene.o
 # Milestone 51's check with a person at the console, under a title ID and name of its own, and the same title under a
 # second, to see each keep its saves apart.
 SAVE_CHECK_OBJECTS := $(BUILD)/tests/save_check.o $(BUILD)/tests/bar_scene.o
@@ -107,7 +109,8 @@ EXFAT_TITLES := exfat_load exfat_check exfat_check_hdd exfat_corrupt exfat_forma
 
 all: $(BUILD)/m55_check.xex $(BUILD)/xsdk_test.xex $(BUILD)/host/libxsc.so $(BUILD)/libxsdk_plugin.a \
 	$(BUILD)/audio_check.xex $(BUILD)/pacing_test.xex \
-	$(BUILD)/guide_check.xex $(BUILD)/save_check.xex $(BUILD)/save_check_t2.xex $(BUILD)/terminate_check.xex \
+	$(BUILD)/guide_check.xex $(BUILD)/dialog_check.xex $(BUILD)/save_check.xex \
+	$(BUILD)/save_check_t2.xex $(BUILD)/terminate_check.xex \
 	$(BUILD)/launch_check.xex $(BUILD)/launch_target.xex $(PROBES:%=$(BUILD)/%.xex) \
 	$(BUILD)/exfat.xex $(EXFAT_TITLES:%=$(BUILD)/%.xex)
 
@@ -159,6 +162,9 @@ $(BUILD)/pacing_test.elf: $(PACING_OBJECTS) $(BUILD)/libxsdk.a src/xsdk.ld
 
 $(BUILD)/guide_check.elf: $(GUIDE_CHECK_OBJECTS) $(BUILD)/libxsdk.a src/xsdk.ld
 	$(CC) $(LDFLAGS) -o $@ $(GUIDE_CHECK_OBJECTS) $(LIBS)
+
+$(BUILD)/dialog_check.elf: $(DIALOG_CHECK_OBJECTS) $(BUILD)/libxsdk.a src/xsdk.ld
+	$(CC) $(LDFLAGS) -o $@ $(DIALOG_CHECK_OBJECTS) $(LIBS)
 
 $(BUILD)/save_check.elf: $(SAVE_CHECK_OBJECTS) $(BUILD)/libxsdk.a src/xsdk.ld
 	$(CC) $(LDFLAGS) -o $@ $(SAVE_CHECK_OBJECTS) $(LIBS)

@@ -1,0 +1,12 @@
+--- a/src/display.c
++++ b/src/display.c
+@@ -249,7 +249,8 @@
+ static void write_scaler(const uint32_t *values)
+ {
+ 	gpu_registers[AVIVO_D1SCL_UPDATE] = SCALER_UPDATE_LOCK;
+-	for (uint32_t i = 0; i < SCALER_REGISTERS; i++)
++	// Broken on purpose: the system's line stays where it was.
++	for (uint32_t i = 0; i < SYSTEM_LINE; i++)
+ 		gpu_registers[scaler_registers[i]] = values[i];
+ 	gpu_registers[AVIVO_D1SCL_UPDATE] = 0;
+ }

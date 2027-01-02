@@ -27,6 +27,9 @@ enum {
 	DC_LUTA_CONTROL = 0x1930,
 	// The line being scanned, in viewport lines (xenia:src/xenia/gpu/graphics_system.cc:189-192; docs/HARDWARE.md).
 	R500_D1MODE_V_COUNTER = 0x194C,
+	// The viewport line whose interrupt gives XAM's threads their turn, and in the high half the one after it
+	// (xf86-video-radeonhd:src/rhd_regs.h:196; docs/HARDWARE.md, "XAM's dialogs need a line interrupt").
+	D1MODE_VLINE_START_END = 0x194E,
 	AVIVO_D1MODE_VIEWPORT_SIZE = 0x1961,
 	AVIVO_D1SCL_SCALER_ENABLE = 0x1964,
 	AVIVO_D1SCL_SCALER_TAP_CONTROL = 0x1965,
@@ -81,15 +84,17 @@ enum {
 	VERTICAL_FILTER,
 	VERTICAL_SCALE,
 	VERTICAL_PHASE,
+	SYSTEM_LINE,
 	SCALER_REGISTERS,
 };
 
 _Static_assert((int)SCALER_REGISTERS == (int)DISPLAY_SCALER_REGISTERS, "DisplaySize holds the scaler's registers");
 
-// The registers the scaling probes wrote and put back, which gave the display back to XAM (docs/HARDWARE.md).
+// The registers the scaling probes wrote and put back, which gave the display back to XAM (docs/HARDWARE.md), and the
+// system's line, which has to be inside the viewport.
 static const uint32_t scaler_registers[SCALER_REGISTERS] = { AVIVO_D1SCL_SCALER_ENABLE, AVIVO_D1SCL_SCALER_TAP_CONTROL,
 	AVIVO_D1MODE_VIEWPORT_SIZE, UNKNOWN_197A, UNKNOWN_196C, UNKNOWN_196D, UNKNOWN_196E, UNKNOWN_1970, UNKNOWN_1971,
-	UNKNOWN_1972 };
+	UNKNOWN_1972, D1MODE_VLINE_START_END };
 
 static bool is_open;
 static uint32_t mode_height;
@@ -152,6 +157,9 @@ static void plan_values(uint32_t width, uint32_t height, uint32_t *values)
 	values[VERTICAL_FILTER] = old_scaler[VERTICAL_FILTER] | BUILT_IN_FILTER;
 	values[VERTICAL_SCALE] = vertical;
 	values[VERTICAL_PHASE] = phase(vertical);
+	// Any line inside the viewport works; 6% above its end is the kernel's own choice.
+	const uint32_t line = (height - height * 6 / 100) & ~1u;
+	values[SYSTEM_LINE] = (line + 1) << 16 | line;
 }
 
 // Plans 1280x720 filling the output.

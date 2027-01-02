@@ -5445,3 +5445,49 @@ folder on the same boot (logs: `results/2026-11-16-malloc-16/`: `xsdk_test.log` 
   small sizes, calloc's, mapped blocks and realloc's. Of the 22, 4 file checks failed on an exFAT drive, 16 network
   checks on a socket refused 10013 at boot, and 2 controller checks with no pad connected (0x48F). The map, realloc,
   memalign, calloc and fragmentation checks passed in both.
+
+## XAM's dialogs need a line interrupt (2026-12-29)
+
+Whatever XAM draws over a title, the Guide, the keyboard or a message box, freezes unless the display's line interrupt
+comes. The Guide showed it first: on two retail consoles (kernel 2.0.17559.0) it stopped at the white box it opens with,
+the title running on behind it, when the dashboard had started the title. The same title started from XeXMenu was fine.
+It was a port that shows its frames through `xsdk_present`.
+
+- **XAM's threads were ready but never ran.** Listed twice, 3 s apart, while the Guide was stuck, XAM's Guide thread and
+  another were ready to run, and neither's count of context switches had moved.
+- **The kernel gives them a turn once a frame, at a line of the display,** `D1MODE_VLINE_START_END` (0x6538, register
+  0x194E). The line is counted in the viewport's own lines, like 0x6530. It's the first of the callback's two calls a
+  frame: 452 of 480 lines, 0x6544 bit 16 set ("The vblank callback, flips and giving the callback back").
+- **What started the title decides the line.** The dashboard leaves a 1280x720 viewport and XeXMenu a 640x480 one, by
+  the port's log. A devkit read 676 under 720 lines, and its hardware threads 2 to 5 got no turn in 4,000 samples once
+  XAM's 480 lines showed (xenosworks/xsdk pull request 11). 480 lines never reach 676; 452 is in both.
+- **Moving the line fixed it.** With line 452 set by the port, the Guide opened on a console where it had hung.
+
+So the line is now one of the registers xsdk plans with the scaler, 6% above each viewport's end as the kernel has it,
+and it goes back with them to whatever it was. It only has to be inside the viewport, so nothing here is tied to a
+kernel version, though only 17559 has been tried.
+
+On a DD1 console at 720p, started from XeXMenu with the line first put at 676 as the dashboard leaves it (2027-01-02,
+logs: `results/2027-01-02-dialog-line-interrupt/`). It runs kernel 17559 with more patches than usual, which work around
+that processor's faults:
+
+- **With the fix (`guide_fixed.log`),** the Guide opened without hanging all four times. The line read 452 under its 480
+  lines and 676 under the title's 720.
+- **With the line left where it was (the break `line_kept`, `guide_broken.log`),** the Guide hung as it first opened, at
+  line 676 of 480. The title moved the line to 452 after 600 frames, and the Guide went on and closed; it then opened
+  twice more without hanging. So the line alone was the cause, and a stuck Guide recovers once the line is back in the
+  picture.
+- **Neither Guide log has the checks' results,** as both end with the Guide open and guide_check writes them on Back.
+- **XAM's dialogs froze and were fixed the same way** (`tests/dialog_check.c`, each opened with the line at 676). With
+  the break, `XamShowKeyboardUI` and then `XamShowMessageBoxUI` each returned 0x3E5 and hung at line 676 of 480 until
+  the title moved it to 452, and were then answered: 9 passed, 2 failed (`dialog_broken.log`). With the fix neither
+  hung, 11 of 11 (`dialog_fixed.log`). Neither run missed a vblank, and both dialogs opened for user 0 with nobody
+  signed in.
+- **The title ended through the Guide** with the fix, by the user's account; pull request 11 saw a title that wouldn't
+  end while the Guide was frozen.
+- **A retail Winchester (Oban XCGPU) gave the same** with both Guide titles the same day, by the user's account; those
+  logs aren't here.
+- **Started from the dashboard itself,** as a Games on Demand package, guide_check with the fix worked too, by the
+  user's account.
+- **xsdk_test's 15 scale checks passed** (`xsdk_test.log`, 720p, kernel 17559). They now read the line as well: 676 of
+  720 lines, 902 of 960, and what was there before once the display closes.

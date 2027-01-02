@@ -48,6 +48,8 @@ enum {
 	DC_LUT_WRITE_EN_MASK = 0x1927,
 	DC_LUT_AUTOFILL = 0x1928,
 	DC_LUTA_CONTROL = 0x1930,
+	// Of radeonhd's names (xf86-video-radeonhd:src/rhd_regs.h:196).
+	D1MODE_VLINE_START_END = 0x194E,
 	AVIVO_D1MODE_VIEWPORT_SIZE = 0x1961,
 	AVIVO_D1SCL_SCALER_ENABLE = 0x1964,
 };

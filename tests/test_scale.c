@@ -71,12 +71,13 @@ enum {
 	VERTICAL_FILTER,
 	VERTICAL_SCALE,
 	VERTICAL_PHASE,
+	SYSTEM_LINE,
 	SCALER_REGISTERS,
 };
 
 static const uint32_t scaler_registers[SCALER_REGISTERS] = { AVIVO_D1SCL_SCALER_ENABLE, AVIVO_D1SCL_SCALER_TAP_CONTROL,
 	AVIVO_D1MODE_VIEWPORT_SIZE, UNKNOWN_197A, UNKNOWN_196C, UNKNOWN_196D, UNKNOWN_196E, UNKNOWN_1970, UNKNOWN_1971,
-	UNKNOWN_1972 };
+	UNKNOWN_1972, D1MODE_VLINE_START_END };
 
 // The display reads a word's bytes as B, G, R, A (docs/HARDWARE.md, "A title's buffer on screen").
 static void put(volatile uint32_t *pixels, uint32_t x, uint32_t y, uint32_t argb)
@@ -135,6 +136,8 @@ static void expect_scaler(const VIDEO_MODE *video, uint32_t height, const uint32
 	expected[VERTICAL_FILTER] = start[VERTICAL_FILTER] | BUILT_IN_FILTER;
 	expected[VERTICAL_SCALE] = vertical & SCALE_KEPT;
 	expected[VERTICAL_PHASE] = ((3u << 15) + (vertical >> 9)) & PHASE_KEPT;
+	// The system's line: 676 of 720 and 902 of 960 (docs/HARDWARE.md, "XAM's dialogs need a line interrupt").
+	expected[SYSTEM_LINE] = height == HEIGHT ? 677 << 16 | 676 : 903 << 16 | 902;
 }
 
 // Compares each register, logging the ones that differ when asked to.
