@@ -761,6 +761,8 @@ void xsdk_gpu_execute(const XsdkCommandBuffer *buffer)
 	// The hierarchical buffer doesn't follow what it draws, nor what shaders it loads or clip control it sets, nor
 	// tiled passes what it leaves.
 	xsdk_gpu_hiz_drop();
+	// The buffer may load a shader changed since it was recorded.
+	xsdk_gpu_drop_stale_shaders();
 	xsdk_gpu_forget_shaders();
 	xsdk_gpu_forget_clip_control();
 	xsdk_gpu_tiles_forget();

@@ -41,6 +41,7 @@
 enum {
 	DRAW_MAX_DWORDS = 96,
 	// What each call that runs per draw writes, in place: a type-0 packet is its header and a dword a register.
+	INVALIDATE_DWORDS = 2,
 	IM_LOAD_DWORDS = 3,
 	PROGRAM_DWORDS = 1 + 3,
 	HIZ_CONTROL_DWORDS = 2,
@@ -538,6 +539,7 @@ static void put_im_load(GpuPackets *packets, const XsdkShader *shader)
 // us more than loading it alone (docs/HARDWARE.md, "The GPU's cost of a draw").
 static uint32_t loaded_vertex;
 static uint32_t loaded_pixel;
+static bool microcode_changed;
 // The vertex shader set's instance group, or XSDK_FLOAT_CONSTANTS for one that isn't instanced.
 static uint32_t instance_group = XSDK_FLOAT_CONSTANTS;
 
@@ -549,16 +551,35 @@ void xsdk_gpu_forget_shaders(void)
 	loaded_pixel = 0;
 }
 
+void xsdk_gpu_microcode_changed(void)
+{
+	xsdk_gpu_forget_shaders();
+	microcode_changed = true;
+}
+
+void xsdk_gpu_drop_stale_shaders(void)
+{
+	if (!microcode_changed || xsdk_gpu_recording())
+		return;
+	microcode_changed = false;
+	xsdk_gpu_forget_shaders();
+	GpuPackets packets = gpu_reserve_packets(INVALIDATE_DWORDS);
+	gpu_put_type3(&packets, PM4_INVALIDATE_STATE, 1);
+	gpu_put(&packets, INVALIDATE_SHADERS);
+	gpu_packets_done(&packets);
+}
+
 // Xe_pUploadShader: the pixel shader first, then the vertex shader and the program registers (xe.c:1378-1401), each
 // shader only if it isn't the one loaded, and nothing if neither changed.
 void xsdk_gpu_set_shaders(const XsdkShader *vertex, const XsdkShader *pixel)
 {
 	assert(vertex->type == XSDK_SHADER_VERTEX && pixel->type == XSDK_SHADER_PIXEL);
 	instance_group = vertex->instanced ? vertex->instance_constant : XSDK_FLOAT_CONSTANTS;
+	if (vertex->address == loaded_vertex && pixel->address == loaded_pixel)
+		return;
+	xsdk_gpu_drop_stale_shaders();
 	const bool load_vertex = vertex->address != loaded_vertex;
 	const bool load_pixel = pixel->address != loaded_pixel;
-	if (!load_vertex && !load_pixel)
-		return;
 	const bool writes_depth = (pixel->program_control & PS_EXPORT_DEPTH) != 0;
 	const bool put_hiz = load_pixel && (writes_depth || pixel_writes_depth);
 	pixel_writes_depth = writes_depth;

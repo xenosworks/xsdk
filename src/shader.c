@@ -405,7 +405,7 @@ NTSTATUS xsdk_shader_set_vertex_layout(
 	}
 	__asm__ volatile("sync" ::: "memory");
 	// The GPU may hold the shader as it was.
-	xsdk_gpu_forget_shaders();
+	xsdk_gpu_microcode_changed();
 	return STATUS_SUCCESS;
 }
 
@@ -469,7 +469,7 @@ NTSTATUS xsdk_shader_move_textures(XsdkShader *shader, uint32_t first_slot)
 		return reject("texture fetch past the fetch constants or the microcode");
 	(void)move_textures(shader, first_slot, true);
 	__asm__ volatile("sync" ::: "memory");
-	xsdk_gpu_forget_shaders();
+	xsdk_gpu_microcode_changed();
 	return STATUS_SUCCESS;
 }
 
@@ -505,14 +505,14 @@ NTSTATUS xsdk_shader_link(XsdkShader *vertex, const XsdkShader *pixel)
 		return STATUS_SUCCESS;
 	__asm__ volatile("sync" ::: "memory");
 	// The GPU may hold the shader as it was, and its export count goes with the program registers.
-	xsdk_gpu_forget_shaders();
+	xsdk_gpu_microcode_changed();
 	return STATUS_SUCCESS;
 }
 
 void xsdk_shader_free(XsdkShader *shader)
 {
 	// Another shader may come to sit where this one was.
-	xsdk_gpu_forget_shaders();
+	xsdk_gpu_microcode_changed();
 	xsdk_microcode_free(shader->microcode, shader->dword_count * 4);
 	*shader = (XsdkShader){ .microcode = NULL };
 }
