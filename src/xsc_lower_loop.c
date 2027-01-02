@@ -523,7 +523,8 @@ static bool emit_array_add(Xsc *x, XscProgram *p, const Loop *lp)
 
 static bool emit_loop(Xsc *x, XscProgram *p, const Loop *lp)
 {
-	if (!xsdk_xsc_program_input(x, p, 0, XSC_USAGE_TEXCOORD) || !xsdk_xsc_program_input(x, p, 1, XSC_USAGE_COLOR))
+	if (!xsdk_xsc_program_input(x, p, 0, XSC_USAGE_TEXCOORD, false) ||
+		!xsdk_xsc_program_input(x, p, 1, XSC_USAGE_COLOR, false))
 		return false;
 	// A zero from c - c spends no literal.
 	bool ok;

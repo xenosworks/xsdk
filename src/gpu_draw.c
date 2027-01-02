@@ -94,6 +94,8 @@ enum {
 	SC_MODE_WINDOW_OFFSET_NO_CULL = 0x00010000,
 	VTE_VIEWPORT_AND_W0 = 0x0000043F,
 	STENCIL_MASKS = 0x00FFFF00,
+	// SQ_INTERPOLATOR_CNTL's sampling_pattern over its param_shade, a bit an interpolator each
+	// (xenia:src/xenia/gpu/registers.h:247).
 	INTERPOLATE_ALL_AT_CENTERS = 0xFFFFFFFF,
 	// SQ_CONTEXT_MISC's sc_sample_cntl (xenia:src/xenia/gpu/registers.h:157; xenos.h:804-808).
 	SAMPLE_CNTL_MASK = 3 << 2,
@@ -587,7 +589,7 @@ void xsdk_gpu_set_shaders(const XsdkShader *vertex, const XsdkShader *pixel)
 	const uint32_t context_misc =
 		((vertex->context_misc | pixel->context_misc) & ~(uint32_t)SAMPLE_CNTL_MASK) | SAMPLE_CNTL_CENTERS_ONLY;
 	const uint32_t program[] = { vertex->program_control | pixel->program_control, context_misc,
-		INTERPOLATE_ALL_AT_CENTERS };
+		INTERPOLATE_ALL_AT_CENTERS & ~pixel->flat_interpolators };
 	GpuPackets packets = gpu_reserve_packets((load_pixel ? IM_LOAD_DWORDS : 0) + (load_vertex ? IM_LOAD_DWORDS : 0) +
 		PROGRAM_DWORDS + (put_hiz ? HIZ_CONTROL_DWORDS : 0));
 	if (load_pixel)

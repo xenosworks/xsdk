@@ -306,6 +306,7 @@ enum {
 	SPV_DEC_ARRAY_STRIDE = 6,
 	SPV_DEC_MATRIX_STRIDE = 7,
 	SPV_DEC_BUILTIN = 11,
+	SPV_DEC_FLAT = 14,
 	SPV_DEC_LOCATION = 30,
 	SPV_DEC_COMPONENT = 31,
 	SPV_DEC_BINDING = 33,
@@ -732,6 +733,8 @@ enum {
 	// An interpolator record's flags' top bit, the record's bit 31: its usage and index are HLSL's semantic, which
 	// xsdk_xsc_link links by.
 	XSC_INTERPOLATOR_SEMANTIC = 1 << 19,
+	// The bit below it, the record's bit 30: a pixel shader's flat input, which xsdk_shader_load reads.
+	XSC_INTERPOLATOR_FLAT = 1 << 18,
 	// The constant table's register sets, classes and types (XenosRecomp:XenosRecomp/constant_table.h).
 	XSC_REGISTER_SET_BOOL = 0,
 	XSC_REGISTER_SET_INT4 = 1,
@@ -898,7 +901,7 @@ XscOp *xsdk_xsc_program_vfetch(Xsc *x, XscProgram *p, uint32_t usage, uint32_t u
 XscOp *xsdk_xsc_program_export(Xsc *x, XscProgram *p, int64_t o, uint32_t semantic, const XscAlu *f);
 bool xsdk_xsc_program_alloc(Xsc *x, XscProgram *p, int64_t alloc_type);
 bool xsdk_xsc_program_alloc_interpolators(Xsc *x, XscProgram *p);
-bool xsdk_xsc_program_input(Xsc *x, XscProgram *p, int64_t r, uint32_t semantic);
+bool xsdk_xsc_program_input(Xsc *x, XscProgram *p, int64_t r, uint32_t semantic, bool flat);
 bool xsdk_xsc_program_pixel_parameters(Xsc *x, XscProgram *p, int64_t r);
 bool xsdk_xsc_program_begin_loop(Xsc *x, XscProgram *p, uint32_t loop_id);
 bool xsdk_xsc_program_end_loop(Xsc *x, XscProgram *p, bool predicated_break, bool break_condition);

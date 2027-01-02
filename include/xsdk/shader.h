@@ -74,6 +74,8 @@ typedef struct {
 	uint32_t fetch_count;
 	const uint32_t *interpolators;
 	uint32_t interpolator_count;
+	// A pixel shader's flat inputs, GLSL's flat and HLSL's nointerpolation, a bit an interpolator.
+	uint32_t flat_interpolators;
 	const uint32_t *export_slots;
 	uint32_t export_slot_count;
 	const uint32_t *source;

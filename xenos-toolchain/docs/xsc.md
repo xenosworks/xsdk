@@ -97,6 +97,7 @@ came from; that test and its test vectors stay in xost's archived repo (github.c
 | fragment outputs at locations 0 to 3, each stored once outside any `if/else` when there are several, or in one through the unroller (Control flow) | `oC0` to `oC3`, the four colour targets, a float in every component; the record's outputs mask names them (`tests/test_color_outputs.py`) |
 | vertex `gl_ClipDistance[n] = dot(gl_Position, plane)`, n 0 to 5, the plane a whole vec4 of a uniform or push constant block | no instruction: user clip plane n, the manifest's `("clip", n, register)`; any other form, and `gl_CullDistance`, refused (`tests/test_clip_distance.py`); beside an `if` or a loop, kept where every path has its own position's distance to one plane (`tests/test_vertex_builtins.py`) |
 | arrays, matrices, blocks and structs between stages, `in vec4 k[2]`, `out B { … } b`, and arrays and matrices of vertex inputs | a variable for each vector they hold, each at its location (see Interface conventions; `tests/test_stage_arrays.py`); at an index known only when the shader runs, refused |
+| fragment `flat` inputs, HLSL's `nointerpolation` ones and its ints | bit 30 of the interpolator's record, which xsdk makes the GPU hold at one corner's value (see Interface conventions; `tests/test_flat.py`) |
 | int and uint constants in a vector, `ivec3(3)` | their numbers as floats, as ints are held (`tests/test_int_constants.py`) |
 | float / vec literals in FS/VS | constant pool; 0/1 folds (see below) |
 | ternary `cond ? a : b` (OpSelect), `mix` with a bool or bvec | `cndeq` on the condition's 1.0 or 0.0, exact whatever the other arm holds; `cond ? 1.0 : 0.0` the condition itself (`tests/test_select_exact.py`) |
@@ -144,6 +145,13 @@ came from; that test and its test vectors stay in xost's archived repo (github.c
   `xsdk:src/xsc_resolve.c`, xsdk_xsc_split_varyings). An interpolator past
   location 15, a vertex input past 17, whose TEXCOORD index passes 15, and
   `layout(component = …)` past 0 are refused; xost read another's before.
+- A pixel shader's flat input, or a flat member of a block, has bit 30 set in
+  the record of each interpolator it takes. xsdk_shader_load gathers them, and
+  xsdk_gpu_set_shaders clears their bits of SQ_INTERPOLATOR_CNTL's param_shade
+  (xenia:src/xenia/gpu/registers.h:247; xsdk:src/gpu_draw.c). A triangle then
+  has its first corner's value all over, in lists, strips and fans
+  (xsdk:results/2027-01-01-flat-inputs). A vertex shader's `flat` changes
+  nothing.
 - HLSL through glslang with `-fhlsl_functionality1` keeps each varying's semantic,
   an OpDecorateString of UserSemantic (SPV_GOOGLE_hlsl_functionality1), and xost
   takes D3D9's meaning from it where glslang left a location

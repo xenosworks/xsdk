@@ -19,6 +19,7 @@ bool or int keeps its `b#` or `i#`: `idioms/i05` and `i10`, `binding/`'s `intege
 - **`static_globals_ps`, `splat_clamp_ps`, `undefined_ps` and `float2_position_ps`**: `tests/test_hlsl_front.py`'s, one
   for each of milestone 50 step 2's changes to xost's front.
 - **`bool_input_ps`**: `tests/test_int_input_lanes.py`'s, a bool interpolant.
+- **`flat_ps`**: `tests/test_flat.py`'s, `nointerpolation` inputs and an int one beside blended ones.
 - **`int_constant_ps`**: `tests/test_int_constants.py`'s, an int vector compared with a constant.
 - **`refused_array_ps`**: `tests/test_stage_arrays.py`'s, an array at one semantic.
 - **`local_*`**: `tests/test_local_aggregates.py`'s, a shader's own structs, arrays and matrices in each stage, and

@@ -1280,16 +1280,17 @@ static bool pointer_type(Splitter *s, uint32_t storage, uint32_t type, uint32_t 
 }
 
 // The variables of a part and of what it holds, their ids from *id and their locations from *location, or from a
-// struct member's own.
+// struct member's own; flat if the whole is, or the block's member.
 static bool put_variables(
-	Splitter *s, uint32_t storage, uint32_t type, const char *name, uint32_t *id, int64_t *location)
+	Splitter *s, uint32_t storage, uint32_t type, const char *name, bool flat, uint32_t *id, int64_t *location)
 {
 	const XscInstr *const t = aggregate(s->m, type);
 	if (!t) {
 		uint32_t pointer;
 		if (!pointer_type(s, storage, type, &pointer) || !put_words(s, SPV_VARIABLE, pointer, *id, &storage, 1) ||
 			!put_name(s, *id, name) ||
-			!put_words(s, SPV_DECORATE, 0, 0, (const uint32_t[]){ *id, SPV_DEC_LOCATION, (uint32_t)*location }, 3))
+			!put_words(s, SPV_DECORATE, 0, 0, (const uint32_t[]){ *id, SPV_DEC_LOCATION, (uint32_t)*location }, 3) ||
+			(flat && !put_words(s, SPV_DECORATE, 0, 0, (const uint32_t[]){ *id, SPV_DEC_FLAT }, 2)))
 			return false;
 		(*id)++;
 		(*location)++;
@@ -1305,7 +1306,8 @@ static bool put_variables(
 			(void)snprintf(part, sizeof part, "%s[%u]", name, (unsigned)i);
 		if (block)
 			*location = member_arg(s->m, type, i, SPV_DEC_LOCATION, *location);
-		if (!put_variables(s, storage, member_type(t, i), part, id, location))
+		const bool flat_part = flat || (block && xsdk_xsc_member_decoration(s->m, type, i, SPV_DEC_FLAT));
+		if (!put_variables(s, storage, member_type(t, i), part, flat_part, id, location))
 			return false;
 	}
 	return true;
@@ -1357,7 +1359,8 @@ static bool split_variable(Splitter *s, const XscInstr *var, uint32_t type)
 	s->parts[var->result_id] = (XscPart){ id, type };
 	s->m->splits[s->m->split_count++] = (XscSplit){ var->result_id, { id, type }, xsdk_xsc_operand(var, 0), count };
 	int64_t location = xsdk_xsc_decoration_arg(xsdk_xsc_decoration(s->m, var->result_id, SPV_DEC_LOCATION), 0);
-	return put_variables(s, xsdk_xsc_operand(var, 0), type, name, &id, &location);
+	const bool flat = xsdk_xsc_decoration(s->m, var->result_id, SPV_DEC_FLAT) != NULL;
+	return put_variables(s, xsdk_xsc_operand(var, 0), type, name, flat, &id, &location);
 }
 
 // A chain into a split variable: the part it points at stands for it, a component of one through a chain of its own.

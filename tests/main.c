@@ -98,6 +98,7 @@ int main(int argc, char **argv)
 	test_microcode();
 	test_rejected_patches();
 	test_stale_shaders();
+	test_flat();
 	test_registers();
 	xsdk_log_write("tests: %d passed, %d failed", passed_count, failed_count);
 	return failed_count;

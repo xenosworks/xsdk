@@ -1,0 +1,12 @@
+--- a/src/gpu_draw.c
++++ b/src/gpu_draw.c
+@@ -589,7 +589,8 @@
+ 	const uint32_t context_misc =
+ 		((vertex->context_misc | pixel->context_misc) & ~(uint32_t)SAMPLE_CNTL_MASK) | SAMPLE_CNTL_CENTERS_ONLY;
+ 	const uint32_t program[] = { vertex->program_control | pixel->program_control, context_misc,
+-		INTERPOLATE_ALL_AT_CENTERS & ~pixel->flat_interpolators };
++		// Broken on purpose: every input is blended.
++		INTERPOLATE_ALL_AT_CENTERS };
+ 	GpuPackets packets = gpu_reserve_packets((load_pixel ? IM_LOAD_DWORDS : 0) + (load_vertex ? IM_LOAD_DWORDS : 0) +
+ 		PROGRAM_DWORDS + (put_hiz ? HIZ_CONTROL_DWORDS : 0));
+ 	if (load_pixel)

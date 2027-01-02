@@ -54,6 +54,10 @@
 # - stale_shaders: the GPU isn't told of microcode changed in place; if it skips an address it holds, fails "stale
 #   shaders: a vertex shader given another layout draws with it", "a pixel shader freed and replaced draws the new one"
 #   and "a recording draws with its vertex shader's new layout" alone. Nothing in Xenia, which fetches at every load.
+# tests/test_flat.c's:
+# - flat_ignored: SQ_INTERPOLATOR_CNTL as it was, every input blended; fails "flat: each triangle of a list is one
+#   corner's colour", "a list's triangles take their first corner's", "each triangle of a strip is one corner's colour"
+#   and "each triangle of a fan is one corner's colour" alone. In Xenia the fixed build fails them too.
 set -eu
 cd "$(dirname "$0")/../.."
 build_break()
@@ -69,7 +73,8 @@ build_break()
 }
 for name in noflush nowait msaa_sample0 msaa_onesample msaa_tiles64 msaa_bands2 atoc_noenable atoc_offsets0 \
 	pwrite_position tz_sign hdd_device letterbox_row0 ftruncate_nozeros fsync_socket statvfs_sector language_zero \
-	letterbox_720 letterbox_kept usb_mass1 write_gap depth_clamp_off stale_shaders rejected_patches; do
+	letterbox_720 letterbox_kept usb_mass1 write_gap depth_clamp_off stale_shaders rejected_patches \
+	flat_ignored; do
 	build_break "$name" xsdk_test
 done
 build_break terminate_noregister terminate_check

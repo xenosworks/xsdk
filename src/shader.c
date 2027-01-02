@@ -94,6 +94,10 @@ enum {
 	RECORD_INTERPOLATOR_INFO = 5,
 	INTERPOLATOR_COUNT_SHIFT = 5,
 	INTERPOLATOR_COUNT_MASK = 0x1F,
+	// An interpolator record's register, and xost's bit for a flat input (src/xsc_private.h, XSC_INTERPOLATOR_FLAT).
+	INTERPOLATOR_REGISTER_SHIFT = 8,
+	INTERPOLATOR_REGISTER_MASK = 0xF,
+	INTERPOLATOR_FLAT = 1 << 30,
 	RECORD_SKIP = 6,
 	RECORD_FETCH_COUNT = 7,
 	PIXEL_INTERPOLATORS = 8,
@@ -251,6 +255,16 @@ bool xsdk_shader_constant(const XsdkShader *shader, const char *name, uint32_t s
 	return find_constant(shader->table, shader->table_bytes, name, set, constant);
 }
 
+static uint32_t flat_interpolators(const uint32_t *records, uint32_t count)
+{
+	uint32_t flat = 0;
+	for (uint32_t i = 0; i < count; i++) {
+		if (records[i] & INTERPOLATOR_FLAT)
+			flat |= 1u << (records[i] >> INTERPOLATOR_REGISTER_SHIFT & INTERPOLATOR_REGISTER_MASK);
+	}
+	return flat;
+}
+
 // Xe_LoadShaderFromMemory and Xe_InstantiateShader (xe.c:613-629, 935-947).
 NTSTATUS xsdk_shader_load(XsdkShader *shader, const uint32_t *container, uint32_t size_bytes)
 {
@@ -277,7 +291,7 @@ NTSTATUS xsdk_shader_load(XsdkShader *shader, const uint32_t *container, uint32_
 	}
 	const uint32_t interpolator_dword = is_vertex ? fetch_dword + fetch_count : record_dword + PIXEL_INTERPOLATORS;
 	const uint32_t counted = record[RECORD_INTERPOLATOR_INFO] >> INTERPOLATOR_COUNT_SHIFT & INTERPOLATOR_COUNT_MASK;
-	// Records past the container's end count as none, as only xsdk_shader_link reads them.
+	// Records past the container's end count as none.
 	const uint32_t interpolator_count = interpolator_dword + counted <= container_dwords ? counted : 0;
 	const uint32_t slot_dword = interpolator_dword + interpolator_count;
 	const uint32_t slot_count = is_vertex && slot_dword < microcode_offset / 4 ? microcode_offset / 4 - slot_dword : 0;
@@ -305,6 +319,7 @@ NTSTATUS xsdk_shader_load(XsdkShader *shader, const uint32_t *container, uint32_
 		.fetch_count = fetch_count,
 		.interpolators = &container[interpolator_dword],
 		.interpolator_count = interpolator_count,
+		.flat_interpolators = is_vertex ? 0 : flat_interpolators(&container[interpolator_dword], interpolator_count),
 		.export_slots = &container[slot_dword],
 		.export_slot_count = slot_count,
 		.source = &container[microcode_offset / 4],

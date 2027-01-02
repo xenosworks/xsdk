@@ -872,10 +872,10 @@ static bool declare_inputs(Xsc *x, const XscModule *m, const XscType *types, Xsc
 		// A GLSL shader's locations may skip some, as its vertex shader's do (exported_interpolators): each one skipped
 		// takes its register unread, so the next is interpolated from its own location's export.
 		while ((int64_t)p->interpolator_count < (int64_t)use->a) {
-			if (!xsdk_xsc_program_input(x, p, (int64_t)p->interpolator_count, XSC_USAGE_TEXCOORD))
+			if (!xsdk_xsc_program_input(x, p, (int64_t)p->interpolator_count, XSC_USAGE_TEXCOORD, false))
 				return false;
 		}
-		if (!xsdk_xsc_program_input(x, p, use->a, use->b))
+		if (!xsdk_xsc_program_input(x, p, use->a, use->b, xsdk_xsc_decoration(m, use->var->vid, SPV_DEC_FLAT) != NULL))
 			return false;
 		if ((int64_t)use->a > *highest)
 			*highest = use->a;
