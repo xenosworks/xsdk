@@ -2355,7 +2355,8 @@ of xsdk's state, from Xenia, libxenon or the console's own values.
   tried, from 3.98 under the old state (`probe_pixel_rate_before.log`):
   - `SQ_CONTEXT_MISC`'s inst_pred_optimize and yield_optimize (registers.h:155, 236);
   - `SQ_INTERPOLATOR_CNTL`'s param_shade 0 (registers.h:247), which also put the texture coordinates wrong, those
-    checks failing, so xsdk's 0xFFFF there is right;
+    checks failing, so xsdk's 0xFFFF there is right for inputs that blend (a 0 is flat: "Flat inputs, and the blend
+    codes without a name");
   - `PA_SU_SC_MODE_CNTL`'s quad_order_enable and persp_corr_dis (registers.h:479-482);
   - `RB_SURFACE_INFO` without its HiZ pitch (registers.h:676), and colour before depth in eDRAM;
   - `PA_SC_VIZ_QUERY`, `PA_SC_MPASS_PS_CNTL`, `VGT_ENHANCE`, `SQ_DEBUG_MISC_0` and `_1` and `RB_SAMPLE_COUNT_CTL`
@@ -5445,3 +5446,27 @@ folder on the same boot (logs: `results/2026-11-16-malloc-16/`: `xsdk_test.log` 
   small sizes, calloc's, mapped blocks and realloc's. Of the 22, 4 file checks failed on an exFAT drive, 16 network
   checks on a socket refused 10013 at boot, and 2 controller checks with no pad connected (0x48F). The map, realloc,
   memalign, calloc and fragmentation checks passed in both.
+
+## Flat inputs, and the blend codes without a name (2027-01-01)
+
+Run on two consoles, a Xenon with a Y1 GPU and a Winchester with the Oban XCGPU (`results/2027-01-01-flat-inputs/`).
+
+**A 0 in `SQ_INTERPOLATOR_CNTL`'s param_shade holds that interpolator flat** (xenia:src/xenia/gpu/registers.h:247, which
+Xenia doesn't read). The triangle takes its first corner's value, in lists, strips and fans, a fan's first being the one
+after the corner all share, with `PA_SU_SC_MODE_CNTL`'s provoking_vtx_last 0. Interpolators whose bit is 1 still blend
+beside it. Both GPUs do the same.
+
+**No blend factor reads a second colour.** `RB_BLENDCONTROL` has 5 bits a factor, and Xenia names 15 of the 32 codes
+(xenia:src/xenia/gpu/xenos.h:708-723). `samples/accuracy/two_colours.c` tried all 32 as the destination's, the pixel
+shader giving oC0 and oC1. What the other 17 multiply the destination by:
+
+| Code | Y1 | Oban |
+| --- | --- | --- |
+| 2, 3 | 0, 1 | 0, 1 |
+| 17 | as 16, source alpha saturate | as 16 |
+| 18 to 31 | 1 | as 16, less the bits set in the factor 16 below, as 8-bit numbers; an odd code as the even one before it |
+
+- **The Oban's rule was worked out from the log,** not read anywhere. On the PC it gives the log's shares within 0.008
+  for the unnamed codes, and the named codes' own come within 0.012. So 20 is code 16's value and not the source colour,
+  24 and not the destination's, which turns smooth stripes into bands, and 30 and not the constant's alpha.
+- **Codes 18 to 31 aren't the same on every console,** so nothing may use them.

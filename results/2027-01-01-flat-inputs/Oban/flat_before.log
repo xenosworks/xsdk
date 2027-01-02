@@ -1,0 +1,13 @@
+log: game:\flat_before.log
+log: named after \Device\Mass0\Apps\flat_tests\flat_before.xex
+log: no net_log.txt beside the .xex, so not over the network
+flat before: a ball of flat faces in each half, the left half's colours at each face's first corner alone; press Back to end
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 28757 us
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 26254 us
+flat before: frame 30: the halves differ over 48.3% of the picture
+flat before: frame 100: the halves differ over 48.1% of the picture
+flat before: frame 170: the halves differ over 48.0% of the picture
+flat before: done
+exit: status 0

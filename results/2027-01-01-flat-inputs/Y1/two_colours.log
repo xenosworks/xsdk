@@ -1,0 +1,89 @@
+log: game:\two_colours.log
+log: named after \Device\Mass0\Apps\flat_tests\two_colours.xex
+log: no net_log.txt beside the .xex, so not over the network
+two_colours: glass over stripes, by each of the GPU's 32 blend codes; press Back to end
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 32707 us
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 23355 us
+two_colours: trying code 2, which has no name
+two_colours: trying code 3, which has no name
+two_colours: trying code 17, which has no name
+two_colours: trying code 18, which has no name
+two_colours: trying code 19, which has no name
+two_colours: trying code 20, which has no name
+two_colours: trying code 21, which has no name
+two_colours: trying code 22, which has no name
+two_colours: trying code 23, which has no name
+two_colours: trying code 24, which has no name
+two_colours: trying code 25, which has no name
+two_colours: trying code 26, which has no name
+two_colours: trying code 27, which has no name
+two_colours: code 0 zero: lets through -3, 1 and 0 thousandths of red, green and blue
+two_colours: code 1 one: lets through 963, 982 and 939 thousandths of red, green and blue
+two_colours: code 2 zero: lets through -3, 1 and 0 thousandths of red, green and blue
+two_colours: code 3 one: lets through 963, 982 and 939 thousandths of red, green and blue
+two_colours: code 4 first: lets through 92, 48 and 195 thousandths of red, green and blue
+two_colours: code 5 1-first: lets through 900, 950 and 801 thousandths of red, green and blue
+two_colours: code 6 first a: lets through 597, 600 and 598 thousandths of red, green and blue
+two_colours: code 7 1-first a: lets through 394, 400 and 397 thousandths of red, green and blue
+two_colours: code 8 behind: lets through 732, 756 and 644 thousandths of red, green and blue
+two_colours: code 9 1-behind: lets through 237, 229 and 342 thousandths of red, green and blue
+two_colours: code 10 behind a: lets through 694, 699 and 697 thousandths of red, green and blue
+two_colours: code 11 1-behind a: lets through 295, 301 and 300 thousandths of red, green and blue
+two_colours: code 12 constant: lets through 547, 750 and 296 thousandths of red, green and blue
+two_colours: code 13 1-constant: lets through 444, 249 and 697 thousandths of red, green and blue
+two_colours: code 14 const a: lets through 797, 800 and 798 thousandths of red, green and blue
+two_colours: code 15 1-const a: lets through 195, 199 and 197 thousandths of red, green and blue
+two_colours: code 16 saturate: lets through 295, 301 and 300 thousandths of red, green and blue
+two_colours: code 17 1-behind a: lets through 295, 301 and 300 thousandths of red, green and blue
+two_colours: code 18 one: lets through 963, 982 and 939 thousandths of red, green and blue
+two_colours: code 19 one: lets through 963, 982 and 939 thousandths of red, green and blue
+two_colours: code 20 one: lets through 963, 982 and 939 thousandths of red, green and blue
+two_colours: code 21 one: lets through 963, 982 and 939 thousandths of red, green and blue
+two_colours: code 22 one: lets through 963, 982 and 939 thousandths of red, green and blue
+two_colours: code 23 one: lets through 963, 982 and 939 thousandths of red, green and blue
+two_colours: code 24 one: lets through 963, 982 and 939 thousandths of red, green and blue
+two_colours: code 25 one: lets through 963, 982 and 939 thousandths of red, green and blue
+two_colours: code 26 one: lets through 963, 982 and 939 thousandths of red, green and blue
+two_colours: code 27 one: lets through 963, 982 and 939 thousandths of red, green and blue
+two_colours: frame 100: 28 of 32 codes drawn. Codes that read the second colour: none.
+two_colours: trying code 28, which has no name
+two_colours: trying code 29, which has no name
+two_colours: trying code 30, which has no name
+two_colours: trying code 31, which has no name
+two_colours: code 0 zero: lets through -4, 1 and 0 thousandths of red, green and blue
+two_colours: code 1 one: lets through 979, 979 and 928 thousandths of red, green and blue
+two_colours: code 2 zero: lets through -4, 1 and 0 thousandths of red, green and blue
+two_colours: code 3 one: lets through 979, 979 and 928 thousandths of red, green and blue
+two_colours: code 4 first: lets through 89, 49 and 198 thousandths of red, green and blue
+two_colours: code 5 1-first: lets through 897, 950 and 800 thousandths of red, green and blue
+two_colours: code 6 first a: lets through 594, 600 and 601 thousandths of red, green and blue
+two_colours: code 7 1-first a: lets through 393, 400 and 398 thousandths of red, green and blue
+two_colours: code 8 behind: lets through 651, 760 and 703 thousandths of red, green and blue
+two_colours: code 9 1-behind: lets through 335, 218 and 253 thousandths of red, green and blue
+two_colours: code 10 behind a: lets through 692, 700 and 697 thousandths of red, green and blue
+two_colours: code 11 1-behind a: lets through 295, 301 and 298 thousandths of red, green and blue
+two_colours: code 12 constant: lets through 545, 750 and 296 thousandths of red, green and blue
+two_colours: code 13 1-constant: lets through 442, 249 and 699 thousandths of red, green and blue
+two_colours: code 14 const a: lets through 791, 800 and 799 thousandths of red, green and blue
+two_colours: code 15 1-const a: lets through 193, 200 and 198 thousandths of red, green and blue
+two_colours: code 16 saturate: lets through 295, 301 and 298 thousandths of red, green and blue
+two_colours: code 17 1-behind a: lets through 295, 301 and 298 thousandths of red, green and blue
+two_colours: code 18 one: lets through 979, 979 and 928 thousandths of red, green and blue
+two_colours: code 19 one: lets through 979, 979 and 928 thousandths of red, green and blue
+two_colours: code 20 one: lets through 979, 979 and 928 thousandths of red, green and blue
+two_colours: code 21 one: lets through 979, 979 and 928 thousandths of red, green and blue
+two_colours: code 22 one: lets through 979, 979 and 928 thousandths of red, green and blue
+two_colours: code 23 one: lets through 979, 979 and 928 thousandths of red, green and blue
+two_colours: code 24 one: lets through 979, 979 and 928 thousandths of red, green and blue
+two_colours: code 25 one: lets through 979, 979 and 928 thousandths of red, green and blue
+two_colours: code 26 one: lets through 979, 979 and 928 thousandths of red, green and blue
+two_colours: code 27 one: lets through 979, 979 and 928 thousandths of red, green and blue
+two_colours: code 28 one: lets through 979, 979 and 928 thousandths of red, green and blue
+two_colours: code 29 one: lets through 979, 979 and 928 thousandths of red, green and blue
+two_colours: code 30 one: lets through 979, 979 and 928 thousandths of red, green and blue
+two_colours: code 31 one: lets through 979, 979 and 928 thousandths of red, green and blue
+two_colours: frame 170: 32 of 32 codes drawn. Codes that read the second colour: none.
+two_colours: done
+exit: status 0
