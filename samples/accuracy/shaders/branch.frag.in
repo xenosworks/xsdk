@@ -1,0 +1,25 @@
+#version 450
+// A ball rolling over a floor, lit where the light reaches it and dark elsewhere: a value an if/else sets to a
+// constant in its else arm, then used.
+#define EXPECTED @EXPECTED@
+layout(location = 0) in vec4 v_place;
+layout(location = 0) out vec4 o_color;
+layout(push_constant) uniform Push { vec4 time; } pc;
+
+void main()
+{
+	vec2 d = v_place.xy - vec2(0.45 * cos(pc.time.x), 0.15 * sin(pc.time.x * 2.0));
+	float inside = 0.2 - dot(d, d);
+	float height = sqrt(max(inside, 0.0)) * 2.2;
+#if EXPECTED
+	float bright = max(height, 0.1);
+#else
+	float bright;
+	if (inside > 0.0)
+		bright = max(height, 0.1);
+	else
+		bright = 0.1;
+#endif
+	vec3 color = mix(vec3(0.05, 0.1, 0.4), vec3(1.0, 0.75, 0.2), bright);
+	o_color = vec4(color * (0.3 + 0.7 * bright), 1.0);
+}

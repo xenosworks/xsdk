@@ -1,0 +1,19 @@
+#version 450
+// A plasma that rolls, its red set after the rest of the colour: a store into one channel of what's drawn.
+#define EXPECTED @EXPECTED@
+layout(location = 0) in vec4 v_place;
+layout(location = 0) out vec4 o_color;
+layout(push_constant) uniform Push { vec4 time; } pc;
+
+void main()
+{
+	vec2 p = v_place.xy;
+	float wave = 0.5 + 0.5 * sin(p.x * 7.0 + pc.time.x * 2.0) * sin(p.y * 6.0 - pc.time.x);
+	float glow = clamp(1.0 - 2.0 * dot(p, p), 0.0, 1.0);
+#if EXPECTED
+	o_color = vec4(glow, wave * 0.6, wave, 1.0);
+#else
+	o_color = vec4(0.0, wave * 0.6, wave, 1.0);
+	o_color.r = glow;
+#endif
+}

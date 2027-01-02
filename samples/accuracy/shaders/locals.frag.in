@@ -1,0 +1,42 @@
+#version 450
+// Three ribbons weaving over a sky, their colours in an array and the sky's in a struct, both the shader's own.
+#define EXPECTED @EXPECTED@
+layout(location = 0) in vec4 v_place;
+layout(location = 0) out vec4 o_color;
+layout(push_constant) uniform Push { vec4 time; } pc;
+
+struct Sky {
+	vec4 low;
+	vec4 high;
+};
+
+float ribbon(vec2 p, float turn)
+{
+	return clamp(6.0 - 40.0 * abs(p.y - 0.45 * sin(p.x * 3.0 + pc.time.x + turn)), 0.0, 1.0);
+}
+
+void main()
+{
+	vec2 p = v_place.xy;
+	float pulse = 0.8 + 0.2 * sin(pc.time.x * 2.0);
+	vec4 red = vec4(1.0, 0.25, 0.15, 1.0) * pulse;
+	vec4 green = vec4(0.2, 0.9, 0.3, 1.0) * pulse;
+	vec4 yellow = vec4(1.0, 0.85, 0.2, 1.0) * pulse;
+	vec4 low = vec4(0.1, 0.25, 0.5, 1.0) * pulse;
+	vec4 high = vec4(0.02, 0.03, 0.15, 1.0) * pulse;
+	float up = clamp(0.5 + 0.5 * p.y, 0.0, 1.0);
+	float first = ribbon(p, 0.0);
+	float second = ribbon(p, 2.1);
+	float third = ribbon(p, 4.2);
+#if EXPECTED
+	vec4 behind = mix(low, high, up);
+	vec4 most = mix(mix(behind, red, first), green, second);
+	o_color = mix(most, yellow, third);
+#else
+	Sky sky = Sky(low, high);
+	vec4 ribbons[3] = vec4[3](red, green, yellow);
+	vec4 behind = mix(sky.low, sky.high, up);
+	vec4 most = mix(mix(behind, ribbons[0], first), ribbons[1], second);
+	o_color = mix(most, ribbons[2], third);
+#endif
+}

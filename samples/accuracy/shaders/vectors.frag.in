@@ -1,0 +1,19 @@
+#version 450
+// Lava rolling, black to red to yellow to white by its height: one whole number compared with three, an ivec3's.
+#define EXPECTED @EXPECTED@
+layout(location = 0) in vec4 v_place;
+layout(location = 0) out vec4 o_color;
+layout(push_constant) uniform Push { vec4 time; } pc;
+
+void main()
+{
+	vec2 p = v_place.xy;
+	float wave = sin(p.x * 5.0 + pc.time.x) + sin(p.y * 6.0 - pc.time.x * 1.5) + sin((p.x + p.y) * 4.0 + pc.time.x);
+	float height = floor(wave * 1.5 + 4.5);
+#if EXPECTED
+	vec3 lit = step(vec3(3.5, 4.5, 5.5), vec3(height));
+#else
+	vec3 lit = mix(vec3(0.0), vec3(1.0), greaterThan(ivec3(int(height)), ivec3(3, 4, 5)));
+#endif
+	o_color = vec4(vec3(0.06, 0.02, 0.02) + lit * (0.25 + 0.07 * height), 1.0);
+}

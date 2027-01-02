@@ -1,0 +1,27 @@
+#version 450
+// A corner of a strip, its place and two colours handed on: as an array, or each in an output of its own.
+#define EXPECTED @EXPECTED@
+layout(location = 0) in vec2 a_position;
+layout(location = 1) in vec4 a_place;
+layout(location = 2) in float a_strip;
+layout(location = 0) out vec4 v_place;
+#if EXPECTED
+layout(location = 1) out vec4 v_low;
+layout(location = 2) out vec4 v_high;
+#else
+layout(location = 1) out vec4 v_colors[2];
+#endif
+
+void main()
+{
+	gl_Position = vec4(a_position, 0.0, 1.0);
+	v_place = a_place;
+	vec4 low = vec4(0.1, 0.2 + 0.2 * a_place.w, 0.6, 1.0);
+	vec4 high = vec4(1.0, 0.8 * a_place.z, 0.2, 1.0);
+#if EXPECTED
+	v_low = low;
+	v_high = high;
+#else
+	v_colors = vec4[2](low, high);
+#endif
+}

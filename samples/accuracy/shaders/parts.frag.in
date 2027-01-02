@@ -1,0 +1,21 @@
+#version 450
+// A turning spiral, its colour stored in two parts, red to blue and then alpha.
+#define EXPECTED @EXPECTED@
+layout(location = 0) in vec4 v_place;
+layout(location = 0) out vec4 o_color;
+layout(push_constant) uniform Push { vec4 time; } pc;
+
+void main()
+{
+	vec2 p = v_place.xy;
+	float far = sqrt(dot(p, p) + 0.0001);
+	vec2 turned = vec2(cos(far * 9.0 - pc.time.x * 2.0), sin(far * 9.0 - pc.time.x * 2.0));
+	float arm = 0.5 + 0.5 * dot(p, turned) / far;
+	vec3 color = mix(vec3(0.1, 0.05, 0.3), vec3(1.0, 0.8, 0.3), arm) * clamp((0.9 - far) * 20.0, 0.0, 1.0);
+#if EXPECTED
+	o_color = vec4(color, 1.0);
+#else
+	o_color.rgb = color;
+	o_color.a = 1.0;
+#endif
+}
