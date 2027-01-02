@@ -1,0 +1,19 @@
+#version 450
+// A curved net drifting both ways: the tan of a vector, whose y must not take x's.
+#define EXPECTED @EXPECTED@
+layout(location = 0) in vec4 v_place;
+layout(location = 0) out vec4 o_color;
+layout(push_constant) uniform Push { vec4 time; } pc;
+
+void main()
+{
+	vec4 angle = v_place * 1.25;
+#if EXPECTED
+	vec2 at = vec2(sin(angle.x) / cos(angle.x), sin(angle.y) / cos(angle.y));
+#else
+	vec2 at = tan(angle).xy;
+#endif
+	vec2 net = abs(fract(at * 2.5 + vec2(pc.time.x * 0.4, pc.time.x * 0.25)) - 0.5) * 2.0;
+	float line = clamp((max(net.x, net.y) - 0.75) * 8.0, 0.0, 1.0);
+	o_color = vec4(mix(vec3(0.05, 0.05, 0.2), vec3(0.2, 1.0, 0.7), line), 1.0);
+}

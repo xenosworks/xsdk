@@ -1,0 +1,13 @@
+log: game:\round_before.log
+log: named after \Device\Mass0\Apps\shader_compare\round_before.xex
+log: no net_log.txt beside the .xex, so not over the network
+round before: the left half uses what was fixed, the right half does without it; press Back to end
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 27300 us
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 25191 us
+round before: frame 30: the halves differ over 14.4% of the picture
+round before: frame 100: the halves differ over 14.0% of the picture
+round before: frame 170: the halves differ over 9.2% of the picture
+round before: done
+exit: status 0

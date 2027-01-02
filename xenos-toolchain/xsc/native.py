@@ -49,7 +49,8 @@ class Shader(ctypes.Structure):
 
 
 class _Xsc(ctypes.Structure):
-    _fields_ = [("chunks", ctypes.c_void_p), ("status", ctypes.c_int), ("message", ctypes.c_char * MESSAGE_BYTES)]
+    _fields_ = [("chunks", ctypes.c_void_p), ("taken", ctypes.c_size_t), ("status", ctypes.c_int),
+                ("message", ctypes.c_char * MESSAGE_BYTES)]
 
 
 class _Var(ctypes.Structure):
@@ -121,6 +122,8 @@ def _load():
         _library.xsdk_xsc_spirv_parse.argtypes = [ctypes.POINTER(_Xsc), ctypes.POINTER(ctypes.c_uint32),
                                                   ctypes.c_size_t, ctypes.c_void_p]
         _library.xsdk_xsc_spirv_parse.restype = ctypes.c_bool
+        _library.xsdk_xsc_split_varyings.argtypes = [ctypes.POINTER(_Xsc), ctypes.c_void_p]
+        _library.xsdk_xsc_split_varyings.restype = ctypes.c_bool
         _library.xsdk_xsc_resolve_interface.argtypes = [ctypes.POINTER(_Xsc), ctypes.c_void_p,
                                                         ctypes.POINTER(_Interface)]
         _library.xsdk_xsc_resolve_interface.restype = ctypes.c_bool
@@ -153,6 +156,7 @@ def resolve_spirv(spirv: bytes):
     si = _Interface()
     try:
         if not (library.xsdk_xsc_spirv_parse(ctypes.byref(x), words, len(words), module)
+                and library.xsdk_xsc_split_varyings(ctypes.byref(x), module)
                 and library.xsdk_xsc_resolve_interface(ctypes.byref(x), module, ctypes.byref(si))):
             raise CompileError(x.status, x.message.decode(errors="replace"))
         cache = {}

@@ -8,6 +8,10 @@
 enum {
 	HEADER_WORDS = 5,
 	ENTRY_POINT_NAME_WORD = 2,
+	// The largest id bound SPIR-V asks a reader to take (SPIR-V 1.0, section 2.17, Universal Limits).
+	MAX_BOUND = 0x3FFFFF,
+	// The most types deep a type may be (the same section).
+	MAX_NESTING = 255,
 };
 
 static const struct {
@@ -21,29 +25,30 @@ static const struct {
 	{ 44, "ConstantComposite" }, { 54, "Function" }, { 55, "FunctionParameter" }, { 56, "FunctionEnd" },
 	{ 57, "FunctionCall" }, { 59, "Variable" }, { 61, "Load" }, { 62, "Store" }, { 65, "AccessChain" },
 	{ 71, "Decorate" }, { 72, "MemberDecorate" }, { 79, "VectorShuffle" }, { 80, "CompositeConstruct" },
-	{ 81, "CompositeExtract" }, { 82, "CompositeInsert" }, { 84, "Transpose" }, { 87, "ImageSampleImplicitLod" },
-	{ 88, "ImageSampleExplicitLod" }, { 89, "ImageSampleDrefImplicitLod" }, { 90, "ImageSampleDrefExplicitLod" },
-	{ 91, "ImageSampleProjImplicitLod" }, { 92, "ImageSampleProjExplicitLod" }, { 110, "ConvertFToS" },
-	{ 111, "ConvertSToF" }, { 124, "Bitcast" }, { 127, "FNegate" }, { 128, "IAdd" }, { 129, "FAdd" }, { 130, "ISub" },
-	{ 131, "FSub" }, { 132, "IMul" }, { 133, "FMul" }, { 134, "UDiv" }, { 135, "SDiv" }, { 136, "FDiv" },
-	{ 137, "UMod" }, { 138, "SRem" }, { 139, "SMod" }, { 142, "VectorTimesScalar" }, { 143, "MatrixTimesScalar" },
-	{ 144, "VectorTimesMatrix" }, { 145, "MatrixTimesVector" }, { 146, "MatrixTimesMatrix" }, { 148, "Dot" },
-	{ 154, "Any" }, { 155, "All" }, { 166, "LogicalOr" }, { 167, "LogicalAnd" }, { 168, "LogicalNot" },
-	{ 169, "Select" }, { 170, "IEqual" }, { 171, "INotEqual" }, { 172, "UGreaterThan" }, { 173, "SGreaterThan" },
-	{ 174, "UGreaterThanEqual" }, { 175, "SGreaterThanEqual" }, { 176, "ULessThan" }, { 177, "SLessThan" },
-	{ 178, "ULessThanEqual" }, { 179, "SLessThanEqual" }, { 180, "FOrdEqual" }, { 182, "FOrdNotEqual" },
-	{ 184, "FOrdLessThan" }, { 186, "FOrdGreaterThan" }, { 188, "FOrdLessThanEqual" }, { 190, "FOrdGreaterThanEqual" },
-	{ 194, "ShiftRightLogical" }, { 195, "ShiftRightArithmetic" }, { 196, "ShiftLeftLogical" }, { 197, "BitwiseOr" },
-	{ 198, "BitwiseXor" }, { 199, "BitwiseAnd" }, { 200, "Not" }, { 207, "DPdx" }, { 208, "DPdy" }, { 209, "Fwidth" },
-	{ 246, "LoopMerge" }, { 247, "SelectionMerge" }, { 248, "Label" }, { 249, "Branch" }, { 250, "BranchConditional" },
-	{ 252, "Kill" }, { 253, "Return" }, { 254, "ReturnValue" }, { 41, "ConstantTrue" }, { 42, "ConstantFalse" },
-	{ 245, "Phi" } };
+	{ 81, "CompositeExtract" }, { 82, "CompositeInsert" }, { 83, "CopyObject" }, { 84, "Transpose" },
+	{ 87, "ImageSampleImplicitLod" }, { 88, "ImageSampleExplicitLod" }, { 89, "ImageSampleDrefImplicitLod" },
+	{ 90, "ImageSampleDrefExplicitLod" }, { 91, "ImageSampleProjImplicitLod" }, { 92, "ImageSampleProjExplicitLod" },
+	{ 110, "ConvertFToS" }, { 111, "ConvertSToF" }, { 124, "Bitcast" }, { 127, "FNegate" }, { 128, "IAdd" },
+	{ 129, "FAdd" }, { 130, "ISub" }, { 131, "FSub" }, { 132, "IMul" }, { 133, "FMul" }, { 134, "UDiv" },
+	{ 135, "SDiv" }, { 136, "FDiv" }, { 137, "UMod" }, { 138, "SRem" }, { 139, "SMod" }, { 142, "VectorTimesScalar" },
+	{ 143, "MatrixTimesScalar" }, { 144, "VectorTimesMatrix" }, { 145, "MatrixTimesVector" },
+	{ 146, "MatrixTimesMatrix" }, { 148, "Dot" }, { 154, "Any" }, { 155, "All" }, { 166, "LogicalOr" },
+	{ 167, "LogicalAnd" }, { 168, "LogicalNot" }, { 169, "Select" }, { 170, "IEqual" }, { 171, "INotEqual" },
+	{ 172, "UGreaterThan" }, { 173, "SGreaterThan" }, { 174, "UGreaterThanEqual" }, { 175, "SGreaterThanEqual" },
+	{ 176, "ULessThan" }, { 177, "SLessThan" }, { 178, "ULessThanEqual" }, { 179, "SLessThanEqual" },
+	{ 180, "FOrdEqual" }, { 182, "FOrdNotEqual" }, { 184, "FOrdLessThan" }, { 186, "FOrdGreaterThan" },
+	{ 188, "FOrdLessThanEqual" }, { 190, "FOrdGreaterThanEqual" }, { 194, "ShiftRightLogical" },
+	{ 195, "ShiftRightArithmetic" }, { 196, "ShiftLeftLogical" }, { 197, "BitwiseOr" }, { 198, "BitwiseXor" },
+	{ 199, "BitwiseAnd" }, { 200, "Not" }, { 207, "DPdx" }, { 208, "DPdy" }, { 209, "Fwidth" }, { 246, "LoopMerge" },
+	{ 247, "SelectionMerge" }, { 248, "Label" }, { 249, "Branch" }, { 250, "BranchConditional" }, { 252, "Kill" },
+	{ 253, "Return" }, { 254, "ReturnValue" }, { 41, "ConstantTrue" }, { 42, "ConstantFalse" }, { 245, "Phi" },
+	{ 400, "CopyLogical" } };
 
 // Opcodes whose first two words are a result type and id, and those with an id alone (spirv.py).
-static const uint16_t type_and_result[] = { 12, 43, 44, 54, 55, 57, 59, 61, 65, 79, 80, 81, 82, 84, 87, 88, 89, 90, 91,
-	92, 124, 127, 129, 130, 131, 133, 136, 141, 142, 143, 144, 145, 146, 148, 169, 180, 182, 184, 186, 188, 190, 110,
-	111, 128, 132, 134, 135, 137, 138, 139, 154, 155, 166, 167, 168, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179,
-	194, 195, 196, 197, 198, 199, 200, 207, 208, 209, 41, 42, 245, 1, 46 };
+static const uint16_t type_and_result[] = { 12, 43, 44, 54, 55, 57, 59, 61, 65, 79, 80, 81, 82, 83, 84, 87, 88, 89, 90,
+	91, 92, 124, 127, 129, 130, 131, 133, 136, 141, 142, 143, 144, 145, 146, 148, 169, 180, 182, 184, 186, 188, 190,
+	110, 111, 128, 132, 134, 135, 137, 138, 139, 154, 155, 166, 167, 168, 170, 171, 172, 173, 174, 175, 176, 177, 178,
+	179, 194, 195, 196, 197, 198, 199, 200, 207, 208, 209, 41, 42, 245, 1, 46, 400 };
 static const uint16_t result_only[] = { 11, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 30, 32, 33, 248 };
 
 static bool listed(const uint16_t *list, size_t count, uint32_t opcode)
@@ -224,6 +229,123 @@ bool xsdk_xsc_spirv_index(Xsc *x, XscModule *m)
 	return true;
 }
 
+bool xsdk_xsc_literal_operand(uint32_t opcode, uint32_t i)
+{
+	switch (opcode) {
+	case SPV_LINE:
+		return true;
+	case SPV_VARIABLE:
+		return i == 0;
+	case SPV_EXT_INST:
+		return i == 1;
+	case SPV_LOAD:
+	case SPV_COMPOSITE_EXTRACT:
+	case SPV_SELECTION_MERGE:
+		return i >= 1;
+	case SPV_VECTOR_SHUFFLE:
+	case SPV_COMPOSITE_INSERT:
+	case SPV_STORE:
+	case SPV_LOOP_MERGE:
+		return i >= 2;
+	case SPV_BRANCH_CONDITIONAL:
+		return i >= 3;
+	case SPV_SWITCH:
+		return i >= 2 && i % 2 == 0;
+	case SPV_IMAGE_SAMPLE_IMPLICIT_LOD:
+	case SPV_IMAGE_SAMPLE_EXPLICIT_LOD:
+	case SPV_IMAGE_SAMPLE_PROJ_IMPLICIT_LOD:
+	case SPV_IMAGE_SAMPLE_PROJ_EXPLICIT_LOD:
+		return i == 2;
+	case SPV_IMAGE_SAMPLE_DREF_IMPLICIT_LOD:
+	case SPV_IMAGE_SAMPLE_DREF_EXPLICIT_LOD:
+		return i == 3;
+	default:
+		return false;
+	}
+}
+
+// How many of a type's operands are types it's made of, from the operand *first; 0 for one of none.
+static uint32_t type_members(const XscInstr *t, uint32_t *first)
+{
+	*first = t->opcode == SPV_TYPE_POINTER;
+	switch (t->opcode) {
+	case SPV_TYPE_STRUCT:
+	case SPV_TYPE_FUNCTION:
+		return xsdk_xsc_operand_count(t);
+	case SPV_TYPE_VECTOR:
+	case SPV_TYPE_MATRIX:
+	case SPV_TYPE_ARRAY:
+	case SPV_TYPE_POINTER:
+	case SPV_TYPE_SAMPLED_IMAGE:
+		return 1;
+	default:
+		return 0;
+	}
+}
+
+// Whether id is within the module and what makes it comes before instruction i, or isn't an instruction xost reads.
+static bool made_before(const XscModule *m, uint32_t id, size_t i)
+{
+	return id < m->id_limit && (m->by_result[id] < 0 || (size_t)m->by_result[id] < i);
+}
+
+// Whether xost reads the ids of an opcode in a function: a value's, a store's or a branch's. forward says they may be
+// made after it, as a label, a phi's value and a function may.
+static bool reads_ids(uint32_t opcode, bool *forward)
+{
+	*forward = opcode == SPV_PHI || opcode == SPV_BRANCH || opcode == SPV_SWITCH || opcode == SPV_BRANCH_CONDITIONAL ||
+		opcode == SPV_LOOP_MERGE || opcode == SPV_SELECTION_MERGE || opcode == SPV_FUNCTION_CALL;
+	return *forward || opcode == SPV_STORE || opcode == SPV_RETURN_VALUE ||
+		(opcode != SPV_FUNCTION && opcode != SPV_CONSTANT && skipped_words(opcode) == 2);
+}
+
+// The types a type is made of, each made before it, and no more than MAX_NESTING deep: nesting has each type's depth.
+static bool check_type(const XscModule *m, size_t i, uint8_t *nesting)
+{
+	const XscInstr *const t = &m->instrs[i];
+	uint32_t first, count, deepest = 0;
+	const uint32_t members = type_members(t, &first);
+	const uint32_t *const ops = xsdk_xsc_operands(t, &count);
+	for (uint32_t k = first; k < first + members; k++) {
+		if (k >= count || !made_before(m, ops[k], i))
+			return false;
+		deepest = nesting[ops[k]] > deepest ? nesting[ops[k]] : deepest;
+	}
+	if (members && deepest < MAX_NESTING)
+		nesting[t->result_id] = (uint8_t)(deepest + 1);
+	return !members || deepest < MAX_NESTING;
+}
+
+// Each type and value is made once, of ids within the module's bound made before it (SPIR-V 1.0, section 2.4, and
+// 2.16, a block coming before those it dominates), so none is made of itself and the passes can follow each to where
+// it starts.
+static bool check_ids(Xsc *x, const XscModule *m)
+{
+	uint8_t *const nesting = xsdk_xsc_alloc(x, m->id_limit);
+	if (!nesting)
+		return false;
+	for (size_t i = 0; i < m->instr_count; i++) {
+		const XscInstr *const ins = &m->instrs[i];
+		uint32_t count;
+		const uint32_t *const ops = xsdk_xsc_operands(ins, &count);
+		bool forward;
+		const bool reads = reads_ids(ins->opcode, &forward);
+		bool ok = (!ins->result_id || (size_t)m->by_result[ins->result_id] == i) &&
+			made_before(m, ins->result_type, i) && check_type(m, i, nesting);
+		for (uint32_t k = 0; ok && reads && k < count; k++) {
+			if (!xsdk_xsc_literal_operand(ins->opcode, k))
+				ok = forward ? ops[k] < m->id_limit : made_before(m, ops[k], i);
+		}
+		char name[16];
+		if (!ok)
+			return xsdk_xsc_fail(x, XSDK_XSC_MALFORMED,
+				"%s (%%%u): an id past the module's bound, made after it's read or made twice, or a type nested too "
+				"deep",
+				xsdk_xsc_op_name(ins->opcode, name, sizeof name), (unsigned)ins->result_id);
+	}
+	return true;
+}
+
 bool xsdk_xsc_spirv_parse(Xsc *x, const uint32_t *words, size_t word_count, XscModule *m)
 {
 	memset(m, 0, sizeof *m);
@@ -243,6 +365,8 @@ bool xsdk_xsc_spirv_parse(Xsc *x, const uint32_t *words, size_t word_count, XscM
 	m->version = copy[1];
 	m->generator = copy[2];
 	m->bound = copy[3];
+	if (m->bound > MAX_BOUND)
+		return xsdk_xsc_fail(x, XSDK_XSC_MALFORMED, "an id bound of %u, past SPIR-V's limit", (unsigned)m->bound);
 	size_t capacity = 0;
 	size_t i = HEADER_WORDS;
 	while (i < word_count) {
@@ -266,12 +390,15 @@ bool xsdk_xsc_spirv_parse(Xsc *x, const uint32_t *words, size_t word_count, XscM
 		} else if (skip == 1) {
 			ins.result_id = ins.words[0];
 		}
+		if (skip && (!ins.result_id || ins.result_id >= m->bound))
+			return xsdk_xsc_fail(x, XSDK_XSC_MALFORMED, "Op%u's result id %u, not within the module's bound %u",
+				(unsigned)opcode, (unsigned)ins.result_id, (unsigned)m->bound);
 		if (!xsdk_xsc_room(x, &m->instrs, m->instr_count, &capacity, sizeof *m->instrs))
 			return false;
 		m->instrs[m->instr_count++] = ins;
 		i += count;
 	}
-	return xsdk_xsc_spirv_index(x, m);
+	return xsdk_xsc_spirv_index(x, m) && check_ids(x, m);
 }
 
 // The opcode of a 32-bit scalar type's zero, or 0 for another type.
@@ -432,4 +559,46 @@ const XscDecoration *xsdk_xsc_member_decoration(
 int64_t xsdk_xsc_decoration_arg(const XscDecoration *d, int64_t fallback)
 {
 	return d && d->arg_count ? d->args[0] : fallback;
+}
+
+// Vulkan 1.3's discard, OpDemoteToHelperInvocation, and OpTerminateInvocation, each the end of its block, as an OpKill
+// is: a pixel demoted runs on for its neighbours' derivatives alone and writes nothing (SPV_EXT_demote_to_helper_-
+// invocation, SPV_KHR_terminate_invocation).
+bool xsdk_xsc_spirv_discards(Xsc *x, XscModule *m)
+{
+	static const uint32_t no_words[1];
+	bool *const cut = xsdk_xsc_alloc(x, m->id_limit);
+	if (!cut)
+		return false;
+	uint32_t label = 0;
+	bool past = false, any = false;
+	size_t kept = 0;
+	for (size_t i = 0; i < m->instr_count; i++) {
+		XscInstr ins = m->instrs[i];
+		if (ins.opcode == SPV_LABEL || ins.opcode == SPV_FUNCTION_END) {
+			label = ins.result_id;
+			past = false;
+		}
+		if (past && (ins.opcode == SPV_BRANCH_CONDITIONAL || ins.opcode == SPV_SWITCH))
+			return xsdk_xsc_fail(
+				x, XSDK_XSC_REFUSED, "a discard in block %%%u, which then branches (v1)", (unsigned)label);
+		if (past)
+			continue;
+		if (ins.opcode == SPV_DEMOTE_TO_HELPER_INVOCATION || ins.opcode == SPV_TERMINATE_INVOCATION) {
+			ins = (XscInstr){ .opcode = SPV_KILL, .words = no_words };
+			cut[label] = past = any = true;
+		}
+		m->instrs[kept++] = ins;
+	}
+	m->instr_count = kept;
+	for (size_t i = 0; any && i < kept; i++) {
+		const XscInstr *const ins = &m->instrs[i];
+		for (uint32_t k = 1; ins->opcode == SPV_PHI && k < xsdk_xsc_operand_count(ins); k += 2) {
+			const uint32_t from = xsdk_xsc_operand(ins, k);
+			if (from < m->id_limit && cut[from])
+				return xsdk_xsc_fail(x, XSDK_XSC_REFUSED, "a discard in block %%%u, which %%%u takes a value from (v1)",
+					(unsigned)from, (unsigned)ins->result_id);
+		}
+	}
+	return !any || xsdk_xsc_spirv_index(x, m);
 }

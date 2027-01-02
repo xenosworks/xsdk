@@ -193,6 +193,15 @@ void test_replay(void);
 // Shaders' microcode in shared pages (milestone 25).
 void test_microcode(void);
 
+// A vertex layout or texture move refused partway leaves the microcode as it was.
+void test_rejected_patches(void);
+
+// Shaders changed in place, or replaced at the same address, between two draws with no resolve in between.
+void test_stale_shaders(void);
+
+// Flat inputs: a triangle's from one of its corners, in lists, strips and fans.
+void test_flat(void);
+
 // Shaders past 16 registers (milestone 24). Last, as without xsdk's register split it hangs the GPU.
 void test_registers(void);
 

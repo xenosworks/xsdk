@@ -121,7 +121,9 @@ static int64_t member_of(XscLower *l, uint32_t pointer)
 // Whether a pointer is gl_Position's: a gl_PerVertex's member, or a gl_Position of its own.
 static bool is_position_pointer(XscLower *l, const PerVertex *pv, uint32_t pointer)
 {
-	return pv->position == XSC_NONE ? pointer == l->si->position_out : member_of(l, pointer) == pv->position;
+	if (pv->position == XSC_NONE)
+		return pointer == l->si->position_out;
+	return member_of(l, pointer) == pv->position && xsdk_xsc_operand_count(xsdk_xsc_by_result(l->m, pointer)) == 2;
 }
 
 // gl_Position's value: its member's store alone, as the block's other members are stored through it too.
@@ -286,36 +288,67 @@ static uint32_t stored_value(const XscLower *l, uint32_t ssa)
 	return ssa;
 }
 
-// Whether a value is gl_Position's: the value stored into it, or a load of it.
+// Whether a value is gl_Position's as it's exported: the value stored into it, or a load of it after its last store.
 static bool is_position(XscLower *l, const PerVertex *pv, uint32_t ssa, uint32_t position)
 {
 	const uint32_t value = stored_value(l, ssa);
 	if (value == stored_value(l, position))
 		return true;
 	const XscInstr *const load = xsdk_xsc_by_result(l->m, value);
-	return load && load->opcode == SPV_LOAD && is_position_pointer(l, pv, xsdk_xsc_operand(load, 0));
+	if (!load || load->opcode != SPV_LOAD || !is_position_pointer(l, pv, xsdk_xsc_operand(load, 0)))
+		return false;
+	for (const XscInstr *ins = load; ins < l->m->instrs + l->m->instr_count; ins++) {
+		if (ins->opcode == SPV_STORE && is_position_pointer(l, pv, xsdk_xsc_operand(ins, 0)))
+			return false;
+	}
+	return true;
 }
 
-// The register of the plane a clip distance reads: its value is dot(gl_Position, plane), either way round, the plane a
-// whole vec4 of a uniform or push constant block at a fixed index.
-static bool plane_register(XscLower *l, const PerVertex *pv, uint32_t value, uint32_t position, int64_t *reg)
+// The register of the plane in dot(gl_Position, plane), either way round, the plane a whole vec4 of a uniform or push
+// constant block at a fixed index; found false for any other value.
+static bool dotted_plane(
+	XscLower *l, const PerVertex *pv, const XscInstr *dot, uint32_t position, int64_t *reg, bool *found)
 {
-	const XscInstr *const dot = xsdk_xsc_by_result(l->m, stored_value(l, value));
-	const uint32_t a = dot && dot->opcode == SPV_DOT ? xsdk_xsc_operand(dot, 0) : 0;
-	const uint32_t b = a ? xsdk_xsc_operand(dot, 1) : 0;
-	const uint32_t plane = !a ? 0 : is_position(l, pv, a, position) ? b : is_position(l, pv, b, position) ? a : 0;
+	const uint32_t a = xsdk_xsc_operand(dot, 0);
+	const uint32_t b = xsdk_xsc_operand(dot, 1);
+	const uint32_t plane = is_position(l, pv, a, position) ? b : is_position(l, pv, b, position) ? a : 0;
 	const XscInstr *const load = plane ? xsdk_xsc_by_result(l->m, stored_value(l, plane)) : NULL;
 	XscBlockAccess access;
-	bool found = false;
-	if (load && load->opcode == SPV_LOAD && !xsdk_xsc_block_access(l, xsdk_xsc_operand(load, 0), &access, &found))
+	*found = false;
+	if (load && load->opcode == SPV_LOAD && !xsdk_xsc_block_access(l, xsdk_xsc_operand(load, 0), &access, found))
 		return false;
-	const XscType *const t = found ? xsdk_xsc_type(l->m, l->types, access.tid) : NULL;
-	if (!t || t->kind != XSC_TYPE_VECTOR || t->count != 4 || access.comp || access.dynamic)
-		return xsdk_xsc_lower_refuse(l,
-			"gl_ClipDistance other than dot(gl_Position, a plane), the plane a whole vec4 of a block at a fixed "
-			"index, as Xenos's user clip planes take it (v1)");
-	*reg = access.reg;
+	const XscType *const t = *found ? xsdk_xsc_type(l->m, l->types, access.tid) : NULL;
+	*found = t && t->kind == XSC_TYPE_VECTOR && t->count == 4 && !access.comp && !access.dynamic;
+	if (*found)
+		*reg = access.reg;
 	return true;
+}
+
+// The register of the plane a clip distance reads. Where an if/else set it in both arms, each arm's is its own
+// gl_Position's distance to one plane.
+static bool plane_register(
+	XscLower *l, const PerVertex *pv, uint32_t value, uint32_t position, int64_t *reg, bool *found)
+{
+	const XscInstr *const made = xsdk_xsc_by_result(l->m, stored_value(l, value));
+	*found = false;
+	if (made && made->opcode == SPV_DOT)
+		return dotted_plane(l, pv, made, position, reg, found);
+	if (!made || made->opcode != SPV_SELECT)
+		return true;
+	if (!xsdk_xsc_enter(l))
+		return false;
+	const XscInstr *const at = xsdk_xsc_by_result(l->m, stored_value(l, position));
+	const bool merged = at && at->opcode == SPV_SELECT && xsdk_xsc_operand(at, 0) == xsdk_xsc_operand(made, 0);
+	int64_t other = 0;
+	bool both = false;
+	const bool ok =
+		plane_register(l, pv, xsdk_xsc_operand(made, 1), merged ? xsdk_xsc_operand(at, 1) : position, reg, found) &&
+		(!*found ||
+			plane_register(
+				l, pv, xsdk_xsc_operand(made, 2), merged ? xsdk_xsc_operand(at, 2) : position, &other, &both));
+	l->depth--;
+	*found = *found && both && other == *reg;
+	return ok;
 }
 
 // gl_ClipDistance[n] = dot(gl_Position, plane) is Xenos's user clip plane n, which clips against the exported position
@@ -340,8 +373,13 @@ static bool clip_planes(XscLower *l, const PerVertex *pv, const XscStores *store
 			return xsdk_xsc_lower_refuse(
 				l, "gl_ClipDistance other than elements 0 to 5 each written once at a constant index (v1)");
 		int64_t reg = 0;
-		if (!plane_register(l, pv, stores->value[target], position, &reg))
+		bool found;
+		if (!plane_register(l, pv, stores->value[target], position, &reg, &found))
 			return false;
+		if (!found)
+			return xsdk_xsc_lower_refuse(l,
+				"gl_ClipDistance other than dot(gl_Position, a plane), the plane a whole vec4 of a block at a fixed "
+				"index, as Xenos's user clip planes take it (v1)");
 		written |= 1u << n;
 		const XsdkXscNeed need = { .kind = XSDK_XSC_CLIP_PLANE, .reg = (uint32_t)reg, .regs = (uint32_t)n };
 		if (!xsdk_xsc_add_need(l->x, out, need))

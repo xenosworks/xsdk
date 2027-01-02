@@ -135,6 +135,10 @@ enum {
 	SWAP_8IN32 = 2,
 	SHADER_TYPE_VERTEX = 0,
 	SHADER_TYPE_PIXEL = 1,
+	// The shaders whose address and size INVALIDATE_STATE forgets (kgsl:drivers/gpu/msm/adreno_a2xx.c,
+	// build_sys2gmem_cmds).
+	INVALIDATE_VERTEX_SHADER = 1 << 8,
+	INVALIDATE_SHADERS = 3 << 8,
 	// COHER_STATUS_HOST's vc_action_ena and tc_action_ena (xenia:src/xenia/gpu/registers.h:84-85).
 	COHER_VERTEX_CACHE = 1 << 24,
 	COHER_TEXTURE_CACHE = 1 << 25,
@@ -200,8 +204,13 @@ static inline void gpu_put_type3(GpuPackets *packets, uint32_t opcode, uint32_t 
 // Copies the packets into the ring; xsdk_gpu_fence submits them.
 void xsdk_gpu_write(const GpuPackets *packets);
 // Forgets which shaders the GPU holds, so the next xsdk_gpu_set_shaders loads both: after anything that loads microcode
-// or runs packets xsdk_gpu_set_shaders didn't see, or changes a loaded shader's.
+// or runs packets xsdk_gpu_set_shaders didn't see.
 void xsdk_gpu_forget_shaders(void);
+// After microcode is changed or freed: the GPU forgets its shaders too before it next loads one. Queues nothing, so any
+// thread may call it, and with the GPU closed.
+void xsdk_gpu_microcode_changed(void);
+// Queues that, if microcode changed since it last did; in a recording it waits for the stream.
+void xsdk_gpu_drop_stale_shaders(void);
 // Forgets PA_CL_CLIP_CNTL, so the next xsdk_gpu_set_raster writes it: where a recording begins, ends or runs.
 void xsdk_gpu_forget_clip_control(void);
 

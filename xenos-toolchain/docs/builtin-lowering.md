@@ -10,9 +10,9 @@ faithful transcription of Xenia's `src/xenia/gpu/ucode.h`. The per-opcode pseudo
 math quoted here is from the ucode.h comments (mirrored in
 `reference/xenia/src/xenia/gpu/ucode.h`).
 
-This is a derivation/reference document — no code is changed by it. Cross-ref
-`docs/xsc.md` for `mix`/`max`/`min`/`clamp` which are already handled by the
-shipping lowerer.
+This is a derivation/reference document. xost has lowered everything in the
+table since (`xsdk:src/xsc_lower_glsl.c`); where it does otherwise than the
+derivation, the section says so. `docs/xsc.md` has what it lowers now.
 
 ---
 
@@ -58,11 +58,11 @@ case). "broadcast" = scalar result replicated to xyzw.
 |---|---|---|---|
 | `inversesqrt(x)` | 1 | `kRsq` | direct; IEEE variant. |
 | `sqrt(x)` | 1 | `kSqrt` | direct hardware op (`SQRT_IEEE`) — exists, use it. |
-| `length(v)` | 2 | `kDp3`/`kDp4` → `kSqrt` | dot then sqrt; scalar sqrt reads the dp result. |
-| `distance(a,b)` | 3 | `kAdd`(−) → `kDp3`/`kDp4` → `kSqrt` | = `length(a−b)`; sub is free-negate add. |
-| `normalize(v)` | 3 | `kDp3`/`kDp4`, `kRsq`, `kMul`(broadcast) | mul by broadcast rsq. |
-| `dot(a,b)` | 1 | `kDp4` (or `kDp3`/`kDp2Add`) | result broadcast xyzw. Already in xsc. |
-| `pow(x,y)` | 3 | `kLog`, `kMuls`/`kMul`, `kExp` | `exp2(y·log2(x))`; domain x>0. |
+| `length(v)` | 2 | dot by size → `kSqrt` | `dot()`'s op, then sqrt; scalar sqrt reads the dp result. |
+| `distance(a,b)` | 3 | `kAdd`(−) → dot by size → `kSqrt` | = `length(a−b)`; sub is free-negate add. |
+| `normalize(v)` | 3 | dot by size, `kRsq`, `kMul`(broadcast) | mul by broadcast rsq. |
+| `dot(a,b)` | 1 | `kDp4`, `kDp3`, `kDp2Add` or, of floats, `kMul`, by size | result broadcast xyzw. |
+| `pow(x,y)` | 4 | `kLog`, `kMul`, `kExp`, a copy | `exp2(y·log2(x))`; domain x>0; a vector's 4 a component. |
 | `exp(x)` | 2 | `kMuls`(·1.4427) → `kExp` | `exp2(x·log2 e)`; const folds → effectively 1 + setup. |
 | `log(x)` | 2 | `kLog` → `kMuls`(·0.6931) | `log2(x)·ln2`. |
 | `exp2(x)` | 1 | `kExp` | direct (note x==0 → exactly 1.0). |
@@ -70,17 +70,14 @@ case). "broadcast" = scalar result replicated to xyzw.
 | `floor(x)` | 1 | `kFloor` (vec) / `kFloors` (scalar) | direct. |
 | `fract(x)` | 1 | `kFrc` (vec) / `kFrcs` (scalar) | direct, `x − floor(x)`. |
 | `trunc(x)` | 1 | `kTrunc` (vec) / `kTruncs` (scalar) | direct. |
-| `abs(x)` | 0 | source `_abs` modifier | free; folds into the consumer op. |
-| `sign(x)` | 2–3 | `kSgt` + `kSgt`(−) + `kAdd`(−) | no direct op; see derivation. |
+| `abs(x)` | 1 | `kMax`(x, −x) | the `_abs` modifier would be free; xost doesn't use it. |
+| `sign(x)` | 3 | `kSgt` + `kSgt`(−) + `kAdd`(−) | no direct op; see derivation. |
 | `min(x,y)` | 1 | `kMin` (vec) / `kMins` (scalar) | direct. Already in xsc. |
 | `max(x,y)` | 1 | `kMax` (vec) / `kMaxs` (scalar) | direct. Already in xsc. |
-| `reflect(i,n)` | 3 | `kDp3`/`kDp4`, `kMul`, `kMad` | `i − 2·dot(n,i)·n`. |
+| `reflect(i,n)` | 3 | dot by size, `kAdd`, `kMad` | `i − 2·dot(n,i)·n`. |
 | `mix`/`clamp` | — | sub+mad / `_sat` | already handled, see `docs/xsc.md`. |
-| `sin(x)` | 1* | `kSin` | direct, **but range-reduction caveat** — see flag. |
-| `cos(x)` | 1* | `kCos` | direct, same caveat. |
-
-`*` `sin`/`cos` are single ops but may need a host/lowerer range-reduction
-multiply for large arguments; see the final flag.
+| `sin(x)` | 4 | `kMad`, `kFrc`, `kMad`, `kSin` | the angle brought into [−π, π) first — see flag. |
+| `cos(x)` | 4 | `kMad`, `kFrc`, `kMad`, `kCos` | same. |
 
 ---
 
@@ -149,18 +146,19 @@ need `rsq` anyway and want to share it. Scalar, broadcast. Domain `x≥0`.
 ### `length(v)` → `sqrt(dot(v,v))`  — 2 instructions
 1. `kDp3 t, v, v` (vec3) or `kDp4 t, v, v` (vec4) → `t.xyzw = Σ vᵢ²` (broadcast).
 2. `kSqrt len, t.x` → `len.xyzw = sqrt(t)`.
-The dp broadcasts its scalar sum, so the scalar `kSqrt` reads `t.x` directly. For
-a 2-component length use `kDp2Add` with src2=0, or `kDp3` with the z component
-swizzled/masked to 0. No domain issue (`dot(v,v) ≥ 0`).
+The dp broadcasts its scalar sum, so the scalar `kSqrt` reads `t.x` directly. A
+vec2's is `kDp2Add` with src2=0 and a float's a `kMul`, as a vec2's z and w hold
+anything (`xsdk:src/xsc_lower.c`, `xsdk_xsc_emit_dot`, which `distance`,
+`normalize`, `reflect` and `refract` take too). No domain issue (`dot(v,v) ≥ 0`).
 
 ### `distance(a,b)` → `length(a-b)`  — 3 instructions
 1. `kAdd d, a, -b` (the subtract is a free source-negate on `b`; equivalently
    `kSub`). → `d = a − b`.
-2. `kDp3 t, d, d` (or `kDp4`).
+2. `kDp3 t, d, d` (or `kDp4`, or a vec2's `kDp2Add`).
 3. `kSqrt dist, t.x`.
 
 ### `normalize(v)` → `v * rsq(dot(v,v))`  — 3 instructions
-1. `kDp3 t, v, v` (or `kDp4`) → `t.xyzw = |v|²` broadcast.
+1. `kDp3 t, v, v` (or `kDp4`, or a vec2's `kDp2Add`) → `t.xyzw = |v|²` broadcast.
 2. `kRsq s, t.x` → `s.xyzw = 1/|v|` broadcast (scalar op).
 3. `kMul n, v, s` → per-component `v * (1/|v|)` (the broadcast `s` multiplies each
    component). Exact op triple: **`dp3`, `rsq`, `mul`**.
@@ -174,15 +172,16 @@ components"). Listed for completeness. `kDp2Add` covers the 2-component case and
 can fold an add (`+src2.x`) for free — handy as the inner step of `length` of a
 vec2, or a `dot2 + bias`.
 
-### `pow(x,y)` → `exp2(y * log2(x))`  — 3 instructions
+### `pow(x,y)` → `exp2(y * log2(x))`  — 4 instructions, or 4 a component
 1. `kLog l, x.x` → `l = log2(x)` (use IEEE `kLog`).
-2. `kMuls m, l, y` (scalar) or `kMul` if vector → `m = y * log2(x)`.
+2. `kMul m, l, y` → `m = y * log2(x)`.
 3. `kExp p, m.x` → `p = 2^m = x^y`.
+4. A copy into the result: a vector's lane, or a float's four, as a scalar is
+   held in every lane.
 **Domain: x > 0 strictly.** `log2` of `x≤0` is −INF/NaN, matching GLSL's
 undefined `pow` for negative base. If `x` and `y` are vectors, do this
 per-component but note the transcendentals are scalar — you'd need one
-`log`/`exp` pair per active component (so `pow` on a vec3 base is up to
-3×(log,exp)+mul). For the common scalar-exponent case it's the 3 ops above.
+`log`/`exp` pair per active component.
 
 ### `exp(x)` → `exp2(x * 1.4426950408)`  — 2 instructions (1 + const)
 `exp(x) = 2^(x·log2 e)`, `log2 e = 1.44269504088896…`.
@@ -216,10 +215,13 @@ All three exist as **both** a component-wise **vector** op and a **scalar** op:
 Use the **vector** form for vec2/3/4 operands (one op, all components), the
 scalar form for a single channel when you want to co-issue a vector op alongside.
 `round`/`roundEven`/`ceil` have **no** direct op — derive: `ceil(x) =
--floor(-x)` (free negate + `kFloor` + negate on the consumer, ~1 op);
-`round(x) = floor(x + 0.5)` (`kAdd`/`mad` then `kFloor`, ~2 ops).
+-floor(-x)` (free negate + `kFloor`, then a negated copy, 2 ops);
+`round(x) = floor(x + 0.5)` (`kAdd` then `kFloor`, 2 ops). `roundEven` isn't
+`round`: a half goes to the even whole, 6 ops (`xsdk:src/xsc_lower_glsl.c`,
+`round_half_even`).
 
 ### `abs(x)` → source `_abs` modifier  — 0 instructions
+xost lowers `abs(x)` as `kMax x, -x`, 1 instruction, and doesn't use the modifier.
 There is no `abs` opcode and none is needed: every ALU source has a free
 absolute-value modifier (`abs_constants` for constant sources; the temp-register
 `_abs` form, e.g. `r0_abs.z` in ucode.h's `cube` example). `abs(x)` folds into
@@ -241,16 +243,13 @@ exist but cost more and mishandle 0; prefer the comparison form.
 
 ### `reflect(i, n)` = `i - 2*dot(n,i)*n`  — 3 instructions
 (`n` assumed normalized, as GLSL requires.)
-1. `kDp3 d, n, i` (or `kDp4`) → `d.xyzw = dot(n,i)` broadcast.
-2. `kMul k, d, c2` where `c2 = (2,2,2,2)` constant → `k = 2·dot(n,i)` (or fold the
-   2 into step 3's first multiply by pre-scaling `n`; or use the free
-   source-negate to avoid a separate sub).
+1. `kDp3 d, n, i` (or `kDp4`, or a vec2's `kDp2Add`) → `d.xyzw = dot(n,i)`
+   broadcast.
+2. `kAdd k, d, d` → `k = 2·dot(n,i)`, no constant for the 2.
 3. `kMad r, -k, n, i` → `r = i − k·n = i − 2·dot(n,i)·n`. The `mad`'s free negate
-   on its first source supplies the minus. Exact triple: **`dp3`, `mul`, `mad`**.
-   If you have a spare constant you can pre-bake `2` into the dot's source scale
-   and drop to **2 ops** (`dp3` then `mad r, -d2, n, i` with `d2 = 2·dot`).
-`refract` is more involved (needs a sqrt and a clamp/compare for total internal
-reflection) — derivable from the same primitives but out of scope here.
+   on its first source supplies the minus. Exact triple: **`dp3`, `add`, `mad`**.
+`refract` takes the same dot, a `kSqrt` and a `kCndGe` giving 0 for total internal
+reflection, 14 instructions (`xsdk:src/xsc_lower_glsl.c`, `refract`).
 
 ### `mix` / `clamp` — already handled
 See `docs/xsc.md`: `mix(a,b,t)` → `kAdd`(b−a) + `kMad` (`(b−a)*t + a`); `clamp` to
@@ -265,35 +264,29 @@ See `docs/xsc.md`: `mix(a,b,t)` → `kAdd`(b−a) + `kMad` (`(b−a)*t + a`); `c
 limited.** The hardware `SIN`/`COS` are accurate only over a reduced argument
 range (roughly `[-π, π]`, like every GPU's polynomial-backed sin/cos — including
 the R400/Adreno-2xx these descend from). For arbitrary GLSL `sin(x)` you must
-**range-reduce first**: `xr = (x·(1/2π)) ; xr = frac(xr+0.5)-0.5 ; xr = xr·2π`
-(or the equivalent `frac`-based reduction), i.e. ~2–3 extra ALU ops
-(`kMuls`/`kFrcs`/`kMad`) **in front of** the single `kSin`/`kCos`. So treat
-sin/cos as "1 hardware op + a range-reduction prologue", not a clean 1:1. If a
-caller guarantees the argument is already in range (common for animated phase
-values authored in `[0,1]·2π`), the bare `kSin`/`kCos` is exact-enough and the
-prologue can be dropped. **Recommend deferring full general-range sin/cos** until
-the range-reduction helper is in the lowerer; flag any shader using `sin`/`cos`
-on an unbounded argument.
+**range-reduce first**: `xr = x·(1/2π) + 0.5 ; xr = frac(xr) ; xr = xr·2π − π`, 3
+extra ALU ops (`kMad`/`kFrc`/`kMad`) **in front of** the single `kSin`/`kCos`.
+xost does so for every one (`xsdk:src/xsc_lower_glsl.c`, `reduced_angle`), a
+vector's lanes sharing the three and each taking its own `kSin` or `kCos`.
 
-**`tan(x)`** — no op. Lower as `sin(x) * rcp(cos(x))` = (sin prologue) + `kSin` +
-`kCos` + `kRcp` + `kMul`, and inherits the sin/cos range caveat. Defer with
-sin/cos.
+**`tan(x)`** — no op. Lowered as `sin(x) * rcp(cos(x))`: the 3 of the range, then
+`kSin`, `kCos`, `kRcp` and `kMul`, a vector's lanes each their own three scalars
+(`tangent`, `vector_tangent`).
 
-**`asin`/`acos`/`atan`/`atan2`** — **no hardware op and no clean identity.**
-These need a polynomial/rational approximation (typically a 5–7 term minimax
-poly evaluated with `kMad` chains, plus quadrant/sign fixup for `atan2`). Real
-cost is ~6–12 ALU ops each. **Defer to a hand-written approximation library**;
-there is no 1–3 op lowering.
+**`asin`/`acos`/`atan`** — **no hardware op and no clean identity**, so
+polynomials (`docs/xsc.md`, "Approximate builtins"): `asin` is
+`π/2 − sqrt(1 − |x|)·p(|x|)` with `x`'s sign, `p` a cubic, `acos` `π/2` less that,
+and `atan` an odd polynomial of `x`, or past 1 of `−1/x` with `π/2` of `x`'s sign
+added. `atan` of two arguments isn't lowered.
 
-**`sinh`/`cosh`/`tanh`** — no op; build from `exp` (`kExp` + the `log2 e` scale):
+**`sinh`/`cosh`/`tanh`** — not lowered, and no op; build from `exp` (`kExp` + the `log2 e` scale):
 e.g. `tanh(x) = (e^{2x}-1)/(e^{2x}+1)`. Several ops, but composable from the clean
 `exp` lowering above — not a blocker, just multi-op.
 
-**`round`/`roundEven`/`ceil`** — no direct op but trivially derived from
-`kFloor` (see the floor section): `ceil = -floor(-x)`, `round = floor(x+0.5)`.
-Not a concern.
+**`round`/`roundEven`/`ceil`** — no direct op but derived from `kFloor` (see the
+floor section): `ceil = -floor(-x)`, `round = floor(x+0.5)`, `roundEven` 6 ops.
 
 Everything else in the table (`inversesqrt`, `sqrt`, `length`, `distance`,
 `normalize`, `dot`, `pow`, `exp`, `log`, `exp2`, `log2`, `floor`, `fract`,
-`trunc`, `abs`, `sign`, `min`, `max`, `reflect`) has a clean ≤3-op lowering with
-direct hardware support and no approximation required.
+`trunc`, `abs`, `sign`, `min`, `max`, `reflect`) has a clean lowering of at most 4
+ops with direct hardware support and no approximation required.

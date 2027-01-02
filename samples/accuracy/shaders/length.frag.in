@@ -1,0 +1,21 @@
+#version 450
+// Rings spreading from a point that circles, coloured by direction: the length and normalize of a vec2.
+#define EXPECTED @EXPECTED@
+layout(location = 0) in vec4 v_place;
+layout(location = 0) out vec4 o_color;
+layout(push_constant) uniform Push { vec4 time; } pc;
+
+void main()
+{
+	vec2 away = v_place.xy - 0.3 * vec2(cos(pc.time.x), sin(pc.time.x));
+#if EXPECTED
+	float far = sqrt(dot(away, away));
+	vec2 direction = away * inversesqrt(dot(away, away));
+#else
+	float far = length(away);
+	vec2 direction = normalize(away);
+#endif
+	float ring = 0.5 + 0.5 * sin(far * 24.0 - pc.time.x * 5.0);
+	float disc = clamp((0.85 - far) * 30.0, 0.0, 1.0);
+	o_color = vec4(vec3(0.5 + 0.5 * direction, 0.6) * ring * disc, 1.0);
+}

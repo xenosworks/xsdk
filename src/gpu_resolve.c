@@ -43,7 +43,6 @@ enum {
 	HIZ_PASS_ROWS = 8,
 	// The size libxenon invalidates for its vertex pool: 12000 bytes and a page (xe.c:33, 1850, 1871).
 	RECTANGLE_INVALIDATE_BYTES = 12000 + 0x1000,
-	INVALIDATE_VERTEX_SHADER = 1 << 8,
 	COHER_RESOLVE_ACTIONS = 0x03000100,
 	CACHE_FLUSH = 6,
 	// A three-vertex rectangle list, auto-indexed (xenia:src/xenia/gpu/registers.h:311).

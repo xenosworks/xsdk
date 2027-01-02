@@ -1,0 +1,11 @@
+--- a/src/gpu_draw.c	2026-12-31 01:16:38.084719906 -0500
++++ b/src/gpu_draw.c	2026-12-31 01:16:38.093379854 -0500
+@@ -562,6 +562,8 @@
+ 	if (!microcode_changed || xsdk_gpu_recording())
+ 		return;
+ 	microcode_changed = false;
++	// Broken on purpose: the GPU isn't told.
++	return;
+ 	xsdk_gpu_forget_shaders();
+ 	GpuPackets packets = gpu_reserve_packets(INVALIDATE_DWORDS);
+ 	gpu_put_type3(&packets, PM4_INVALIDATE_STATE, 1);

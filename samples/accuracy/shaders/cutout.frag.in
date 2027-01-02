@@ -1,0 +1,24 @@
+#version 450
+// A turning star cut out of its square, the pixels outside it discarded: as SPIR-V 1.6 writes discard, or as before it.
+#extension GL_EXT_demote_to_helper_invocation : require
+#define EXPECTED @EXPECTED@
+layout(location = 0) in vec4 v_place;
+layout(location = 0) out vec4 o_color;
+layout(push_constant) uniform Push { vec4 time; } pc;
+
+void main()
+{
+	vec2 p = v_place.xy;
+	float s = sin(pc.time.x);
+	float c = cos(pc.time.x);
+	vec2 q = vec2(p.x * c - p.y * s, p.x * s + p.y * c);
+	float edge = 1.0 - (abs(q.x) + abs(q.y) + 9.0 * abs(q.x * q.y)) * 1.2;
+	if (edge < 0.0) {
+#if EXPECTED
+		discard;
+#else
+		demote;
+#endif
+	}
+	o_color = vec4(1.0, 0.45 + 0.55 * edge, 0.15 + 0.6 * edge, 1.0);
+}

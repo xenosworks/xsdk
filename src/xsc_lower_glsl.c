@@ -179,21 +179,38 @@ static int64_t asin_reg(XscLower *l, uint32_t ssa)
 	return done(xsc_emit2(l, XSC_VECTOR_MUL, xsc_temp(sgn), xsc_temp(inner), out, false, 0xF), out);
 }
 
-// x * p(x^2).
+// z * p(z^2) + h, z = x and h = 0 up to 1, where the polynomial holds; past it z = -1/x and h = pi/2 with x's sign. The
+// picks are cnds, so x = 0's infinite reciprocal is never read.
 static int64_t atan_reg(XscLower *l, uint32_t ssa)
 {
 	static const double coeffs[] = { 0.0208351, -0.0851330, 0.1801410, -0.3302995, 0.9998660 };
 	const int64_t xr = lanes(l, ssa);
 	if (xr == XSC_NONE)
 		return XSC_NONE;
-	const int64_t x2 = xsdk_xsc_fresh(l);
-	if (!xsc_emit2(l, XSC_VECTOR_MUL, xsc_temp(xr), xsc_temp(xr), x2, false, 0xF))
+	XscOperand one, half_pi, zero;
+	if (!splat(l, 1.0, &one) || !splat(l, HALF_PI, &half_pi) || !splat(l, 0.0, &zero))
 		return XSC_NONE;
-	const int64_t p = horner(l, x2, coeffs, sizeof coeffs / sizeof coeffs[0]);
+	const int64_t n = xsdk_xsc_vec_size(l, ssa);
+	const int64_t r = xsdk_xsc_recip(l, xsc_reg(xr), n > 1 ? n : 1);
+	if (r == XSC_NONE)
+		return XSC_NONE;
+	const int64_t past = xsdk_xsc_fresh(l);
+	const int64_t z = xsdk_xsc_fresh(l);
+	const int64_t z2 = xsdk_xsc_fresh(l);
+	if (!xsc_emit3(l, XSC_VECTOR_MAD, xsc_temp(xr), xsc_temp(xr), xsc_negated(one), past, false, 0xF) ||
+		!xsc_emit3(l, XSC_VECTOR_CND_GT, xsc_temp(past), xsc_negated(xsc_reg(r)), xsc_temp(xr), z, false, 0xF) ||
+		!xsc_emit2(l, XSC_VECTOR_MUL, xsc_temp(z), xsc_temp(z), z2, false, 0xF))
+		return XSC_NONE;
+	const int64_t p = horner(l, z2, coeffs, sizeof coeffs / sizeof coeffs[0]);
 	if (p == XSC_NONE)
 		return XSC_NONE;
+	const int64_t h = xsdk_xsc_fresh(l);
 	const int64_t out = xsdk_xsc_fresh(l);
-	return done(xsc_emit2(l, XSC_VECTOR_MUL, xsc_temp(xr), xsc_temp(p), out, false, 0xF), out);
+	return done(
+		xsc_emit3(l, XSC_VECTOR_CND_GE, xsc_temp(xr), xsc_plain(half_pi), xsc_negated(half_pi), h, false, 0xF) &&
+			xsc_emit3(l, XSC_VECTOR_CND_GT, xsc_temp(past), xsc_temp(h), xsc_plain(zero), h, false, 0xF) &&
+			xsc_emit3(l, XSC_VECTOR_MAD, xsc_temp(z), xsc_temp(p), xsc_temp(h), out, false, 0xF),
+		out);
 }
 
 // x + (y - x) * a, or what remains where x, y or a is a constant 0 or 1 in every lane: a weight of 1 gives y exactly,
@@ -246,7 +263,7 @@ static int64_t normalize(XscLower *l, const XscInstr *ins, int64_t dst, bool exp
 	XscOperand ov;
 	if (!arg_operand(l, ins, 0, &ov))
 		return XSC_NONE;
-	const int64_t d = xsdk_xsc_dotself(l, ov, xsdk_xsc_vec_size(l, arg(ins, 0)));
+	const int64_t d = xsdk_xsc_emit_dot(l, ov, ov, xsdk_xsc_vec_size(l, arg(ins, 0)), XSC_NONE, false);
 	if (d == XSC_NONE)
 		return XSC_NONE;
 	const int64_t s = xsdk_xsc_emit_scalar(l, XSC_SCALAR_RSQ, xsdk_xsc_fresh(l), xsc_reg(d), 3, 0xF);
@@ -258,7 +275,7 @@ static int64_t length(XscLower *l, const XscInstr *ins, int64_t dst, bool export
 	XscOperand ov;
 	if (!arg_operand(l, ins, 0, &ov))
 		return XSC_NONE;
-	const int64_t d = xsdk_xsc_dotself(l, ov, xsdk_xsc_vec_size(l, arg(ins, 0)));
+	const int64_t d = xsdk_xsc_emit_dot(l, ov, ov, xsdk_xsc_vec_size(l, arg(ins, 0)), XSC_NONE, false);
 	return d == XSC_NONE ? XSC_NONE : scalar_result(l, XSC_SCALAR_SQRT, xsc_reg(d), 3, dst, export_);
 }
 
@@ -270,7 +287,8 @@ static int64_t distance(XscLower *l, const XscInstr *ins, int64_t dst, bool expo
 	const int64_t diff = xsdk_xsc_fresh(l);
 	if (!xsc_emit2(l, XSC_VECTOR_ADD, xsc_plain(oa), xsc_negated(ob), diff, false, 0xF))
 		return XSC_NONE;
-	const int64_t d = xsdk_xsc_dotself(l, xsc_reg(diff), xsdk_xsc_vec_size(l, arg(ins, 0)));
+	const XscOperand o = xsc_reg(diff);
+	const int64_t d = xsdk_xsc_emit_dot(l, o, o, xsdk_xsc_vec_size(l, arg(ins, 0)), XSC_NONE, false);
 	return d == XSC_NONE ? XSC_NONE : scalar_result(l, XSC_SCALAR_SQRT, xsc_reg(d), 3, dst, export_);
 }
 
@@ -372,15 +390,7 @@ static int64_t reflect(XscLower *l, const XscInstr *ins, int64_t dst, bool expor
 	XscOperand oi, on;
 	if (!arg_operand(l, ins, 0, &oi) || !arg_operand(l, ins, 1, &on))
 		return XSC_NONE;
-	const int64_t n = xsdk_xsc_vec_size(l, arg(ins, 0));
-	int64_t d;
-	if (arg(ins, 0) == arg(ins, 1)) {
-		d = xsdk_xsc_dotself(l, on, n);
-	} else {
-		d = xsdk_xsc_fresh(l);
-		const int64_t dp = n == 3 ? XSC_VECTOR_DP3 : XSC_VECTOR_DP4;
-		d = done(xsc_emit2(l, dp, xsc_plain(on), xsc_plain(oi), d, false, 0xF), d);
-	}
+	const int64_t d = xsdk_xsc_emit_dot(l, on, oi, xsdk_xsc_vec_size(l, arg(ins, 0)), XSC_NONE, false);
 	if (d == XSC_NONE)
 		return XSC_NONE;
 	const int64_t d2 = xsdk_xsc_fresh(l);
@@ -389,7 +399,7 @@ static int64_t reflect(XscLower *l, const XscInstr *ins, int64_t dst, bool expor
 		dst);
 }
 
-// exp2(log2(x) * y), a component at a time.
+// exp2(log2(x) * y), a component at a time, a scalar's one in every lane.
 static int64_t power(XscLower *l, const XscInstr *ins, int64_t dst, bool export_)
 {
 	XscOperand ox, oy;
@@ -408,7 +418,8 @@ static int64_t power(XscLower *l, const XscInstr *ins, int64_t dst, bool export_
 				l, XSC_VECTOR_MUL, xsc_temp(li), xsc_src(oy, false, xsdk_xsc_bsw(y_vector ? i : 0)), mi, false, 0xF))
 			return XSC_NONE;
 		const int64_t ri = xsdk_xsc_emit_scalar(l, XSC_SCALAR_EXP, xsdk_xsc_fresh(l), xsc_reg(mi), 3, 0xF);
-		if (ri == XSC_NONE || !xsc_emit2(l, XSC_VECTOR_MAX, xsc_temp(ri), xsc_temp(ri), dst, export_, (int64_t)1 << i))
+		const int64_t mask = size > 1 ? (int64_t)1 << i : 0xF;
+		if (ri == XSC_NONE || !xsc_emit2(l, XSC_VECTOR_MAX, xsc_temp(ri), xsc_temp(ri), dst, export_, mask))
 			return XSC_NONE;
 	}
 	return dst;
@@ -435,8 +446,28 @@ static int64_t sign(XscLower *l, const XscInstr *ins, int64_t dst, bool export_)
 		dst);
 }
 
+static int64_t vector_tangent(XscLower *l, const XscInstr *ins, int64_t n, int64_t dst, bool export_)
+{
+	XscOperand ox;
+	if (!arg_operand(l, ins, 0, &ox))
+		return XSC_NONE;
+	const int64_t t = reduced_angle(l, ox);
+	if (t == XSC_NONE)
+		return XSC_NONE;
+	const int64_t si = each_lane(l, XSC_SCALAR_SIN, xsc_reg(t), n, xsdk_xsc_fresh(l), false);
+	if (si == XSC_NONE)
+		return XSC_NONE;
+	const int64_t co = each_lane(l, XSC_SCALAR_COS, xsc_reg(t), n, xsdk_xsc_fresh(l), false);
+	const int64_t rc = co == XSC_NONE ? XSC_NONE : xsdk_xsc_recip(l, xsc_reg(co), n);
+	return done(rc != XSC_NONE && xsc_emit2(l, XSC_VECTOR_MUL, xsc_temp(si), xsc_temp(rc), dst, export_, 0xF), dst);
+}
+
+// sin(x) / cos(x), both of x brought into range once.
 static int64_t tangent(XscLower *l, const XscInstr *ins, int64_t dst, bool export_)
 {
+	const int64_t n = xsdk_xsc_vec_size(l, arg(ins, 0));
+	if (n > 1)
+		return vector_tangent(l, ins, n, dst, export_);
 	ScalarSource s;
 	if (!scalar_source(l, arg(ins, 0), &s))
 		return XSC_NONE;
@@ -475,6 +506,25 @@ static int64_t round_half_up(XscLower *l, const XscInstr *ins, int64_t dst, bool
 	const int64_t s = xsdk_xsc_fresh(l);
 	return done(xsc_emit2(l, XSC_VECTOR_ADD, xsc_plain(ox), xsc_plain(half), s, false, 0xF) &&
 			xsc_emit2(l, XSC_VECTOR_FLOOR, xsc_temp(s), xsc_temp(s), dst, export_, 0xF),
+		dst);
+}
+
+// The nearest even number, 2n, and the 1 or -1 left where x is more than a half past it: a floor of x + 0.5 takes 2.5
+// to 3. n rounds down at a half through the float below 0.5, and 2 less an ulp keeps a half from reaching 1.
+static int64_t round_half_even(XscLower *l, const XscInstr *ins, int64_t dst, bool export_)
+{
+	XscOperand ox, half, below_half, two, below_two;
+	if (!arg_register(l, ins, 0, &ox) || !splat(l, 0.5, &half) || !splat(l, 0x1.fffffep-2, &below_half) ||
+		!splat(l, 2.0, &two) || !splat(l, 0x1.fffffep0, &below_two))
+		return XSC_NONE;
+	const int64_t n = xsdk_xsc_fresh(l);
+	const int64_t d = xsdk_xsc_fresh(l);
+	return done(xsc_emit3(l, XSC_VECTOR_MAD, xsc_plain(ox), xsc_plain(half), xsc_plain(below_half), n, false, 0xF) &&
+			xsc_emit2(l, XSC_VECTOR_FLOOR, xsc_temp(n), xsc_temp(n), n, false, 0xF) &&
+			xsc_emit3(l, XSC_VECTOR_MAD, xsc_temp(n), xsc_negated(two), xsc_plain(ox), d, false, 0xF) &&
+			xsc_emit2(l, XSC_VECTOR_MUL, xsc_temp(d), xsc_plain(below_two), d, false, 0xF) &&
+			xsc_emit2(l, XSC_VECTOR_TRUNC, xsc_temp(d), xsc_temp(d), d, false, 0xF) &&
+			xsc_emit3(l, XSC_VECTOR_MAD, xsc_temp(n), xsc_plain(two), xsc_temp(d), dst, export_, 0xF),
 		dst);
 }
 
@@ -558,14 +608,12 @@ static int64_t refract(XscLower *l, const XscInstr *ins, int64_t dst, bool expor
 	XscOperand oi, on, one;
 	if (!arg_operand(l, ins, 0, &oi) || !arg_operand(l, ins, 1, &on))
 		return XSC_NONE;
-	const int64_t n = xsdk_xsc_vec_size(l, arg(ins, 0));
 	const int64_t eta_reg = broadcast(l, arg(ins, 2));
 	if (eta_reg == XSC_NONE || !splat(l, 1.0, &one))
 		return XSC_NONE;
 	const XscSrc eta = xsc_temp(eta_reg);
-	const int64_t d = xsdk_xsc_fresh(l);
-	const int64_t dp = n == 3 ? XSC_VECTOR_DP3 : XSC_VECTOR_DP4;
-	if (!xsc_emit2(l, dp, xsc_plain(on), xsc_plain(oi), d, false, 0xF))
+	const int64_t d = xsdk_xsc_emit_dot(l, on, oi, xsdk_xsc_vec_size(l, arg(ins, 0)), XSC_NONE, false);
+	if (d == XSC_NONE)
 		return XSC_NONE;
 	const int64_t d2 = xsdk_xsc_fresh(l);
 	if (!xsc_emit2(l, XSC_VECTOR_MUL, xsc_temp(d), xsc_temp(d), d2, false, 0xF))
@@ -596,10 +644,7 @@ static int64_t refract(XscLower *l, const XscInstr *ins, int64_t dst, bool expor
 	if (!xsc_emit3(l, XSC_VECTOR_MAD, xsc_negated(on), xsc_temp(coef), xsc_temp(base), res, false, 0xF) ||
 		!splat(l, 0.0, &zero))
 		return XSC_NONE;
-	const int64_t msk = xsdk_xsc_fresh(l);
-	return done(xsc_emit2(l, XSC_VECTOR_SGE, xsc_temp(k), xsc_plain(zero), msk, false, 0xF) &&
-			xsc_emit2(l, XSC_VECTOR_MUL, xsc_temp(res), xsc_temp(msk), dst, export_, 0xF),
-		dst);
+	return done(xsc_emit3(l, XSC_VECTOR_CND_GE, xsc_temp(k), xsc_temp(res), xsc_plain(zero), dst, export_, 0xF), dst);
 }
 
 // Between constants, 0 and 1 the saturate modifier and others pooled literals; between other values, as PPSSPP clamps
@@ -634,8 +679,9 @@ static int64_t math_op(XscLower *l, const XscInstr *ins, uint32_t inst, int64_t 
 {
 	switch (inst) {
 	case GLSL_ROUND:
-	case GLSL_ROUND_EVEN:
 		return round_half_up(l, ins, dst, export_);
+	case GLSL_ROUND_EVEN:
+		return round_half_even(l, ins, dst, export_);
 	case GLSL_RADIANS:
 		return scale(l, ins, 0.0174532925, dst, export_);
 	case GLSL_DEGREES:

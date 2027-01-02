@@ -1,0 +1,26 @@
+#version 450
+// A round mirror inside a round lens, a beam turning about them: the reflect and refract of a vec2.
+#define EXPECTED @EXPECTED@
+layout(location = 0) in vec4 v_place;
+layout(location = 0) out vec4 o_color;
+layout(push_constant) uniform Push { vec4 time; } pc;
+
+void main()
+{
+	vec2 p = v_place.xy;
+	float far = sqrt(dot(p, p));
+	vec2 normal = p * inversesqrt(dot(p, p) + 0.0001);
+	vec2 beam = vec2(cos(pc.time.x), sin(pc.time.x));
+	float facing = dot(normal, beam);
+#if EXPECTED
+	vec2 mirrored = beam - 2.0 * facing * normal;
+	vec2 bent = 0.7 * beam - (0.7 * facing + sqrt(1.0 - 0.49 * (1.0 - facing * facing))) * normal;
+#else
+	vec2 mirrored = reflect(beam, normal);
+	vec2 bent = refract(beam, normal, 0.7);
+#endif
+	vec2 shown = far < 0.5 ? mirrored : bent;
+	float disc = clamp((0.85 - far) * 40.0, 0.0, 1.0);
+	float bands = 0.6 + 0.4 * sin(shown.x * 12.0) * sin(shown.y * 12.0);
+	o_color = vec4(vec3(0.5 + 0.5 * shown, 0.7) * bands * disc, 1.0);
+}

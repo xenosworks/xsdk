@@ -15,6 +15,8 @@ typedef struct XscChunk XscChunk;
 
 typedef struct {
 	XscChunk *chunks;
+	// The chunks' bytes.
+	size_t taken;
 	XsdkXscStatus status;
 	char message[XSDK_XSC_MESSAGE_BYTES];
 } Xsc;
@@ -40,6 +42,7 @@ enum {
 	SPV_UNDEF = 1,
 	SPV_NAME = 5,
 	SPV_MEMBER_NAME = 6,
+	SPV_LINE = 8,
 	SPV_EXT_INST = 12,
 	SPV_ENTRY_POINT = 15,
 	SPV_TYPE_VOID = 19,
@@ -62,6 +65,7 @@ enum {
 	SPV_CONSTANT_NULL = 46,
 	SPV_FUNCTION = 54,
 	SPV_FUNCTION_END = 56,
+	SPV_FUNCTION_CALL = 57,
 	SPV_VARIABLE = 59,
 	SPV_LOAD = 61,
 	SPV_STORE = 62,
@@ -121,6 +125,8 @@ enum {
 	SPV_KILL = 252,
 	SPV_RETURN = 253,
 	SPV_RETURN_VALUE = 254,
+	SPV_TERMINATE_INVOCATION = 4416,
+	SPV_DEMOTE_TO_HELPER_INVOCATION = 5380,
 	// OpDecorateString, glslang's OpDecorateStringGOOGLE (SPIR-V 1.4, section 3.32.3).
 	SPV_DECORATE_STRING = 5632,
 	// OpMemberDecorateString, glslang's OpMemberDecorateStringGOOGLE (SPIR-V 1.4, section 3.32.3).
@@ -214,6 +220,23 @@ enum {
 	XSC_LOOP_DEPTH = 4,
 };
 
+// What a chain into an array, matrix or struct given a variable for each vector points at: the first of its variables,
+// and its type.
+typedef struct {
+	uint32_t var;
+	uint32_t type;
+} XscPart;
+
+// An array, matrix, struct or block between stages or of the shader's own, its variable gone and one for each vector or
+// scalar it holds in its place, count of them, their ids running on from whole.var (xsc_resolve.c,
+// xsdk_xsc_split_varyings and xsdk_xsc_split_locals).
+typedef struct {
+	uint32_t var;
+	XscPart whole;
+	uint32_t storage;
+	uint32_t count;
+} XscSplit;
+
 typedef struct {
 	uint32_t version;
 	uint32_t generator;
@@ -242,12 +265,16 @@ typedef struct {
 	size_t loop_count;
 	XscCarried *carried;
 	size_t carried_count;
+	XscSplit *splits;
+	size_t split_count;
 } XscModule;
 
 bool xsdk_xsc_spirv_parse(Xsc *x, const uint32_t *words, size_t word_count, XscModule *m);
 bool xsdk_xsc_spirv_index(Xsc *x, XscModule *m);
 // Each OpUndef and OpConstantNull of a scalar or vector before the functions made a constant zero.
 bool xsdk_xsc_spirv_zero_nulls(Xsc *x, XscModule *m);
+// Each discard an OpKill, whichever of SPIR-V's three it is.
+bool xsdk_xsc_spirv_discards(Xsc *x, XscModule *m);
 // The instruction's operands, past its result type and id.
 const uint32_t *xsdk_xsc_operands(const XscInstr *ins, uint32_t *count);
 // Operand i, 0 past the last.
@@ -267,6 +294,8 @@ const XscDecoration *xsdk_xsc_member_decoration(
 	const XscModule *m, uint32_t target, uint32_t member, uint32_t decoration);
 // A decoration's first argument, or fallback where there's none.
 int64_t xsdk_xsc_decoration_arg(const XscDecoration *d, int64_t fallback);
+// Whether operand i is a literal, not an id, in an opcode xost takes.
+bool xsdk_xsc_literal_operand(uint32_t opcode, uint32_t i);
 // The opcode's name as Python's Instr.name gives it.
 const char *xsdk_xsc_op_name(uint32_t opcode, char *buffer, size_t buffer_bytes);
 
@@ -277,7 +306,10 @@ enum {
 	SPV_DEC_ARRAY_STRIDE = 6,
 	SPV_DEC_MATRIX_STRIDE = 7,
 	SPV_DEC_BUILTIN = 11,
+	SPV_DEC_FLAT = 14,
 	SPV_DEC_LOCATION = 30,
+	SPV_DEC_COMPONENT = 31,
+	SPV_DEC_INDEX = 32,
 	SPV_DEC_BINDING = 33,
 	SPV_DEC_DESCRIPTOR_SET = 34,
 	SPV_DEC_OFFSET = 35,
@@ -427,6 +459,27 @@ typedef struct {
 	const XscVar *point_size;
 } XscInterface;
 
+// Each array, matrix or block between stages, or of vertex inputs, as a variable for each vector or scalar it holds, at
+// the location it has. A chain at a run-time index is left on the variable that's gone, for the unroller, which may
+// know the index.
+bool xsdk_xsc_split_varyings(Xsc *x, XscModule *m);
+// Refuses a built-in xost doesn't lower where the shader loads or stores it, and a stage it doesn't compile, once the
+// calls are inlined.
+bool xsdk_xsc_check_builtins(Xsc *x, const XscModule *m);
+// Refuses what a shader does past its outputs, a write to a buffer or an image or an atomic operation, once the calls
+// are inlined: nothing the lowering reads leads to it.
+bool xsdk_xsc_check_effects(Xsc *x, const XscModule *m);
+// Refuses a second colour to blend by, GLSL's layout(index = 1), which the GPU's blender can't read.
+bool xsdk_xsc_check_second_color(Xsc *x, const XscModule *m);
+// The same for the shader's own arrays, structs and matrices, its inputs and outputs split already, each array's and
+// struct's value taken apart into its vectors; a constant array read at a run-time index and a matrix only used whole
+// stay as they are.
+bool xsdk_xsc_split_locals(Xsc *x, XscModule *m);
+// The split a variable had, or NULL.
+const XscSplit *xsdk_xsc_split_of(const XscModule *m, uint32_t var);
+bool xsdk_xsc_is_aggregate(const XscModule *m, uint32_t type);
+// Steps part into its element, column or member at index; false past its last.
+bool xsdk_xsc_split_part(const XscModule *m, XscPart *part, int64_t index);
 XscType *xsdk_xsc_resolve_types(Xsc *x, const XscModule *m);
 const XscType *xsdk_xsc_type(const XscModule *m, const XscType *types, uint64_t id);
 const char *xsdk_xsc_type_kind_name(XscTypeKind kind);
@@ -683,6 +736,8 @@ enum {
 	// An interpolator record's flags' top bit, the record's bit 31: its usage and index are HLSL's semantic, which
 	// xsdk_xsc_link links by.
 	XSC_INTERPOLATOR_SEMANTIC = 1 << 19,
+	// The bit below it, the record's bit 30: a pixel shader's flat input, which xsdk_shader_load reads.
+	XSC_INTERPOLATOR_FLAT = 1 << 18,
 	// The constant table's register sets, classes and types (XenosRecomp:XenosRecomp/constant_table.h).
 	XSC_REGISTER_SET_BOOL = 0,
 	XSC_REGISTER_SET_INT4 = 1,
@@ -849,7 +904,7 @@ XscOp *xsdk_xsc_program_vfetch(Xsc *x, XscProgram *p, uint32_t usage, uint32_t u
 XscOp *xsdk_xsc_program_export(Xsc *x, XscProgram *p, int64_t o, uint32_t semantic, const XscAlu *f);
 bool xsdk_xsc_program_alloc(Xsc *x, XscProgram *p, int64_t alloc_type);
 bool xsdk_xsc_program_alloc_interpolators(Xsc *x, XscProgram *p);
-bool xsdk_xsc_program_input(Xsc *x, XscProgram *p, int64_t r, uint32_t semantic);
+bool xsdk_xsc_program_input(Xsc *x, XscProgram *p, int64_t r, uint32_t semantic, bool flat);
 bool xsdk_xsc_program_pixel_parameters(Xsc *x, XscProgram *p, int64_t r);
 bool xsdk_xsc_program_begin_loop(Xsc *x, XscProgram *p, uint32_t loop_id);
 bool xsdk_xsc_program_end_loop(Xsc *x, XscProgram *p, bool predicated_break, bool break_condition);

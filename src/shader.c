@@ -94,6 +94,10 @@ enum {
 	RECORD_INTERPOLATOR_INFO = 5,
 	INTERPOLATOR_COUNT_SHIFT = 5,
 	INTERPOLATOR_COUNT_MASK = 0x1F,
+	// An interpolator record's register, and xost's bit for a flat input (src/xsc_private.h, XSC_INTERPOLATOR_FLAT).
+	INTERPOLATOR_REGISTER_SHIFT = 8,
+	INTERPOLATOR_REGISTER_MASK = 0xF,
+	INTERPOLATOR_FLAT = 1 << 30,
 	RECORD_SKIP = 6,
 	RECORD_FETCH_COUNT = 7,
 	PIXEL_INTERPOLATORS = 8,
@@ -251,6 +255,16 @@ bool xsdk_shader_constant(const XsdkShader *shader, const char *name, uint32_t s
 	return find_constant(shader->table, shader->table_bytes, name, set, constant);
 }
 
+static uint32_t flat_interpolators(const uint32_t *records, uint32_t count)
+{
+	uint32_t flat = 0;
+	for (uint32_t i = 0; i < count; i++) {
+		if (records[i] & INTERPOLATOR_FLAT)
+			flat |= 1u << (records[i] >> INTERPOLATOR_REGISTER_SHIFT & INTERPOLATOR_REGISTER_MASK);
+	}
+	return flat;
+}
+
 // Xe_LoadShaderFromMemory and Xe_InstantiateShader (xe.c:613-629, 935-947).
 NTSTATUS xsdk_shader_load(XsdkShader *shader, const uint32_t *container, uint32_t size_bytes)
 {
@@ -277,7 +291,7 @@ NTSTATUS xsdk_shader_load(XsdkShader *shader, const uint32_t *container, uint32_
 	}
 	const uint32_t interpolator_dword = is_vertex ? fetch_dword + fetch_count : record_dword + PIXEL_INTERPOLATORS;
 	const uint32_t counted = record[RECORD_INTERPOLATOR_INFO] >> INTERPOLATOR_COUNT_SHIFT & INTERPOLATOR_COUNT_MASK;
-	// Records past the container's end count as none, as only xsdk_shader_link reads them.
+	// Records past the container's end count as none.
 	const uint32_t interpolator_count = interpolator_dword + counted <= container_dwords ? counted : 0;
 	const uint32_t slot_dword = interpolator_dword + interpolator_count;
 	const uint32_t slot_count = is_vertex && slot_dword < microcode_offset / 4 ? microcode_offset / 4 - slot_dword : 0;
@@ -305,6 +319,7 @@ NTSTATUS xsdk_shader_load(XsdkShader *shader, const uint32_t *container, uint32_
 		.fetch_count = fetch_count,
 		.interpolators = &container[interpolator_dword],
 		.interpolator_count = interpolator_count,
+		.flat_interpolators = is_vertex ? 0 : flat_interpolators(&container[interpolator_dword], interpolator_count),
 		.export_slots = &container[slot_dword],
 		.export_slot_count = slot_count,
 		.source = &container[microcode_offset / 4],
@@ -344,15 +359,19 @@ static bool picks_in_range(const XsdkVertexElement *element)
 }
 
 // Xe_ShaderApplyVFetchPatches for one-dword prefetches, with each element's stream and format (xe.c:788-933).
-NTSTATUS xsdk_shader_set_vertex_layout(
-	XsdkShader *shader, const XsdkVertexElement *elements, uint32_t element_count, const uint32_t *stream_strides)
+static const XsdkVertexElement *fetched_element(
+	const XsdkVertexElement *elements, uint32_t element_count, uint32_t patch)
 {
-	assert(shader->type == XSDK_SHADER_VERTEX);
+	return find_element(elements, element_count, patch >> PATCH_USAGE_SHIFT & PATCH_FIELD_MASK,
+		patch >> PATCH_INDEX_SHIFT & PATCH_FIELD_MASK);
+}
+
+static NTSTATUS check_vertex_layout(
+	const XsdkShader *shader, const XsdkVertexElement *elements, uint32_t element_count, const uint32_t *stream_strides)
+{
 	for (uint32_t i = 0; i < shader->fetch_count; i++) {
-		const uint32_t patch = shader->fetches[i];
-		const uint32_t slot = patch & PATCH_SLOT_MASK;
-		const XsdkVertexElement *const element = find_element(elements, element_count,
-			patch >> PATCH_USAGE_SHIFT & PATCH_FIELD_MASK, patch >> PATCH_INDEX_SHIFT & PATCH_FIELD_MASK);
+		const uint32_t slot = shader->fetches[i] & PATCH_SLOT_MASK;
+		const XsdkVertexElement *const element = fetched_element(elements, element_count, shader->fetches[i]);
 		if (!element)
 			return reject("the vertex layout lacks an input the shader fetches");
 		if (element->format >= XSDK_VERTEX_FORMATS || element->stream >= XSDK_VERTEX_STREAMS ||
@@ -365,6 +384,22 @@ NTSTATUS xsdk_shader_set_vertex_layout(
 			return reject("vertex stride not a whole number of dwords up to 255");
 		if (element->offset_bytes % 4 || (slot + 1) * SLOT_DWORDS > shader->dword_count)
 			return reject("vertex element or fetch slot out of range");
+	}
+	return STATUS_SUCCESS;
+}
+
+NTSTATUS xsdk_shader_set_vertex_layout(
+	XsdkShader *shader, const XsdkVertexElement *elements, uint32_t element_count, const uint32_t *stream_strides)
+{
+	assert(shader->type == XSDK_SHADER_VERTEX);
+	// All of it first, as the GPU may run the shader again after a layout that's refused.
+	const NTSTATUS status = check_vertex_layout(shader, elements, element_count, stream_strides);
+	if (!NT_SUCCESS(status))
+		return status;
+	for (uint32_t i = 0; i < shader->fetch_count; i++) {
+		const uint32_t slot = shader->fetches[i] & PATCH_SLOT_MASK;
+		const XsdkVertexElement *const element = fetched_element(elements, element_count, shader->fetches[i]);
+		const uint32_t stride_bytes = stream_strides[element->stream];
 		const VertexFormatInfo *const info = &vertex_formats[element->format];
 		const uint32_t constant = STREAM_0_FETCH_CONSTANT - element->stream;
 		const uint32_t *const source = &shader->source[slot * SLOT_DWORDS];
@@ -385,7 +420,7 @@ NTSTATUS xsdk_shader_set_vertex_layout(
 	}
 	__asm__ volatile("sync" ::: "memory");
 	// The GPU may hold the shader as it was.
-	xsdk_gpu_forget_shaders();
+	xsdk_gpu_microcode_changed();
 	return STATUS_SUCCESS;
 }
 
@@ -395,8 +430,9 @@ static bool is_exec(uint32_t opcode)
 		opcode == CF_EXEC_PRED_CLEAN_END;
 }
 
-// Each texture fetch of one exec, from the source, its constant moved; false if one goes past the slots or the code.
-static bool move_exec_textures(XsdkShader *shader, uint32_t exec, uint32_t first_slot)
+// Each texture fetch of one exec, from the source, its constant moved if write; false if one goes past the slots or the
+// code.
+static bool move_exec_textures(XsdkShader *shader, uint32_t exec, uint32_t first_slot, bool write)
 {
 	const uint32_t address = exec & EXEC_ADDRESS_MASK;
 	const uint32_t count = exec >> EXEC_COUNT_SHIFT & EXEC_COUNT_MASK;
@@ -414,15 +450,16 @@ static bool move_exec_textures(XsdkShader *shader, uint32_t exec, uint32_t first
 		const uint32_t constant = (word & TEXTURE_CONSTANT_MASK) >> FETCH_CONSTANT_INDEX_SHIFT;
 		if (constant + first_slot >= TEXTURE_SLOTS)
 			return false;
-		shader->microcode[slot * SLOT_DWORDS] =
-			(word & ~TEXTURE_CONSTANT_MASK) | (constant + first_slot) << FETCH_CONSTANT_INDEX_SHIFT;
+		if (write)
+			shader->microcode[slot * SLOT_DWORDS] =
+				(word & ~TEXTURE_CONSTANT_MASK) | (constant + first_slot) << FETCH_CONSTANT_INDEX_SHIFT;
 	}
 	return true;
 }
 
 // The control flow ends where the first exec's instructions begin, as Xenia finds it
 // (xenia:src/xenia/gpu/shader_translator.cc:60-72).
-NTSTATUS xsdk_shader_move_textures(XsdkShader *shader, uint32_t first_slot)
+static bool move_textures(XsdkShader *shader, uint32_t first_slot, bool write)
 {
 	uint32_t pairs = shader->dword_count / SLOT_DWORDS;
 	for (uint32_t pair = 0; pair < pairs; pair++) {
@@ -433,12 +470,21 @@ NTSTATUS xsdk_shader_move_textures(XsdkShader *shader, uint32_t first_slot)
 				continue;
 			const uint32_t address = words[i][0] & EXEC_ADDRESS_MASK;
 			pairs = address < pairs ? address : pairs;
-			if (!move_exec_textures(shader, words[i][0], first_slot))
-				return reject("texture fetch past the fetch constants or the microcode");
+			if (!move_exec_textures(shader, words[i][0], first_slot, write))
+				return false;
 		}
 	}
+	return true;
+}
+
+NTSTATUS xsdk_shader_move_textures(XsdkShader *shader, uint32_t first_slot)
+{
+	// Checked whole first, as a layout is.
+	if (!move_textures(shader, first_slot, false))
+		return reject("texture fetch past the fetch constants or the microcode");
+	(void)move_textures(shader, first_slot, true);
 	__asm__ volatile("sync" ::: "memory");
-	xsdk_gpu_forget_shaders();
+	xsdk_gpu_microcode_changed();
 	return STATUS_SUCCESS;
 }
 
@@ -474,14 +520,14 @@ NTSTATUS xsdk_shader_link(XsdkShader *vertex, const XsdkShader *pixel)
 		return STATUS_SUCCESS;
 	__asm__ volatile("sync" ::: "memory");
 	// The GPU may hold the shader as it was, and its export count goes with the program registers.
-	xsdk_gpu_forget_shaders();
+	xsdk_gpu_microcode_changed();
 	return STATUS_SUCCESS;
 }
 
 void xsdk_shader_free(XsdkShader *shader)
 {
 	// Another shader may come to sit where this one was.
-	xsdk_gpu_forget_shaders();
+	xsdk_gpu_microcode_changed();
 	xsdk_microcode_free(shader->microcode, shader->dword_count * 4);
 	*shader = (XsdkShader){ .microcode = NULL };
 }

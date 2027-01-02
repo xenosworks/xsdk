@@ -275,11 +275,11 @@ bool xsdk_xsc_program_alloc_interpolators(Xsc *x, XscProgram *p)
 	return true;
 }
 
-bool xsdk_xsc_program_input(Xsc *x, XscProgram *p, int64_t r, uint32_t semantic)
+bool xsdk_xsc_program_input(Xsc *x, XscProgram *p, int64_t r, uint32_t semantic, bool flat)
 {
 	if (r != (int64_t)p->interpolator_count)
 		return xsdk_xsc_fail(x, XSDK_XSC_MALFORMED, "declare inputs in r0,r1,... order");
-	if (!add_interpolator(x, p, (uint32_t)r, semantic, 0))
+	if (!add_interpolator(x, p, (uint32_t)r, semantic, flat ? XSC_INTERPOLATOR_FLAT : 0))
 		return false;
 	p->max_reg = highest(p->max_reg, r);
 	return true;

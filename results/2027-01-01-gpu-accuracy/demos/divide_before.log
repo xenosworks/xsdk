@@ -1,0 +1,13 @@
+log: game:\divide_before.log
+log: named after \Device\Mass0\Apps\shader_compare\divide_before.xex
+log: no net_log.txt beside the .xex, so not over the network
+divide before: the left half uses what was fixed, the right half does without it; press Back to end
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 24471 us
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 25110 us
+divide before: frame 30: the halves differ over 27.5% of the picture
+divide before: frame 100: the halves differ over 23.9% of the picture
+divide before: frame 170: the halves differ over 23.6% of the picture
+divide before: done
+exit: status 0

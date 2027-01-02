@@ -1,0 +1,22 @@
+--- a/src/shader.c
++++ b/src/shader.c
+@@ -377,7 +377,8 @@
+ 	XsdkShader *shader, const XsdkVertexElement *elements, uint32_t element_count, const uint32_t *stream_strides)
+ {
+ 	assert(shader->type == XSDK_SHADER_VERTEX);
+-	// All of it first, as the GPU may run the shader again after a layout that's refused.
++	// Broken on purpose: the first fetch is written before the checks.
++	shader->microcode[(shader->fetches[0] & PATCH_SLOT_MASK) * SLOT_DWORDS + 1] = 0;
+ 	const NTSTATUS status = check_vertex_layout(shader, elements, element_count, stream_strides);
+ 	if (!NT_SUCCESS(status))
+ 		return status;
+@@ -465,7 +466,8 @@
+ NTSTATUS xsdk_shader_move_textures(XsdkShader *shader, uint32_t first_slot)
+ {
+ 	// Checked whole first, as a layout is.
+-	if (!move_textures(shader, first_slot, false))
++	// Broken on purpose: written as they're checked.
++	if (!move_textures(shader, first_slot, true))
+ 		return reject("texture fetch past the fetch constants or the microcode");
+ 	(void)move_textures(shader, first_slot, true);
+ 	__asm__ volatile("sync" ::: "memory");

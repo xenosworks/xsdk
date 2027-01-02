@@ -1,0 +1,32 @@
+#version 450
+// A lit ball with a Fresnel rim and gamma, its light going round; every step of it takes a scalar pow.
+#define EXPECTED @EXPECTED@
+layout(location = 0) in vec4 v_place;
+layout(location = 0) out vec4 o_color;
+layout(push_constant) uniform Push { vec4 time; } pc;
+
+float power(float x, float y)
+{
+#if EXPECTED
+	return exp2(log2(x) * y);
+#else
+	return pow(x, y);
+#endif
+}
+
+void main()
+{
+	vec2 p = v_place.xy * 1.35;
+	float inside = 1.0 - dot(p, p);
+	vec3 color = vec3(0.02, 0.03, 0.06);
+	if (inside > 0.0) {
+		vec3 normal = vec3(p, sqrt(inside));
+		vec3 light = normalize(vec3(cos(pc.time.x), 0.5, sin(pc.time.x) * 0.5 + 0.8));
+		float lit = max(dot(normal, light), 0.0) + 0.05;
+		float shine = power(max(dot(normal, normalize(light + vec3(0.0, 0.0, 1.0))), 0.001), 40.0);
+		float rim = power(1.001 - normal.z, 3.0);
+		color = mix(vec3(0.8, 0.25, 0.05) * lit, vec3(0.4, 0.7, 1.0), rim) + vec3(shine);
+	}
+	color = min(color, vec3(1.0));
+	o_color = vec4(power(color.x, 0.4545), power(color.y, 0.4545), power(color.z, 0.4545), 1.0);
+}

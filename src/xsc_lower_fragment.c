@@ -354,6 +354,48 @@ static bool has_kill(const XscModule *m, uint32_t label)
 	return false;
 }
 
+// The variable an instruction stores whole or, through an access chain, in part; 0 for one that isn't a store.
+static uint32_t stored_variable(const XscModule *m, const XscInstr *ins, bool *part)
+{
+	const uint32_t target = ins->opcode == SPV_STORE ? xsdk_xsc_operand(ins, 0) : 0;
+	const XscInstr *const chain = target ? xsdk_xsc_by_result(m, target) : NULL;
+	*part = chain && chain->opcode == SPV_ACCESS_CHAIN;
+	return *part ? xsdk_xsc_operand(chain, 0) : target;
+}
+
+// Refuses var stored, whole or in part, on a path from the block that ends at end: its value there isn't its last.
+static bool check_stored_last(Fragment *f, size_t end, uint32_t var)
+{
+	const XscModule *const m = f->l.m;
+	bool *const seen = xsdk_xsc_alloc(f->l.x, m->id_limit);
+	uint32_t *const labels = xsdk_xsc_alloc(f->l.x, (size_t)m->id_limit * sizeof *labels);
+	if (!seen || !labels)
+		return false;
+	size_t start, count = 0;
+	for (;;) {
+		const XscInstr *const last = &m->instrs[end - 1];
+		const uint32_t first = last->opcode == SPV_BRANCH_CONDITIONAL;
+		const uint32_t branches = first ? 2 : last->opcode == SPV_BRANCH;
+		for (uint32_t i = first; i < first + branches; i++) {
+			const uint32_t label = xsdk_xsc_operand(last, i);
+			if (label < m->id_limit && !seen[label])
+				labels[count++] = label;
+			if (label < m->id_limit)
+				seen[label] = true;
+		}
+		do {
+			if (!count)
+				return true;
+			block_span(m, labels[--count], &start, &end);
+		} while (start == end);
+		for (size_t i = start; i < end; i++) {
+			bool part;
+			if (stored_variable(m, &m->instrs[i], &part) == var)
+				return xsdk_xsc_lower_refuse(&f->l, "%%%u stored again after an if/else arm assigns it", (unsigned)var);
+		}
+	}
+}
+
 static const Region *leaf(Fragment *f, uint32_t value)
 {
 	Region *const r = xsdk_xsc_alloc(f->l.x, sizeof *r);
@@ -384,6 +426,8 @@ static bool leaf_region(Fragment *f, size_t start, size_t end, uint32_t target, 
 		return xsdk_xsc_lower_refuse(&f->l, "if/else arm does not assign %%%u", (unsigned)target);
 	if (!value || (!target && several))
 		return xsdk_xsc_lower_refuse(&f->l, "if/else arm does not assign o_color");
+	if (!check_stored_last(f, end, chosen))
+		return false;
 	*out = leaf(f, value);
 	*found = chosen;
 	return *out != NULL;
@@ -481,6 +525,32 @@ static bool plan_kill(Fragment *f, const XscInstr *top, bool true_kills, bool fa
 	return f->kill_cmp && gather_condition(f, f->kill_cmp) && gather_output(f);
 }
 
+// The if/else's merge block, named by the OpSelectionMerge just before its branch.
+static uint32_t merge_label(const XscModule *m, const XscInstr *top)
+{
+	if (!top)
+		return 0;
+	const size_t index = (size_t)(top - m->instrs);
+	const XscInstr *const before = &m->instrs[index ? index - 1 : m->instr_count - 1];
+	return before->opcode == SPV_SELECTION_MERGE ? xsdk_xsc_operand(before, 0) : 0;
+}
+
+// How many times var is stored, and whether its last store sits inside the module's if/else.
+static uint32_t stores_of(const XscModule *m, const XscInstr *top, uint32_t var, bool *inside)
+{
+	uint32_t stores = 0;
+	size_t at = 0;
+	for (size_t i = 0; i < m->instr_count; i++) {
+		if (m->instrs[i].opcode == SPV_STORE && xsdk_xsc_operand(&m->instrs[i], 0) == var) {
+			stores++;
+			at = i;
+		}
+	}
+	const XscInstr *const merge = top ? xsdk_xsc_by_result(m, merge_label(m, top)) : NULL;
+	*inside = top && (!merge || (at > (size_t)(top - m->instrs) && at < (size_t)(merge - m->instrs)));
+	return stores;
+}
+
 // An if/else assigns the color itself, or a local the color reads after it merges.
 static bool plan_selection(Fragment *f, const XscInstr *top)
 {
@@ -490,7 +560,12 @@ static bool plan_selection(Fragment *f, const XscInstr *top)
 		return true;
 	if (!is_local(f, f->region_target))
 		return xsdk_xsc_lower_refuse(&f->l, "if/else arms assign unsupported variable");
+	bool inside;
+	if (stores_of(f->l.m, top, f->out_vars[0], &inside) > 1)
+		return xsdk_xsc_lower_refuse(&f->l, "o_color stored more than once beside an if/else that assigns a local");
 	f->merged_local = f->region_target;
+	// Its last store is one arm's, not its value, and the constant folds read no other place.
+	f->l.local_store[f->merged_local] = 0;
 	return gather_output(f);
 }
 
@@ -533,32 +608,6 @@ static bool plan(Fragment *f, const XscInstr *top)
 	return plan_selection(f, top);
 }
 
-// The if/else's merge block, named by the OpSelectionMerge just before its branch.
-static uint32_t merge_label(const XscModule *m, const XscInstr *top)
-{
-	if (!top)
-		return 0;
-	const size_t index = (size_t)(top - m->instrs);
-	const XscInstr *const before = &m->instrs[index ? index - 1 : m->instr_count - 1];
-	return before->opcode == SPV_SELECTION_MERGE ? xsdk_xsc_operand(before, 0) : 0;
-}
-
-// How many times var is stored, and whether its last store sits inside the module's if/else.
-static uint32_t stores_of(const XscModule *m, const XscInstr *top, uint32_t var, bool *inside)
-{
-	uint32_t stores = 0;
-	size_t at = 0;
-	for (size_t i = 0; i < m->instr_count; i++) {
-		if (m->instrs[i].opcode == SPV_STORE && xsdk_xsc_operand(&m->instrs[i], 0) == var) {
-			stores++;
-			at = i;
-		}
-	}
-	const XscInstr *const merge = top ? xsdk_xsc_by_result(m, merge_label(m, top)) : NULL;
-	*inside = top && (!merge || (at > (size_t)(top - m->instrs) && at < (size_t)(merge - m->instrs)));
-	return stores;
-}
-
 // gl_FragDepth's one store, outside the if/else, so every pixel exports what it holds.
 static bool plan_depth(Fragment *f, const XscInstr *top)
 {
@@ -575,10 +624,28 @@ static bool plan_depth(Fragment *f, const XscInstr *top)
 	return gather(f, f->depth_value);
 }
 
+// A colour output's last whole store is taken for its value, so one also stored in part is the unroller's.
+static bool stored_whole(Fragment *f)
+{
+	const XscModule *const m = f->l.m;
+	for (size_t i = 0; i < m->instr_count; i++) {
+		bool part;
+		const uint32_t var = stored_variable(m, &m->instrs[i], &part);
+		for (size_t j = 0; part && j < f->out_count; j++) {
+			if (var == f->out_vars[j])
+				return xsdk_xsc_lower_refuse(
+					&f->l, "a store into part of the colour output at location %lld", (long long)f->out_exports[j]);
+		}
+	}
+	return true;
+}
+
 // With several colour outputs, each is stored once outside any if/else too; an if/else may assign a local they read.
 static bool plan_outputs(Fragment *f, const XscInstr *top)
 {
 	XscLower *const l = &f->l;
+	if (top && !stored_whole(f))
+		return false;
 	for (size_t i = 0; i < f->out_count && f->out_count > 1; i++) {
 		bool inside;
 		const uint32_t stores = stores_of(l->m, top, f->out_vars[i], &inside);
@@ -805,10 +872,10 @@ static bool declare_inputs(Xsc *x, const XscModule *m, const XscType *types, Xsc
 		// A GLSL shader's locations may skip some, as its vertex shader's do (exported_interpolators): each one skipped
 		// takes its register unread, so the next is interpolated from its own location's export.
 		while ((int64_t)p->interpolator_count < (int64_t)use->a) {
-			if (!xsdk_xsc_program_input(x, p, (int64_t)p->interpolator_count, XSC_USAGE_TEXCOORD))
+			if (!xsdk_xsc_program_input(x, p, (int64_t)p->interpolator_count, XSC_USAGE_TEXCOORD, false))
 				return false;
 		}
-		if (!xsdk_xsc_program_input(x, p, use->a, use->b))
+		if (!xsdk_xsc_program_input(x, p, use->a, use->b, xsdk_xsc_decoration(m, use->var->vid, SPV_DEC_FLAT) != NULL))
 			return false;
 		if ((int64_t)use->a > *highest)
 			*highest = use->a;

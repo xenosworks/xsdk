@@ -1,0 +1,22 @@
+#version 450
+// A turning pinwheel, its blades cut by the angle: the atan of y / x, which passes 1 over half the wheel.
+#define EXPECTED @EXPECTED@
+layout(location = 0) in vec4 v_place;
+layout(location = 0) out vec4 o_color;
+layout(push_constant) uniform Push { vec4 time; } pc;
+
+void main()
+{
+	vec2 p = v_place.xy + vec2(0.0001);
+#if EXPECTED
+	vec2 size = abs(p);
+	float low = atan(min(size.x, size.y) / max(size.x, size.y));
+	float angle = (size.y > size.x ? 1.5707963 - low : low) * sign(p.x) * sign(p.y);
+#else
+	float angle = atan(p.y / p.x);
+#endif
+	float far = sqrt(dot(p, p));
+	float blade = 0.5 + 0.5 * sin(angle * 8.0 + far * 6.0 - pc.time.x * 3.0);
+	float disc = clamp((0.85 - far) * 40.0, 0.0, 1.0);
+	o_color = vec4(mix(vec3(0.9, 0.2, 0.3), vec3(1.0, 0.9, 0.3), blade) * disc, 1.0);
+}

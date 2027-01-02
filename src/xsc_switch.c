@@ -11,7 +11,6 @@
 
 enum {
 	STORAGE_OUTPUT = 3,
-	OP_FUNCTION_CALL = 57,
 	OP_I_EQUAL = 170,
 	OP_LOGICAL_OR = 166,
 	OP_UNREACHABLE = 255,
@@ -126,7 +125,7 @@ static bool find_tail(Pass *p)
 		i++;
 	for (; i < m->instr_count && m->instrs[i].opcode != SPV_RETURN; i++) {
 		const XscInstr *const ins = &m->instrs[i];
-		const bool value = ins->result_type && ins->result_id && ins->opcode != OP_FUNCTION_CALL &&
+		const bool value = ins->result_type && ins->result_id && ins->opcode != SPV_FUNCTION_CALL &&
 			ins->opcode != SPV_VARIABLE && ins->opcode != SPV_PHI;
 		const bool stores_output = ins->opcode == SPV_STORE && is_output(m, ins->words[0]);
 		if (!value && !stores_output)

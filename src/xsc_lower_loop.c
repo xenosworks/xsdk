@@ -14,6 +14,7 @@ enum {
 	STEP_REG = 0,
 	INIT_REG = 1,
 	DIFF_REG = ACC_REG + 1,
+	PLANNED_STORES = 3,
 };
 
 // A label's block: the instructions after it and its terminator, NULL past the function's end.
@@ -248,6 +249,24 @@ static void read_array(Loop *lp, uint32_t step)
 	lp->array_name = *name ? name : xsdk_xsc_format(lp->x, "u_arr%lld", (long long)role->a);
 }
 
+// The accumulator's, the counter's and the output's are the only stores past the entry block, and none in it is into
+// part of a variable, as the plan would drop any other.
+static bool check_stores(Loop *lp, const Block *entry)
+{
+	size_t after = 0;
+	for (size_t i = entry->start; i < lp->m->instr_count; i++) {
+		const XscInstr *const ins = &lp->m->instrs[i];
+		if (ins->opcode != SPV_STORE)
+			continue;
+		const XscInstr *const target = xsdk_xsc_by_result(lp->m, xsdk_xsc_operand(ins, 0));
+		if (i >= entry->end)
+			after++;
+		else if (!target || target->opcode != SPV_VARIABLE)
+			return fail(lp, "a store into part of a variable before the loop");
+	}
+	return after == PLANNED_STORES || fail(lp, "a store but the accumulator's, the counter's and the output's");
+}
+
 // The body adds a constant, or the array element the loop counter picks, to a local the entry block set.
 static bool read_body(Loop *lp, const Block *entry, const Block *body)
 {
@@ -410,7 +429,7 @@ static bool read_loop(Loop *lp)
 	const XscInstr *const out = find(lp, merge, SPV_STORE, lp->si->color_out[0].var->vid);
 	if (!out || load_var(lp, xsdk_xsc_operand(out, 1)) != lp->acc_var)
 		return fail(lp, "merge block must export the accumulator");
-	return true;
+	return check_stores(lp, entry);
 }
 
 typedef struct {
@@ -504,7 +523,8 @@ static bool emit_array_add(Xsc *x, XscProgram *p, const Loop *lp)
 
 static bool emit_loop(Xsc *x, XscProgram *p, const Loop *lp)
 {
-	if (!xsdk_xsc_program_input(x, p, 0, XSC_USAGE_TEXCOORD) || !xsdk_xsc_program_input(x, p, 1, XSC_USAGE_COLOR))
+	if (!xsdk_xsc_program_input(x, p, 0, XSC_USAGE_TEXCOORD, false) ||
+		!xsdk_xsc_program_input(x, p, 1, XSC_USAGE_COLOR, false))
 		return false;
 	// A zero from c - c spends no literal.
 	bool ok;

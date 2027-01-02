@@ -9,7 +9,6 @@
 // GLSL's for does.
 
 enum {
-	OP_FUNCTION_CALL = 57,
 	OP_UNREACHABLE = 255,
 	STORAGE_UNIFORM_CONSTANT = 0,
 	STORAGE_INPUT = 1,
@@ -639,7 +638,7 @@ static bool repeat(Pass *p, size_t b, const XscInstr *ins, uint32_t *out)
 	uint32_t count;
 	const uint32_t skip = (uint32_t)(xsdk_xsc_operands(ins, &count) - ins->words);
 	const bool loads = ins->opcode == SPV_LOAD;
-	if (skip != 2 || ins->opcode == OP_FUNCTION_CALL || (loads && !read_only(p, ins->words[2])))
+	if (skip != 2 || ins->opcode == SPV_FUNCTION_CALL || (loads && !read_only(p, ins->words[2])))
 		return refuse(p, "a value a loop's test works out and its pass reads, which xost can't work out again (v1)");
 	uint32_t *const words = copy_words(p, ins->words, ins->word_count);
 	if (!words)
@@ -749,7 +748,8 @@ static bool emit(Pass *p, size_t first, size_t end)
 	size_t n = 0;
 	memcpy(out, m->instrs, p->function * sizeof *out);
 	n += p->function;
-	memcpy(out + n, p->types, p->type_count * sizeof *out);
+	if (p->type_count)
+		memcpy(out + n, p->types, p->type_count * sizeof *out);
 	n += p->type_count;
 	memcpy(out + n, m->instrs + p->function, (first - p->function) * sizeof *out);
 	n += first - p->function;
@@ -759,7 +759,7 @@ static bool emit(Pass *p, size_t first, size_t end)
 		out[n++] = blk->label;
 		while (!b && i < blk->count && blk->code[i].opcode == SPV_VARIABLE)
 			out[n++] = blk->code[i++];
-		if (!b)
+		if (!b && p->var_count)
 			memcpy(out + n, p->vars, p->var_count * sizeof *out);
 		n += b ? 0 : p->var_count;
 		memcpy(out + n, blk->code + i, (blk->count - i) * sizeof *out);

@@ -1,0 +1,28 @@
+#version 450
+// Hills rolling under a sky: one if/else picks the ground's height, and a second one picks the colour by it.
+#define EXPECTED @EXPECTED@
+layout(location = 0) in vec4 v_place;
+layout(location = 0) out vec4 o_color;
+layout(push_constant) uniform Push { vec4 time; } pc;
+
+void main()
+{
+	vec2 p = v_place.xy;
+	float near = 0.35 * sin(p.x * 5.0 + pc.time.x * 2.0) - 0.2;
+	float far = 0.2 * sin(p.x * 9.0 - pc.time.x) + 0.2;
+	vec4 land = vec4(0.1, 0.45 + 0.4 * p.y, 0.15, 1.0);
+	vec4 sky = vec4(0.45, 0.65, 0.95 - 0.3 * p.y, 1.0);
+#if EXPECTED
+	o_color = mix(sky, land, step(p.y, max(near, far)));
+#else
+	float ground;
+	if (near > far)
+		ground = near;
+	else
+		ground = far;
+	if (p.y < ground)
+		o_color = land;
+	else
+		o_color = sky;
+#endif
+}
