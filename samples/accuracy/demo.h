@@ -30,5 +30,7 @@ bool demo_make(void);
 void demo_draw(float seconds, uint32_t frame);
 // Logs whether the frame at address, already drawn, is what it should be.
 void demo_check(uint32_t address, uint32_t width, uint32_t height, uint32_t frame);
+// Before the GPU closes, for a demo built with DEMO_ENDS.
+void demo_end(void);
 
 #endif

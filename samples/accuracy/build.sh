@@ -23,4 +23,5 @@ build_demos()
 }
 build_demos before "$old"
 build_demos after "$root"
+cp "$out/after/two_colours.xex" "$out/"
 ls "$out"/*.xex

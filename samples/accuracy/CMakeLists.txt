@@ -11,16 +11,19 @@ set(DEMO_STRIP_after "{ 0.1f, 0.8f, 0.2f, 1.0f }")
 set(DEMO_CLEAR_before 0xFF300808)
 set(DEMO_CLEAR_after 0xFF083010)
 
-function(add_demo name source says)
-	set(target ${name}_${DEMO_BUILD})
+function(add_title target name source says)
 	add_executable(${target} demo.c ${source})
 	set_target_properties(${target} PROPERTIES C_STANDARD 17 C_EXTENSIONS ON)
 	target_compile_options(${target} PRIVATE -Wall -Wextra -Werror)
-	target_compile_definitions(${target} PRIVATE "DEMO_NAME=\"${name} ${DEMO_BUILD}\""
+	target_compile_definitions(${target} PRIVATE "DEMO_NAME=\"${name}\""
 		"DEMO_SHADERS=\"${target}_shaders.h\"" "DEMO_STRIP=${DEMO_STRIP_${DEMO_BUILD}}"
 		"DEMO_CLEAR_ARGB=${DEMO_CLEAR_${DEMO_BUILD}}" "DEMO_SAYS=\"${says}\"")
 	xsdk_add_shaders(${target} ${ARGN})
-	xsdk_add_xex(${target} NAME "${name} ${DEMO_BUILD}")
+	xsdk_add_xex(${target} NAME "${name}")
+endfunction()
+
+function(add_demo name source says)
+	add_title(${name}_${DEMO_BUILD} "${name} ${DEMO_BUILD}" ${source} "${says}" ${ARGN})
 endfunction()
 
 # A demo's GLSL twice, as shape.<stage> with what was fixed and as expected.<stage> without it.
@@ -67,3 +70,12 @@ add_demo(stale_recorded stale_vertex.c "two triangles in each half, the left hal
 target_compile_definitions(stale_recorded_${DEMO_BUILD} PRIVATE DEMO_RECORDED)
 add_demo(stale_pixel stale_pixel.c "three squares in each half, the left half's from shaders loaded in one place"
 	shaders/slide.vert shaders/flat.frag shaders/red.frag shaders/green.frag shaders/blue.frag)
+add_demo(flat flat.c "a ball of flat faces in each half, the left half's colours at each face's first corner alone"
+	shaders/place.vert shaders/facet.frag shaders/flat.frag)
+
+# The GPU can't do what this one asks for, before or after, so it's built once.
+if(DEMO_BUILD STREQUAL "after")
+	add_title(two_colours two_colours two_colours.c "glass over stripes, by each of the GPU's 32 blend codes"
+		shaders/place.vert shaders/stripes.frag shaders/glass.frag)
+	target_compile_definitions(two_colours PRIVATE DEMO_ENDS)
+endif()

@@ -146,6 +146,9 @@ int main(void)
 	}
 	run(width, height);
 	xsdk_present_close();
+#ifdef DEMO_ENDS
+	demo_end();
+#endif
 	status = xsdk_gpu_close();
 	if (!NT_SUCCESS(status))
 		xsdk_log_write("%s: xsdk_gpu_close failed: 0x%08X", DEMO_NAME, (unsigned)status);
