@@ -204,9 +204,9 @@ static XsdkXscStatus compile_once(
 	XscLowered lowered = { .instance = XSC_NONE };
 	const bool ok = xsdk_xsc_spirv_parse(&x, spirv, spirv_words, &m) && xsdk_xsc_spirv_zero_nulls(&x, &m) &&
 		xsdk_xsc_spirv_discards(&x, &m) && xsdk_xsc_inline(&x, &m) && xsdk_xsc_check_builtins(&x, &m) &&
-		xsdk_xsc_check_effects(&x, &m) && xsdk_xsc_split_varyings(&x, &m) && xsdk_xsc_split_locals(&x, &m) &&
-		xsdk_xsc_switches(&x, &m) && xsdk_xsc_ssa_loops(&x, &m) && lower(&x, &m, options, &si, &lowered) &&
-		copy_out(&x, &si, &lowered, shader);
+		xsdk_xsc_check_effects(&x, &m) && xsdk_xsc_check_second_color(&x, &m) && xsdk_xsc_split_varyings(&x, &m) &&
+		xsdk_xsc_split_locals(&x, &m) && xsdk_xsc_switches(&x, &m) && xsdk_xsc_ssa_loops(&x, &m) &&
+		lower(&x, &m, options, &si, &lowered) && copy_out(&x, &si, &lowered, shader);
 	if (!ok && x.status == XSDK_XSC_OK)
 		xsdk_xsc_fail(&x, XSDK_XSC_MALFORMED, "failed without an error");
 	if (x.status != XSDK_XSC_OK)

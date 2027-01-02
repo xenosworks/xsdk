@@ -2682,3 +2682,17 @@ bool xsdk_xsc_check_effects(Xsc *x, const XscModule *m)
 	}
 	return true;
 }
+
+// None of RB_BLENDCONTROL's 32 factors is a second colour's (docs/HARDWARE.md, "Flat inputs, and the blend codes
+// without a name").
+bool xsdk_xsc_check_second_color(Xsc *x, const XscModule *m)
+{
+	for (size_t i = 0; i < m->decoration_count; i++) {
+		const XscDecoration *const d = &m->decorations[i];
+		if (d->decoration == SPV_DEC_INDEX && xsdk_xsc_decoration_arg(d, 0))
+			return xsdk_xsc_fail(x, XSDK_XSC_REFUSED,
+				"%s: layout(index = 1) is a second colour to blend by, which the GPU's blender can't read",
+				xsdk_xsc_name(m, d->target, "an output"));
+	}
+	return true;
+}

@@ -309,6 +309,7 @@ enum {
 	SPV_DEC_FLAT = 14,
 	SPV_DEC_LOCATION = 30,
 	SPV_DEC_COMPONENT = 31,
+	SPV_DEC_INDEX = 32,
 	SPV_DEC_BINDING = 33,
 	SPV_DEC_DESCRIPTOR_SET = 34,
 	SPV_DEC_OFFSET = 35,
@@ -468,6 +469,8 @@ bool xsdk_xsc_check_builtins(Xsc *x, const XscModule *m);
 // Refuses what a shader does past its outputs, a write to a buffer or an image or an atomic operation, once the calls
 // are inlined: nothing the lowering reads leads to it.
 bool xsdk_xsc_check_effects(Xsc *x, const XscModule *m);
+// Refuses a second colour to blend by, GLSL's layout(index = 1), which the GPU's blender can't read.
+bool xsdk_xsc_check_second_color(Xsc *x, const XscModule *m);
 // The same for the shader's own arrays, structs and matrices, its inputs and outputs split already, each array's and
 // struct's value taken apart into its vectors; a constant array read at a run-time index and a matrix only used whole
 // stay as they are.
