@@ -87,6 +87,10 @@ uint32_t xsdk_save_wait(XsdkSave *save, uint32_t timeout_ms);
 // with size_bytes of data, up to XSDK_LAUNCH_DATA_MAX_BYTES, as its launch data. Returns only if it can't, before
 // anything ends: -1, errno ENOENT where there's no .xex, E2BIG for more data, or what the path or the link gave.
 int xsdk_launch(const char *path, const void *data, size_t size_bytes);
+// As xsdk_launch, but the title goes on: the .xex starts when it ends, however it does (exit, a return from main, a
+// signal), in place of the dashboard. Returns 0, or -1 with errno as xsdk_launch for what it can't launch. The launch
+// data is set now. A later xsdk_launch or xsdk_launch_at_exit takes its place.
+int xsdk_launch_at_exit(const char *path, const void *data, size_t size_bytes);
 // The launch data the title was started with, up to size_bytes of it into buffer; returns its size, 0 for none.
 size_t xsdk_launch_data(void *buffer, size_t size_bytes);
 

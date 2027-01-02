@@ -90,7 +90,8 @@ static int xam_path(const char *resolved, char xam[XSDK_PATH_BYTES])
 	return 0;
 }
 
-int xsdk_launch(const char *path, const void *data, size_t size_bytes)
+// What xsdk_launch and xsdk_launch_at_exit share: the checks, then the launch data; xam gets the path XAM takes.
+static int prepare(const char *path, const void *data, size_t size_bytes, char xam[XSDK_PATH_BYTES])
 {
 	if (size_bytes > XSDK_LAUNCH_DATA_MAX_BYTES) {
 		errno = E2BIG;
@@ -110,7 +111,6 @@ int xsdk_launch(const char *path, const void *data, size_t size_bytes)
 		errno = EISDIR;
 		return -1;
 	}
-	char xam[XSDK_PATH_BYTES];
 	error = xam_path(resolved, xam);
 	if (error) {
 		errno = error;
@@ -124,5 +124,22 @@ int xsdk_launch(const char *path, const void *data, size_t size_bytes)
 			return -1;
 		}
 	}
+	return 0;
+}
+
+int xsdk_launch(const char *path, const void *data, size_t size_bytes)
+{
+	char xam[XSDK_PATH_BYTES];
+	if (prepare(path, data, size_bytes, xam) != 0)
+		return -1;
 	xsdk_exit_launching(xam);
+}
+
+int xsdk_launch_at_exit(const char *path, const void *data, size_t size_bytes)
+{
+	char xam[XSDK_PATH_BYTES];
+	if (prepare(path, data, size_bytes, xam) != 0)
+		return -1;
+	xsdk_exit_set_launch(xam);
+	return 0;
 }
