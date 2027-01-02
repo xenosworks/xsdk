@@ -19,7 +19,8 @@
 // them each rectangle's clear alone. Then depth cleared far in a rectangle, after a clear of the whole nearer, must
 // let a quad between them show there alone, so a part's clear can't leave hierarchical depth rejecting it. Last, more
 // rectangles than xsdk keeps the vertices of (src/gpu.c, RECTANGLE_SLOTS) each resolve their own texels, and queuing
-// them doesn't wait out the GPU in sleeps: Dusklight's passes waited 10 ms a frame with 8 kept.
+// them doesn't wait out the GPU in sleeps: Dusklight's passes waited 10 ms a frame with 8 kept. And the rectangles
+// resolved into an R8 texture hold the quarters' red alone, as vulkan4xenon draws uploads of one-channel images.
 
 enum {
 	// Off the 8-pixel grid both ways, as the edge rectangle needs; the pitch is 224.
@@ -156,6 +157,18 @@ static bool near_word(uint32_t got, uint32_t want)
 }
 
 typedef uint32_t (*Expected)(uint32_t x, uint32_t y);
+
+static uint8_t r8_rows[HEIGHT][WIDTH];
+
+static bool make_r8_texture(XsdkTexture *texture)
+{
+	if (!NT_SUCCESS(xsdk_texture_create(texture, XSDK_FORMAT_R8, WIDTH, HEIGHT, 1, true)))
+		return false;
+	memset(r8_rows, SENTINEL_ARGB >> 16 & 0xFF, sizeof r8_rows);
+	xsdk_texture_upload(texture, 0, &r8_rows[0][0], sizeof r8_rows[0]);
+	xsdk_gpu_invalidate(texture->address, texture->size_bytes);
+	return true;
+}
 
 // Every texel against what it should hold; the first few wrong ones logged.
 static uint32_t count_wrong(const char *what, const XsdkTexture *texture, Expected expected)
@@ -306,6 +319,38 @@ static void check_cells(const Scene *scene)
 	check("resolve rect: 96 rectangles, more than xsdk keeps, each resolve their own texels", done && wrong == 0);
 }
 
+// The quarters again, the rectangles resolved into an R8 texture: each texel the red of what copied_at gives.
+static void check_r8(const Scene *scene, XsdkTexture *texture)
+{
+	draw_quarters(scene);
+	xsdk_gpu_set_resolve_clears(false, false);
+	for (uint32_t i = 0; i < RECTANGLES; i++) {
+		const Rect *const r = &rects[i];
+		xsdk_gpu_resolve_texture_rect(texture, r->x, r->y, r->width, r->height, 0);
+	}
+	xsdk_gpu_set_resolve_clears(true, true);
+	const bool done = landed();
+	uint32_t wrong = 0;
+	if (done) {
+		xsdk_texture_download_rows(texture, 0, 0, HEIGHT, &r8_rows[0][0], sizeof r8_rows[0]);
+		for (uint32_t y = 0; y < HEIGHT; y++) {
+			for (uint32_t x = 0; x < WIDTH; x++) {
+				const uint32_t want = copied_at(x, y) >> 16 & 0xFF;
+				const uint32_t got = r8_rows[y][x];
+				if ((got > want ? got - want : want - got) <= CHANNEL_TOLERANCE)
+					continue;
+				if (wrong < MAX_MISSES_LOGGED)
+					xsdk_log_write("resolve rect: R8: (%u, %u) held %02X, not %02X", (unsigned)x, (unsigned)y,
+						(unsigned)got, (unsigned)want);
+				wrong++;
+			}
+		}
+	}
+	xsdk_log_write("resolve rect: %u texels wrong in the R8 texture", (unsigned)wrong);
+	check("resolve rect: rectangles resolve into an R8 texture as red, into the same texels and no others",
+		done && wrong == 0);
+}
+
 static volatile uint32_t *upload(const void *data, uint32_t bytes)
 {
 	volatile uint32_t *const vertices = xsdk_gpu_alloc(bytes);
@@ -336,8 +381,10 @@ void test_resolve_rect(void)
 	XsdkTexture parts = { .texels = NULL };
 	XsdkTexture whole = { .texels = NULL };
 	XsdkTexture cells = { .texels = NULL };
+	XsdkTexture r8 = { .texels = NULL };
 	volatile uint32_t *const vertices = upload(square, sizeof square);
-	const bool made = loaded && vertices && make_texture(&parts) && make_texture(&whole) && make_texture(&cells);
+	const bool made = loaded && vertices && make_texture(&parts) && make_texture(&whole) && make_texture(&cells) &&
+		make_r8_texture(&r8);
 	check("resolve rect: shaders, vertices and textures made", made);
 	if (made) {
 		const Scene scene = { .vertex = &vertex,
@@ -349,7 +396,10 @@ void test_resolve_rect(void)
 		check_colour(&scene);
 		check_depth(&scene);
 		check_cells(&scene);
+		check_r8(&scene, &r8);
 	}
+	if (r8.texels)
+		xsdk_texture_free(&r8);
 	xsdk_texture_free(&cells);
 	xsdk_texture_free(&whole);
 	xsdk_texture_free(&parts);

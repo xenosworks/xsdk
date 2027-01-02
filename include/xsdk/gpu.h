@@ -131,7 +131,8 @@ void xsdk_gpu_execute(const XsdkCommandBuffer *buffer);
 void xsdk_gpu_resolve(uint32_t address, uint32_t width, uint32_t height, uint32_t clear_argb);
 // The bytes such a resolve writes, in whole 32-row tiles (xenia:src/xenia/gpu/draw_util.cc:1055-1062).
 uint32_t xsdk_gpu_resolve_bytes(uint32_t width, uint32_t height);
-// Queues the same into a tiled 32-bit RGBA texture drawn at its size, its whole pitch, leaving its upload's layout.
+// Queues the same into a tiled 32-bit RGBA texture drawn at its size, its whole pitch, leaving its upload's layout; or
+// into a tiled R8 one, which takes red.
 void xsdk_gpu_resolve_texture(const XsdkTexture *texture, uint32_t clear_argb);
 // The same for eDRAM's depth and stencil, into a tiled XSDK_FORMAT_D24S8 texture, of sample 0 at 2 and 4 samples; it
 // clears depth and stencil as the resolves above do, and colour never.
