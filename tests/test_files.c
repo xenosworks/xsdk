@@ -773,6 +773,18 @@ static void check_log_cost(void)
 	(void)xsdk_log_set_dbgprint(dbgprint);
 }
 
+// The newest of the log, from memory.
+static void check_log_tail(void)
+{
+	static const char LINE[] = "files: the newest line of the log";
+	char tail[64];
+	xsdk_log_write("%s", LINE);
+	const size_t bytes = xsdk_log_tail(tail, sizeof tail);
+	const size_t line_bytes = strlen(LINE);
+	check("log: its tail ends with the newest line", bytes == sizeof tail - 1 && strlen(tail) == bytes &&
+		memcmp(tail + bytes - 1 - line_bytes, LINE, line_bytes) == 0 && tail[bytes - 1] == '\n');
+}
+
 // basename and dirname of each path, as POSIX gives them, and for a drive's path with \.
 static void check_path_parts(void)
 {
@@ -806,6 +818,7 @@ void test_files(void)
 	check_fnmatch();
 	check_log_readable();
 	check_log_cost();
+	check_log_tail();
 
 	char path[PATH_BYTES];
 	FILE *file = create_test_file(path);

@@ -227,6 +227,8 @@ Each in its own repository under xenosworks.
 |---|---|---|---|---|
 | A log file per title, readable while it runs; `stdout` and `stderr` into it | Yes | `xsdk_log_*` (`log.h`) | `tests/test_files.c` | |
 | The log over the network, as the title writes it | Yes | `net_log.txt` beside the `.xex`, `tools/net_log.py` on the PC | results/2026-10-20-milestone-53 | A reliable stream: UDP drops what the network drops, and says where |
+| The log's file at most 1 MB, and the previous run's kept | Yes | `<title>.log.last`; `src/log_round.c` | `make log_round_check` on the PC; not run on the console | |
+| A routine however the title ends itself, with the newest of the log | Yes | `xsdk_on_exit` (`terminate.h`), `xsdk_log_tail` (`log.h`) | Not run on the console | A fault the console stops the title for |
 | `DbgPrint` | Yes | `kernel.h`; the log's lines too with `dbgprint.txt` or `xsdk_log_set_dbgprint` | | |
 | Crash reports with function names | No | | | Milestone 40, paused after its probe (SCOPE.md) |
 | Counters: the ring, presents, thread waits | Yes | `xsdk_gpu_stats`, `xsdk_present_stats`, `xsdk_thread_wait_counts` | xsdk_test | A CPU profiler; a GPU capture tool |

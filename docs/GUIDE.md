@@ -25,6 +25,11 @@ returning, or `exit`, runs `atexit` handlers and destructors, closes the display
 and goes back to the dashboard (src/start.c, src/exit.c). A failed `assert` or `abort` logs `exit: signal 6` and ends
 the title the same way.
 
+`xsdk_on_exit(routine)` (`terminate.h`) has a routine run once as the title ends itself, in any of those ways, given the
+status and the signal (0 without one), on the thread that ends it, before the display and the GPU close. After an abort
+that thread may hold newlib's locks, so the routine uses no stdio or `malloc`: `xsdk_log_tail` and raw kernel calls such
+as `NtCreateFile` write a record of how the title ended.
+
 Xbox Home, or the console agent sending the console to the dashboard, ends the title without `exit`: no `atexit`
 handler or destructor runs, and what stdio holds unwritten is lost, so a title flushes what it must keep as it goes.
 `xsdk_on_terminate(routine)` (`terminate.h`) has a routine run then, on a thread of the console's with every thread of
@@ -406,6 +411,17 @@ but one that's open can't be removed or renamed, so `std::filesystem::remove_all
 thread, is `<title>.log` in `game:\`; `stdout` and `stderr` go there too. With a `net_log.txt` beside the `.xex` each
 line also goes to a PC running `tools/net_log.py`, and with a `dbgprint.txt`, or after `xsdk_log_set_dbgprint(true)`,
 to `DbgPrint` (docs/GETTING_STARTED.md, "Reading the log").
+
+### The log
+
+- **The previous run's log is kept** as `<title>.log.last`: opening the log renames it, over the one before it. A
+  title whose name leaves no room for `.last` in FATX's 42 characters keeps none.
+- **The file stops at 1 MB,** the room it's made with, so a line never waits for it to grow. Once it's full the newest
+  lines go over the oldest, but for the first 256 KB, the start of the run. `==== log: the newest line is above, the
+  oldest kept below ====` follows the newest line, and the file's end says the log goes on further up. So the order is:
+  the start, to where the lines' times or numbers jump; then from that mark to the end; then from the jump to the mark
+  (src/log_round.h; `make log_round_check` checks it on the PC). Over the network every line still goes, in order.
+- **`xsdk_log_tail(buffer, bytes)`** copies the newest of the log, up to 4 KB kept in memory, with no file read.
 
 ## Sockets
 
