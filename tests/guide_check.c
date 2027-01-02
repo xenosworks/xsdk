@@ -4,6 +4,7 @@
 #include <time.h>
 
 #include "bar_scene.h"
+#include "probe_gpu.h"
 #include "xsdk/gpu.h"
 #include "xsdk/kernel.h"
 #include "xsdk/log.h"
@@ -13,7 +14,8 @@
 // Milestone 37's check, watched on the console: the moving bar while the user opens the Guide and closes it, twice,
 // then presses Back. The Guide shows over the bar, the bar moving on under it, and the bar runs on whole after it
 // closes (docs/scope/37-guide.md). The title runs until Back, which XAM keeps from it while the Guide is open, or
-// until the user leaves through the Guide.
+// until the user leaves through the Guide. It starts from the line the dashboard leaves, which froze the Guide,
+// whatever launched it (docs/HARDWARE.md, "XAM's dialogs need a line interrupt").
 
 enum {
 	SPLASH_MS = 2000,
@@ -24,6 +26,10 @@ enum {
 	BEGIN_TIMEOUT_MS = 5000,
 	MAX_WRONG_LOGGED = 4,
 	GUIDE_OPENINGS = 2,
+	// The dashboard's line, and one that the Guide's 480 lines reach, which frees a stuck Guide after 10 s.
+	DASHBOARD_LINE = 677 << 16 | 676,
+	RESCUE_LINE = 453 << 16 | 452,
+	RESCUE_FRAMES = 600,
 	// XN_SYS_UI, its parameter nonzero while the Guide shows (xenia:src/xenia/kernel/xam/xam_ui.cc:72-75); every
 	// area's notifications, as the console gave the probes (docs/HARDWARE.md), and Xenia's highest version
 	// (xenia:src/xenia/kernel/xam/xam_notify.cc:21-28).
@@ -64,6 +70,9 @@ static void log_state(const char *what, uint32_t ms, uint32_t frame)
 int main(void)
 {
 	xsdk_log_write("guide: open the Guide and close it, twice, then press Back");
+	const uint32_t start_line = probe_gpu_registers[D1MODE_VLINE_START_END];
+	xsdk_log_write("guide: started with the system's line at %u of %u", (unsigned)(start_line & 0xFFFF),
+		(unsigned)(probe_gpu_registers[AVIVO_D1MODE_VIEWPORT_SIZE] & 0xFFFF));
 	(void)xsdk_splash_show(SPLASH_MS);
 	const NTSTATUS status = xsdk_gpu_open();
 	BarScene scene;
@@ -78,6 +87,7 @@ int main(void)
 	check("guide: GPU, scene and present open, and a listener", presenting && listener);
 	if (!presenting || !listener)
 		return 1;
+	probe_gpu_registers[D1MODE_VLINE_START_END] = DASHBOARD_LINE;
 
 	struct timespec start;
 	(void)clock_gettime(CLOCK_MONOTONIC, &start);
@@ -91,6 +101,9 @@ int main(void)
 	uint32_t opened_frame = 0;
 	uint32_t closed_frame = 0;
 	bool kept_up = true;
+	uint32_t last_lines = 0;
+	uint32_t stuck_frames = 0;
+	bool rescued = false;
 	for (;;) {
 		INPUT_STATE input;
 		if (XamInputGetState(0, 0, &input) == ERROR_SUCCESS && input.gamepad.buttons & INPUT_GAMEPAD_BACK)
@@ -127,10 +140,24 @@ int main(void)
 				closed_frame = frame;
 			log_state(param ? "the Guide opened" : "the Guide closed", elapsed_ms(&start), frame);
 		}
+		const uint32_t line = probe_gpu_registers[D1MODE_VLINE_START_END] & 0xFFFF;
+		const uint32_t lines = probe_gpu_registers[AVIVO_D1MODE_VIEWPORT_SIZE] & 0xFFFF;
+		if (lines != last_lines)
+			xsdk_log_write("guide: the picture has %u lines, the system's is %u", (unsigned)lines, (unsigned)line);
+		last_lines = lines;
+		stuck_frames = line < lines ? 0 : stuck_frames + 1;
+		if (stuck_frames == RESCUE_FRAMES) {
+			xsdk_log_write("guide: line %u of %u never comes; moved to %u to free the Guide", (unsigned)line,
+				(unsigned)lines, (unsigned)(RESCUE_LINE & 0xFFFF));
+			probe_gpu_registers[D1MODE_VLINE_START_END] = RESCUE_LINE;
+			rescued = true;
+		}
 		frame++;
 	}
 	log_state("done", elapsed_ms(&start), frame);
 	xsdk_present_close();
+	// The broken build leaves it moved.
+	probe_gpu_registers[D1MODE_VLINE_START_END] = start_line;
 	(void)NtClose(listener);
 	XsdkGpuStats gpu;
 	xsdk_gpu_stats(&gpu);
@@ -143,6 +170,7 @@ int main(void)
 		system_frames > 0 && closed_frame > opened_frame && last_system_frame <= closed_frame &&
 			frame > closed_frame + 1);
 	check("guide: every frame resolved with its bar", wrong == 0);
+	check("guide: the system's line stayed inside the picture", !rescued);
 	bar_scene_close(&scene);
 	check("guide: GPU close", NT_SUCCESS(xsdk_gpu_close()));
 	xsdk_log_write("guide: %u passed, %u failed", (unsigned)passed_count, (unsigned)failed_count);

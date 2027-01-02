@@ -1,0 +1,32 @@
+log: game:\dialog_fixed.log
+log: named after \Device\Mass0\Apps\guide-demo\dialog_fixed.xex
+log: no net_log.txt beside the .xex, so not over the network
+dialog: accept the keyboard with Start, then press A on the message box
+dialog: nobody signed in; asking as user 0
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 22631 us
+PASS: dialog: the title opened the GPU, the scene and the display
+dialog: the picture has 720 lines, the system's is 676
+dialog: the keyboard for user 0 returned 0x000003E5 at frame 119
+PASS: dialog: the keyboard opened
+dialog: the picture has 480 lines, the system's is 452
+dialog: the keyboard closed after 3471 ms, its surface shown 207 times, 0 vblanks missed
+dialog: result 0x00000000, extended error 0x00000000, text 'xsdk', button -1
+PASS: dialog: the keyboard was answered
+PASS: dialog: the keyboard showed in the title's frames' place
+PASS: dialog: the keyboard ran without its line being moved
+dialog: the picture has 720 lines, the system's is 676
+dialog: the message box for user 0 returned 0x000003E5 at frame 464
+PASS: dialog: the message box opened
+dialog: the picture has 480 lines, the system's is 452
+dialog: the message box closed after 1618 ms, its surface shown 97 times, 0 vblanks missed
+dialog: result 0x00000000, extended error 0x00000000, text 'xsdk', button 0
+PASS: dialog: the message box was answered
+PASS: dialog: the message box showed in the title's frames' place
+PASS: dialog: the message box ran without its line being moved
+dialog: the picture has 720 lines, the system's is 676
+PASS: dialog: the title queued every frame in time
+PASS: dialog: the title closed the GPU
+dialog: 11 passed, 0 failed
+exit: status 0
+log: 13 of 13 lines not sent over the network

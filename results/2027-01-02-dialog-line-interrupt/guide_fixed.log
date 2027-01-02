@@ -1,0 +1,26 @@
+log: game:\guide_fixed.log
+log: named after \Device\Mass0\Apps\guide-demo\guide_fixed.xex
+log: no net_log.txt beside the .xex, so not over the network
+guide: open the Guide and close it, twice, then press Back
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 21588 us
+display: 1280x720 shown 1:1 to the 1280x720 output
+display: the line counter reached 720 after 19911 us
+guide: GPU 0x00000000, display 1280x720, listener F8000004
+PASS: guide: GPU, scene and present open, and a listener
+guide: the Guide closed at 0 ms, frame 0: XAM drew 0 frames, its surface showed 0; 0 flips, 0 missed, longest wait 0 us
+guide: the picture has 720 lines, the system's is 676
+guide: the Guide opened at 1209 ms, frame 74: XAM drew 0 frames, its surface showed 0; 73 flips, 0 missed, longest wait 17987 us
+guide: the picture has 480 lines, the system's is 452
+guide: the Guide closed at 3329 ms, frame 201: XAM drew 127 frames, its surface showed 127; 200 flips, 0 missed, longest wait 17987 us
+guide: the picture has 720 lines, the system's is 676
+guide: the Guide opened at 3714 ms, frame 224: XAM drew 127 frames, its surface showed 127; 223 flips, 0 missed, longest wait 17987 us
+guide: the picture has 480 lines, the system's is 452
+guide: the Guide closed at 5598 ms, frame 337: XAM drew 240 frames, its surface showed 240; 336 flips, 0 missed, longest wait 17987 us
+guide: the picture has 720 lines, the system's is 676
+guide: the Guide opened at 6049 ms, frame 364: XAM drew 241 frames, its surface showed 241; 363 flips, 0 missed, longest wait 17987 us
+guide: the picture has 480 lines, the system's is 452
+guide: the Guide closed at 8669 ms, frame 485: XAM drew 362 frames, its surface showed 362; 484 flips, 36 missed, longest wait 17987 us
+guide: the picture has 720 lines, the system's is 676
+guide: the Guide opened at 9236 ms, frame 519: XAM drew 363 frames, its surface showed 363; 518 flips, 36 missed, longest wait 17987 us
+guide: the picture has 480 lines, the system's is 452
